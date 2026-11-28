@@ -1,8 +1,8 @@
 # Agent sandboxes (`shell/box.sh`)
 
 `~/.bashrc` sources `hosts/nixos/bashrc.sh`, which sets `NYX_REPO`/`NYX_HOST`
-and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyvibe`, `oc`, `ab` and
-`box` launchers live in the repo.
+and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`/`nyvibe`, `nypi`,
+`oc`, `ab` and `box` launchers live in the repo.
 
 `box [flags] [cmd]` is **project mode**; `box -s|--system [flags] [cmd]` is
 **system mode**; `box -x|--relaxed [flags] [cmd]` is **relaxed system mode**;
@@ -23,10 +23,13 @@ under `$HOME` (`-d .ssh` is `~/.ssh`) and `~/` is expanded. It applies after
 the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
-`nyvibe` = `oc -s -p 8088` with the short_summary prompt appended, so oc's
-flags work here too (`nyvibe -l` selects the local Unbound Inkling model); the
-explicit `-p 8088` is deduped with the host default (8089, 8090 and 8091 are
-already in the default).
+`nyoc` = `oc -s -p 8088` with the short_summary prompt appended, so oc's
+flags work here too (`nyoc -l` selects the local Unbound Inkling model);
+`nyvibe` is its old name. The explicit `-p 8088` is deduped with the host
+default (8089, 8090 and 8091 are already in the default).
+`nypi` is the pi equivalent: `box -s -p 8088 pi` with the same prompt. It
+takes oc's box flags plus `-l`/`--local`/`--ink`, which selects
+`inkling-unbound/inkling-2-mini-unbound` from `~/.pi/agent/models.json`.
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
 Unbound Inkling model (`-m inkling-unbound/inkling-2-mini-unbound`), and
@@ -49,8 +52,8 @@ attaching to the host's dedicated Chromium (see
 - Host journal (`/var/log/journal`, `/run/log/journal`) masked.
 - `$PWD` writable.
 - `HOME` is a tmpfs rebuilt from `_BOX_SYSTEM_RW/RO`:
-  - writable: opencode + nix state, `~/temp`, `~/nixos_config` (the repo is
-    the source of truth, so agents can edit/commit from any cwd);
+  - writable: opencode/pi + nix state, `~/temp`, `~/nixos_config` (the repo
+    is the source of truth, so agents can edit/commit from any cwd);
   - read-only: KDE/kate/emacs/seance settings, `~/models` (local model
     weights; the agent may load them, not replace the pins),
     `~/Pictures/Screenshots` (UI inputs; see `_BOX_SHARED_RO`);
@@ -181,7 +184,7 @@ is unreachable. It is **not** a new hole today.
 It becomes one with `BOX_GUI=1`, which binds all of `/run/user/$UID` rw and
 leaves those vars intact: `seance ctl split`/`send` then drives the host
 seance (host shell), and a bare `zmx attach` uses the inherited
-`ZMX_SESSION` (host shell). `nyvibe`/`ab` never set `BOX_GUI`, so it is an
+`ZMX_SESSION` (host shell). `nyoc`/`nypi`/`ab` never set `BOX_GUI`, so it is an
 unused opt-in — treat it as trusted-only. If hardening later: always unset
 `SEANCE_*`/`ZMX_*`, and `--tmpfs` the `seance`/`zmx` subdirs even with GUI.
 

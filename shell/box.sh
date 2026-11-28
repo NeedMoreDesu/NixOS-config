@@ -46,6 +46,8 @@ _BOX_SYSTEM_RW=(
   .local/share/opencode
   .local/state/opencode
   .cache/opencode
+  # pi agent state (models.json, sessions, auth)
+  .pi
   .local/state/nix
   .cache/nix
   # Shared scratch/log handoff. Host rw in both modes; do not put

@@ -3,6 +3,7 @@
     ./plasma.nix
     ./seance.nix
     ./opencode.nix
+    ./pi.nix
     ./emacs.nix
     ./kwin-remax.nix
     ./lock-layout.nix

@@ -40,7 +40,8 @@ by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgs
 
 Adds the numtide binary cache (substituter) and installs `opencode`,
 DeepSeek's `dsh` and `pi` (a terminal-based coding agent with multi-model
-support) from `llm-agents.nix`.
+support) from `llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
+is `assets/pi/models.json`, linked by `home/pi.nix`. See [inkling](inkling.md).
 
 The input deliberately does **not** follow our nixpkgs: its binaries in
 `cache.numtide.com` are built against its own pinned nixpkgs. Following ours

@@ -290,10 +290,20 @@ model, while this one does. Vision is enabled, so each model entry sets
 requests are accepted but the projector runs on the CPU, so expect them to be
 slow. `tool_call` and `reasoning` stay enabled. Context is **262144**, output
 8192, and the API key is a dummy (llama-server does not authenticate).
-`oc -l` / `nyvibe -l` select `inkling-unbound/inkling-2-mini-unbound`; select
+`oc -l` / `nyoc -l` select `inkling-unbound/inkling-2-mini-unbound`; select
 the original with `-m inkling/inkling-2-mini`. Start the matching service
 first (`ai on -l` for Unbound, `ai on original` for the original); open a new
 opencode session after changing capabilities/limits.
+
+## pi
+
+`assets/pi/models.json` (linked to `~/.pi/agent/models.json` by
+`home/pi.nix`) declares the same two providers for pi's OpenAI-compatible
+client: `inkling` on 8089 and `inkling-unbound` on 8091, both context
+**262144** and output 8192. `nypi -l` (or `--ink`) selects
+`inkling-unbound/inkling-2-mini-unbound`; `nypi -- --model
+inkling/inkling-2-mini` selects the original. Start the matching service
+first, as above.
 
 ## Verify
 

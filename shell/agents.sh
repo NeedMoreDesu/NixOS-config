@@ -1,14 +1,51 @@
 # Agent session launchers. Shared across hosts.
 
 # System-mode opencode in the repo with the short_summary prompt.
-# Goes through oc, so its flags work here too (e.g. `nyvibe -l` selects the
+# Goes through oc, so its flags work here too (e.g. `nyoc -l` selects the
 # local Unbound Inkling model); anything after the first unrecognised arg is
 # passed to opencode, then the prompt is appended.
 # Host default ports already include 8088 (llama-embed), 8089 (llama-inkling),
 # 8090 (llama-vl) and 8091 (llama-inkling-unbound); the explicit -p 8088 is
 # deduped.
-nyvibe() {
+nyoc() {
   ( cd "$NYX_REPO" && oc -s -p 8088 "$@" --prompt "read short_summary.md" )
+}
+
+# Previous name for nyoc.
+nyvibe() { nyoc "$@"; }
+
+# System-mode pi in the repo with the short_summary prompt. Takes the same
+# box flags as oc plus -l/--local/--ink for the local Unbound Inkling model;
+# everything after `--` (or the first other argument) goes to pi. The model
+# catalog comes from ~/.pi/agent/models.json (home/pi.nix).
+nypi() {
+  local -a box_flags=(-s -p 8088) pi_flags=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -s|--system|-x|--relaxed|-n|--network)
+        box_flags+=("$1")
+        shift
+        ;;
+      -d|--dir|-p|--port)
+        if [ "$#" -lt 2 ]; then
+          printf 'nypi: %s needs a value\n' "$1" >&2
+          return 2
+        fi
+        box_flags+=("$1" "$2")
+        shift 2
+        ;;
+      -l|--local|--ink)
+        pi_flags+=(--model inkling-unbound/inkling-2-mini-unbound)
+        shift
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *) break ;;
+    esac
+  done
+  ( cd "$NYX_REPO" && box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "read short_summary.md" )
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
