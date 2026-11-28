@@ -35,7 +35,6 @@ type Totals = {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
   cost: number;
 };
 
@@ -44,7 +43,6 @@ function addUsage(totals: Totals, usage: UsageLike | undefined): void {
   totals.input += usage.input ?? 0;
   totals.output += usage.output ?? 0;
   totals.cacheRead += usage.cacheRead ?? 0;
-  totals.cacheWrite += usage.cacheWrite ?? 0;
   totals.cost += usage.cost?.total ?? 0;
 }
 
@@ -69,7 +67,6 @@ export default function (pi: ExtensionAPI) {
             input: 0,
             output: 0,
             cacheRead: 0,
-            cacheWrite: 0,
             cost: 0,
           };
           // Hit rate of the most recent assistant message, like the built-in
@@ -101,7 +98,9 @@ export default function (pi: ExtensionAPI) {
           const parts: string[] = [];
           if (totals.input) parts.push(`↑${formatTokens(totals.input)}`);
           if (totals.output) parts.push(`↓${formatTokens(totals.output)}`);
-          if (latestHitRate !== undefined && (totals.cacheRead > 0 || totals.cacheWrite > 0)) {
+          // No cache-write column: CH only means something once a request has
+          // actually read from the cache.
+          if (latestHitRate !== undefined && totals.cacheRead > 0) {
             parts.push(`CH${latestHitRate.toFixed(1)}%`);
           }
 
