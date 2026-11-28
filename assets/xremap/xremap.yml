@@ -185,7 +185,8 @@ keymap:
       F13-enter: [F14, enter]
       F13-backspace: [F14, backspace]
       F13-delete: [F14, delete]
-      F13-esc: [F14, esc]
+      # F13-esc intentionally absent: Cmd+Esc is now the global Alt+F4
+      # close-window shortcut (see the default block).
 
   - name: terminals (emulators only; tmux/vim inside inherit this)
     application:
@@ -232,9 +233,36 @@ keymap:
       F13-d: []
       F13-slash: []
       F13-enter: []
-      # q (Alt-F4), space (run dialog), 1/2 (layout switch) are NOT
-      # overridden here on purpose: they fall through to the generic
-      # block and do the same thing they do everywhere else.
+      # space (run dialog), 1/2 (layout switch) are NOT overridden here
+      # on purpose: they fall through to the generic block. Cmd+Q is
+      # handled by the Ctrl+Q app block (native quit where supported);
+      # Cmd+Esc is Alt+F4 everywhere.
+
+  - name: apps with native Ctrl+Q quit
+    application:
+      only:
+        - /(?i)firefox/
+        - /(?i)thunderbird/
+        - /(?i)chromium/
+        - /(?i)chrome/
+        - /(?i)brave/
+        - /(?i)edge/
+        - /(?i)codium/
+        - /(?i)^code$/
+        - /(?i)code-oss/
+        - /(?i)zed/
+        - /(?i)dolphin/
+        - /(?i)kate/
+        - /(?i)okular/
+        - /(?i)kwrite/
+        - /(?i)org\.gnome\./
+        - /(?i)gimp/
+        - /(?i)obs/
+        - /(?i)discord/
+        - /(?i)slack/
+        - /(?i)element/
+    remap:
+      F13-q: Ctrl-q
 
   - name: default everywhere else (GUI apps)
     remap:
@@ -283,7 +311,7 @@ keymap:
       F13-9: Alt-9
       F13-F1: Alt-Super-1
       F13-F2: Alt-Super-2
-      F13-q: Alt-F4 # quit -> KWin close
+      F13-esc: Alt-F4 # close window -> KWin close
       F13-space: Alt-F2 # run app dialogue
       # Cmd+Tab / Cmd+grave intentionally NOT here: keyd emits real
       # Alt-hold + Tab/grave before xremap sees them (swapm hold-layer),
