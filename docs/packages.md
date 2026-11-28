@@ -52,6 +52,12 @@ violet accent, from [awesome-pi-themes](https://isashi.github.io/awesome-pi-them
 and `amethyst-mist` (a local fork of that package's `lavender-mist`: saturated
 purple accent, dark-purple message/tool panels, and a neutral dark-grey
 `toolSuccessBg` instead of the upstream green).
+
+Both files are vendored copies, so the upstream `npm:awesome-pi-themes` package
+is **not** installed (it was dropped from `packages` in
+`~/.pi/agent/settings.json`); editing a theme here is the only copy that
+matters. That settings file itself stays user-local on purpose — theme choice,
+`compaction.*` and provider/model defaults are hand-managed, not declarative.
 Select with `/settings` → Theme or `--use-theme <name>`; `/reload` picks
 up a newly added file (only the active user theme hot-reloads). Theme files are
 strict: no extra top-level keys (the site's page metadata is stripped).
