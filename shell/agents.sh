@@ -5,10 +5,9 @@
 # local Unbound Inkling model); anything after the first unrecognised arg is
 # passed to opencode, then the prompt is appended.
 # Host default ports already include 8088 (llama-embed), 8089 (llama-inkling),
-# 8090 (llama-vl) and 8091 (llama-inkling-unbound); the explicit -p 8088 is
-# deduped.
+# 8090 (llama-vl) and 8091 (llama-inkling-unbound).
 nyoc() {
-  ( cd "$NYX_REPO" && oc -s -p 8088 "$@" --prompt "read short_summary.md" )
+  ( cd "$NYX_REPO" && oc -s "$@" --prompt "read short_summary.md" )
 }
 
 # Previous name for nyoc.
@@ -19,7 +18,7 @@ nyvibe() { nyoc "$@"; }
 # everything after `--` (or the first other argument) goes to pi. The model
 # catalog comes from ~/.pi/agent/models.json (home/pi.nix).
 nypi() {
-  local -a box_flags=(-s -p 8088) pi_flags=()
+  local -a box_flags=(-s) pi_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -s|--system|-x|--relaxed|-n|--network)

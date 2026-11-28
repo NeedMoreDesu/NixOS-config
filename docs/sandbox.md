@@ -23,11 +23,11 @@ under `$HOME` (`-d .ssh` is `~/.ssh`) and `~/` is expanded. It applies after
 the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
-`nyoc` = `oc -s -p 8088` with the short_summary prompt appended, so oc's
-flags work here too (`nyoc -l` selects the local Unbound Inkling model);
-`nyvibe` is its old name. The explicit `-p 8088` is deduped with the host
-default (8089, 8090 and 8091 are already in the default).
-`nypi` is the pi equivalent: `box -s -p 8088 pi` with the same prompt. It
+`nyoc` = `oc -s` with the short_summary prompt appended, so oc's flags work
+here too (`nyoc -l` selects the local Unbound Inkling model); `nyvibe` is
+its old name. The host `BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/
+8091, so no explicit `-p` is needed.
+`nypi` is the pi equivalent: `box -s pi` with the same prompt. It
 takes oc's box flags plus `-l`/`--local`/`--ink`, which selects
 `inkling-unbound/inkling-2-mini-unbound` from `~/.pi/agent/models.json`.
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
