@@ -8,6 +8,8 @@ and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyvibe`, `oc`, `ab` and
 **system mode**; `box -x|--relaxed [flags] [cmd]` is **relaxed system mode**;
 `cmd` defaults to `bash -i`.
 
+`box -h` / `box --help` prints the usage summary and exits.
+
 `-n|--network` keeps the host network namespace (needed for CDP); without it
 the box gets an egress-only pasta namespace. `-p|--port PORT` (repeatable, or
 comma-separated) adds that host-loopback TCP port to the box. This host sets

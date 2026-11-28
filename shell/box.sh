@@ -235,6 +235,40 @@ _box_guard_pwd() {
   return 0
 }
 
+box_help() {
+  cat <<'EOF'
+box: bwrap agent sandbox
+
+Usage: box [flags] [cmd]
+
+Modes:
+  (default)        project mode: runtime dirs + $PWD + one random /tmp +
+                   ~/temp rw. HOME is deny-by-default with a build-cache
+                   allowlist (no credentials).
+  -s, --system     system mode: / read-only, $PWD + host /tmp + ~/temp
+                   writable, HOME rebuilt from the settings allowlist plus
+                   the project build-cache/toolchain lists. /dev/kfd (ROCm)
+                   is bound; ~/models is visible read-only.
+  -x, --relaxed    relaxed system mode: binds the host root read-write
+                   (host namespaces, /dev, journal and /run/user) and
+                   rebuilds only $HOME from the allowlist. Use it when the
+                   agent needs host processes, host networking, D-Bus or
+                   devices; it is a HOME lock, not a sandbox.
+
+Flags:
+  -n, --network    keep the host network namespace (agent-browser CDP)
+  -d, --dir PATH   read-write-bind host DIR (repeatable; relative to ~)
+  -p, --port PORT  forward host-loopback TCP PORT (repeatable, or comma-
+                   separated; BOX_DEFAULT_PORTS is forwarded first)
+  -h, --help       show this help
+
+The command defaults to `bash -i`. All modes expose ~/Pictures/Screenshots
+read-only. Secrets are absent by default; BOX_SECRETS=1 opts known credential
+paths back in read-only. BOX_GUI=1 binds /run/user (+ /dev/dri in project
+mode). Relaxed mode keeps the host network, so ports are inert there.
+EOF
+}
+
 box() {
   local mode=project network=0 relaxed=0
   local -a port_specs=() dir_specs=()
@@ -277,6 +311,10 @@ box() {
       --port=*)
         port_specs+=("${1#*=}")
         shift
+        ;;
+      -h|--help)
+        box_help
+        return
         ;;
       --)
         shift
