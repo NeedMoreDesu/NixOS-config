@@ -21,6 +21,7 @@ program modules whose setup matters.
 | `fastfetch` | System info. |
 | `sourcegit` | Git GUI (dock pin). |
 | `godot`, `krita` | Creative tools. |
+| `python3`, `nodejs` | Language runtimes: Python with pip/venv, Node.js 24 LTS with `npm`. Use a venv/`node_modules` for project deps. |
 | `keepassxc` | Password manager. |
 | `librewolf` | Secondary browser (dock pin). |
 | `firefox` | Primary browser (module). |

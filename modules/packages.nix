@@ -48,6 +48,10 @@ in
     # the box. Building C extensions from source in a venv also needs a
     # toolchain/headers (gcc, pkg-config, ...); prebuilt wheels don't.
     python3
+    # Node.js 24 (LTS) with npm, for JS/TS tooling, MCP servers and pi
+    # extensions. The box allowlists already carry the .npm/.yarn/.pnpm
+    # caches (project mode) and .npmrc stays read-only under BOX_SECRETS.
+    nodejs
     sourcegit
     godot
     krita
