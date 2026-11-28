@@ -275,7 +275,9 @@ Interpretation:
 3. **Upstream the fix.** `#22193` and `#22207` add LRU eviction on OOM
    only; they do not cap idle retention. A cached-byte cap complements the
    maintainers' requested direction (LRU reclaim plus FA overallocation)
-   and should be proposed upstream rather than carried forever.
+   and should be proposed upstream rather than carried forever. The deployed
+   patch was assessed against upstream standards and is not PR-ready; see
+   [llamacpp_current_patch_PR_readiness](llamacpp_current_patch_PR_readiness.md).
 4. **VMM pool.** The VMM allocator behaves like an arena: freed ranges are
    reused and the pool grows only when a live allocation does not fit, so
    the high-water is closer to peak *live* usage than the sum of historical
