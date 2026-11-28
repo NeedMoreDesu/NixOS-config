@@ -2,22 +2,34 @@
 
 **Status: implemented 2026-11-23; pinned-only HIP pool deployed 2026-11-25,
 made capture-safe with deferred frees 2026-11-26; mlock active after the
-2026-11-26 reboot.**
+2026-11-26 reboot. Uncensored Unbound v3 added 2026-11-28 as the default LLM.**
 Standard deployment is 256k context with working vision (projector kept in host
 RAM), `--cpu-moe` with a 2 GiB expert cache, q4_0 KV, and
 `--load-mode mmap+mlock`. The legacy HIP pool keeps only graph-pinned buffers,
-so there is no cache-size knob. The model and projector are downloaded. Start
-it with `ai on -l`; the unit has no autostart.
+so there is no cache-size knob. The model and projector are downloaded. Two
+variants share these settings: the original model (`llama-inkling`, port 8089)
+and nokeep's uncensored **Unbound v3** (`llama-inkling-unbound`, port 8091,
+temperature 0.6). `ai on -l` and `oc -l` select Unbound; the units have no
+autostart.
 
 ## What it is
 
 `thinkingmachines/Inkling-2-Mini` — 26.4B total / 5.4B effective-active MoE,
 24 layers with the middle 12 applied 3× (looped transformer), 128 experts
 (8/token), hybrid local/global attention, 1M context, text + image in, text
-out. Apache 2.0. This deployment is **text+image** (the F16 mmproj stays in
-host RAM) at **256k** context. Local deployment is GGUF only on this machine:
-the official NVFP4/MXFP8 checkpoint is a vLLM/SGLang path (NVIDIA-only
-recipe).
+out. Apache 2.0. This deployment is **text+image** (the F16/BF16 mmproj stays
+in host RAM) at **256k** context. Local deployment is GGUF only on this
+machine: the official NVFP4/MXFP8 checkpoint is a vLLM/SGLang path
+(NVIDIA-only recipe).
+
+**Unbound v3** (`nokeepai/Inkling-2-Mini-Unbound-GGUF`) is the same model with
+refusals removed and nokeep's Prime add-on that stops over-thinking: same
+`inkling2_loop` architecture and mmproj, so it runs on the same pinned Unsloth
+build. The GGUF is patched from ggml-org's official BF16 file and quantised
+with an importance matrix, not re-converted. Its settings and VRAM use are
+identical to the original except `--temp 0.6` (nokeep's recommendation; do not
+use 0, earlier versions looped in their thinking). Both variants want ~10 GiB
+of VRAM, so run one at a time.
 
 ## GPU support
 
@@ -89,11 +101,12 @@ layout change breaks the npm/UI build.
 | `pkgs/llama-cpp-unsloth.nix` | Pinned prebuilt, ROCm bundle, wrappers (rollback fallback). |
 | `pkgs/llama-cpp-unsloth-src.nix` | Deployed source build of the prebuilt's exact commit and TheRock toolchain, plus the pinned-only pool. |
 | `patches/llama-cuda-pool-pinned-only.patch` | Pinned-only HIP pool: keeps graph-referenced buffers, releases the rest at a synchronized point. |
-| `scripts/fetch-inkling.sh` | Pinned root-layout GGUFs + sha256 checks. |
-| `home/local-ai.nix` | `llama-inkling` user service, fetch wrapper, `ai-toggle`. |
+| `scripts/fetch-inkling.sh` | Pinned original root-layout GGUFs + sha256 checks. |
+| `scripts/fetch-inkling-unbound.sh` | Pinned Unbound v3 Q4_K_M + mmproj + sha256 checks. |
+| `home/local-ai.nix` | `llama-inkling` and `llama-inkling-unbound` user services, fetch wrappers, `ai-toggle`. |
 | `scripts/ai.sh` | Start/stop logic and overview for local AI services. |
 | `home/embeddings.nix` | Existing EmbeddingGemma service (`llama-embed`). |
-| `assets/opencode/opencode.jsonc` | `inkling` OpenAI-compatible provider. |
+| `assets/opencode/opencode.jsonc` | `inkling` and `inkling-unbound` OpenAI-compatible providers. |
 
 Packaging notes: `autoPatchelfHook` is deliberately not used for the
 prebuilt. Patching the bundled ROCm libraries makes the HIP backend segfault
@@ -109,6 +122,11 @@ Both install binaries with an `-inkling` suffix (`llama-server-inkling`,
 `llama-embed`; plain `llama-server` is still the embedding build.
 
 ## Model and service
+
+Two services share the same flags; only the weights, projector, alias, port
+and temperature differ. Run one at a time: each wants ~10 GiB of VRAM.
+
+### Original (`llama-inkling`)
 
 Root-layout files (not `Mainline_Support/`, which is for mainline builds):
 
@@ -134,9 +152,32 @@ The service listens on `127.0.0.1:8089` (loopback only, no auth) with:
 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
 ```
 
+### Unbound v3 (`llama-inkling-unbound`)
+
+`nokeepai/Inkling-2-Mini-Unbound-GGUF`, pinned revision
+`accd51aadc5aaef0d16f9a3e5d71f0b5dab02e9d`. Files live in
+`~/models/inkling-2-mini-unbound/`:
+
+| File | Size | Use |
+| --- | ---: | --- |
+| `Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf` | 17.78 GB | required, recommended 4-bit |
+| `mmproj-Inkling-2-Mini-BF16.gguf` | 642 MB | vision projector (loaded, not offloaded) |
+
+```
+fetch-inkling-unbound --vision   # model + projector (standard)
+fetch-inkling-unbound            # text-only: model only
+```
+
+The service listens on `127.0.0.1:8091` with the same flags as the original
+(256k, `q4_0` KV, ubatch 1024, 2 GiB expert cache / 0.45 CPU share,
+`mmap+mlock`, no mmproj offload), except `--temp 0.6` (nokeep's recommendation)
+and alias `inkling-2-mini-unbound`. The BF16 projector replaces the F16 one.
+`ai on -l` selects Unbound because its rank is lower; `ai on unbound` also
+works, and the original is `ai on original` / `ai on orig` / `ai on incl`.
+
 All MoE experts stay in host RAM (~16.6 GB), with a fixed 2 GiB expert cache
-in VRAM and 45 % of cache misses computed on the CPU. The F16 projector also
-stays in host RAM (see below), so it adds no persistent VRAM. At 256k with a
+in VRAM and 45 % of cache misses computed on the CPU. The F16/BF16 projector
+also stays in host RAM (see below), so it adds no persistent VRAM. At 256k with a
 6.3k text prompt this measured **~10.2 GiB total VRAM including the desktop**
 (~5.8 GiB free at peak), **~533 t/s read** (prefill) and **~19.4 t/s write**
 (decode) — about 3.5 GiB less VRAM than the old `--n-cpu-moe 16` setup, and
@@ -156,9 +197,9 @@ q4_0 KV is the only quantized pair with a native FlashAttention kernel in
 this build and saved ~1.9 GiB over q8_0 with PPL +0.33 % at 4k, KL RMS
 Δp 2.17 %, and 3/3 passkeys at 16.6k; q5_0 and mixed q8_0/q4_0 fall back to
 f16 attention. Long-context PPL could not be measured.
-The mmproj is not in that VRAM figure: `--no-mmproj-offload` keeps the F16
-projector (~610 MB) in host RAM. Text speed and VRAM are unchanged; only
-image requests are affected, and their encoding runs on the CPU (slow).
+The mmproj is not in that VRAM figure: `--no-mmproj-offload` keeps the F16 or
+BF16 projector (~610-640 MB) in host RAM. Text speed and VRAM are unchanged;
+only image requests are affected, and their encoding runs on the CPU (slow).
 Full measurements: [inkling_bench](locallama/inkling_bench.md). Stock
 llama.cpp's legacy HIP pool retains every freed graph buffer, so VRAM climbed
 during long prefills and stayed at the high-water until restart; it was never
@@ -177,19 +218,21 @@ host-side problem: the 16 GB mmap'd expert set was evicted from page cache.
 it once the user manager has restarted. See
 [inkling_vram_cluttering_issue](locallama/inkling_vram_cluttering_issue.md).
 
-The host box defaults include **8089** (alongside 8088 for embeddings), so a
-`box` session can reach this service at `127.0.0.1:8089`.
+The host box defaults include **8089** and **8091** (alongside 8088 for
+embeddings and 8090 for LFM2.5-VL), so a `box` session can reach either
+Inkling at `127.0.0.1:8089` / `127.0.0.1:8091`.
 
-Vision **works** and is not offloaded: `--mmproj .../mmproj-F16.gguf` with
-`--no-mmproj-offload`. The unit's condition checks both the model and the
-projector; if it is skipped, run `fetch-inkling --vision` to fetch the
-projector. This keeps the ~610 MB projector in host RAM, so text-only VRAM is
-unchanged; image encoding is CPU-bound and slow, which is deliberate because
-images are rare. If you prefer fast images and have the VRAM, drop
-`--no-mmproj-offload`: offloading costs ~0.6–1.4 GiB and lowers the practical
-max context. To disable vision entirely, remove `--mmproj` and
-`--no-mmproj-offload` from `ExecStart`, drop the mmproj from the condition,
-and set `attachment = false` plus a text-only `modalities.input` in opencode.
+Vision **works** on both variants and is not offloaded: `--mmproj` with
+`--no-mmproj-offload`. Each unit's condition checks both the model and the
+projector; if it is skipped, run `fetch-inkling --vision` (original) or
+`fetch-inkling-unbound --vision` (Unbound). This keeps the ~610-640 MB
+projector in host RAM, so text-only VRAM is unchanged; image encoding is
+CPU-bound and slow, which is deliberate because images are rare. If you prefer
+fast images and have the VRAM, drop `--no-mmproj-offload`: offloading costs
+~0.6-1.4 GiB and lowers the practical max context. To disable vision
+entirely, remove `--mmproj` and `--no-mmproj-offload` from the shared
+`inklingArgs` in `home/local-ai.nix`, drop the mmproj from the conditions, and
+set `attachment = false` plus a text-only `modalities.input` in opencode.
 
 DSpark is not enabled in the unit. If it turns out to be worth the extra
 VRAM, add:
@@ -213,9 +256,11 @@ ai ls InCl            # search/list by target (alias of `ai list`)
 ai list GEMMA
 ai off                # all
 ai on -e              # best embedding service
-ai on -l              # best LLM service
+ai on -l              # best LLM service (Unbound)
+ai on unbound         # Inkling 2 Mini Unbound
+ai on original        # original Inkling 2 Mini
 ai on gemma           # case-insensitive partial match (unit/label/alias)
-ai off incl           # ...also for an Inkling alias
+ai off incl           # ...also for the original Inkling alias
 ai r -l               # restart (alias r); reloads the model into memory
 ```
 
@@ -237,27 +282,35 @@ command to run.
 
 ## opencode
 
-`opencode.jsonc` uses the legacy `provider`/`npm` entry for `inkling`: on
-opencode 1.19.6 the newer `providers`/`package` shape did not resolve the
-model, while this one does. Vision is enabled, so the model entry sets
+`opencode.jsonc` uses the legacy `provider`/`npm` entry for both variants:
+`inkling` (original, port 8089) and `inkling-unbound` (Unbound v3, port 8091).
+On opencode 1.19.6 the newer `providers`/`package` shape did not resolve the
+model, while this one does. Vision is enabled, so each model entry sets
 `attachment = true` and `modalities.input = [ "text", "image" ]`; image
 requests are accepted but the projector runs on the CPU, so expect them to be
-slow. `tool_call` and `reasoning` stay enabled. `baseURL` is
-`http://127.0.0.1:8089/v1`, context **262144**, output 8192, and the API key
-is a dummy (llama-server does not authenticate). Start the service with
-`ai on -l` before selecting the model; open a new opencode session after
-changing capabilities/limits.
+slow. `tool_call` and `reasoning` stay enabled. Context is **262144**, output
+8192, and the API key is a dummy (llama-server does not authenticate).
+`oc -l` / `nyvibe -l` select `inkling-unbound/inkling-2-mini-unbound`; select
+the original with `-m inkling/inkling-2-mini`. Start the matching service
+first (`ai on -l` for Unbound, `ai on original` for the original); open a new
+opencode session after changing capabilities/limits.
 
 ## Verify
 
 ```
 llama-server-inkling --version        # build 12631 (the pinned wrapper)
 llama-server-inkling --list-devices   # ROCm0: RX 9070 XT
-ai on -l
+ai off                                # free VRAM first (one model at a time)
+ai on -l                              # Unbound v3 on 8091
+curl -s http://127.0.0.1:8091/health
+curl -s http://127.0.0.1:8091/v1/models | jq .
+ai off
+ai on original                        # original on 8089
 curl -s http://127.0.0.1:8089/health
 curl -s http://127.0.0.1:8089/v1/models | jq .
 rocm-smi --showmeminfo vram
 journalctl --user -u llama-inkling -f
+journalctl --user -u llama-inkling-unbound -f
 ```
 
 ## Maintenance

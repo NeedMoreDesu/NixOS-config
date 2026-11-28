@@ -6,9 +6,10 @@ NYX_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NYX_HOST=nixos
 
 # Host policy: terminal boxes can reach the local AI services at host-loopback
-# 8088 (llama-embed), 8089 (llama-inkling) and 8090 (llama-vl). `box -p PORT`
-# adds more; BOX_DEFAULT_PORTS= (per invocation) disables the defaults.
-BOX_DEFAULT_PORTS=8088,8089,8090
+# 8088 (llama-embed), 8089 (llama-inkling), 8090 (llama-vl) and 8091
+# (llama-inkling-unbound). `box -p PORT` adds more; BOX_DEFAULT_PORTS= (per
+# invocation) disables the defaults.
+BOX_DEFAULT_PORTS=8088,8089,8090,8091
 
 . "$NYX_REPO/shell/box.sh"
 . "$NYX_REPO/shell/nyx.sh"

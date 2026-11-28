@@ -2,10 +2,11 @@
 
 # System-mode opencode in the repo with the short_summary prompt.
 # Goes through oc, so its flags work here too (e.g. `nyvibe -l` selects the
-# local Inkling model); anything after the first unrecognised arg is passed
-# to opencode, then the prompt is appended.
-# Host default ports already include 8088 (llama-embed), 8089
-# (llama-inkling) and 8090 (llama-vl); the explicit -p 8088 is deduped.
+# local Unbound Inkling model); anything after the first unrecognised arg is
+# passed to opencode, then the prompt is appended.
+# Host default ports already include 8088 (llama-embed), 8089 (llama-inkling),
+# 8090 (llama-vl) and 8091 (llama-inkling-unbound); the explicit -p 8088 is
+# deduped.
 nyvibe() {
   ( cd "$NYX_REPO" && oc -s -p 8088 "$@" --prompt "read short_summary.md" )
 }
@@ -16,7 +17,7 @@ nyvibe() {
 # goes to opencode. `oc -s` is system mode: host root read-only with the
 # system allowlists (~/models ro, /dev/kfd) plus any -p holes. `oc -x` is
 # relaxed system mode (host namespaces/devices/journal, HOME still masked).
-# `oc -l` selects the local Inkling model. Use `oc -- -s SESSION` to reach
+# `oc -l` selects the local Unbound Inkling model. Use `oc -- -s SESSION` to reach
 # opencode's own -s/--session flag.
 oc_help() {
   cat <<'EOF'
@@ -33,7 +34,7 @@ Box flags:
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 oc flags:
-  -l, --local      use the local Inkling model (-m inkling/inkling-2-mini)
+  -l, --local      use local Unbound Inkling (-m inkling-unbound/inkling-2-mini-unbound)
   -h, --help       show this help and opencode's help
 
 Everything after -- (or the first unrecognised argument) goes to opencode,
@@ -58,7 +59,7 @@ oc() {
         shift 2
         ;;
       -l|--local)
-        oc_flags+=(-m inkling/inkling-2-mini)
+        oc_flags+=(-m inkling-unbound/inkling-2-mini-unbound)
         shift
         ;;
       -h|--help)

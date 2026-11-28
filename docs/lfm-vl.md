@@ -3,7 +3,8 @@
 **Status: service implemented 2026-11-23; Q4_K_M at 5k context manually
 smoke-tested; `nyx` + `fetch-lfm25vl` still to run.** Start it with
 `ai on lfm`; the unit has no autostart. It is a small, fast vision-language
-sidecar on port **8090**, separate from Inkling (8089) and embeddings (8088).
+sidecar on port **8090**, separate from Inkling (8089/8091) and embeddings
+(8088).
 
 ## What it is
 
@@ -43,7 +44,7 @@ PTQ (the weakest 4-bit format).
 | `home/local-vl.nix` | `llama-vl` user service, fetch wrapper, ROCm llama.cpp. |
 | `home/default.nix` | Imports `./local-vl.nix`. |
 | `scripts/ai.sh` | Registry entry + `lfm` aliases. |
-| `hosts/nixos/bashrc.sh` | Adds 8090 to `BOX_DEFAULT_PORTS`. |
+| `hosts/nixos/bashrc.sh` | Adds 8090 to `BOX_DEFAULT_PORTS` (now 8088,8089,8090,8091). |
 
 Pinned revision: `36fc16bc95133424921bcc3da009e83b2f23ffb5`.
 
@@ -144,7 +145,7 @@ Q4_K_M + Q8 projector is ~1.3 GB of weights, so it comfortably coexists with
 model at a time; `ai` no longer has a target-everything mode.
 
 Box sessions reach it at `127.0.0.1:8090` because the host exports
-`BOX_DEFAULT_PORTS=8088,8089,8090`.
+`BOX_DEFAULT_PORTS=8088,8089,8090,8091`.
 
 ## opencode
 

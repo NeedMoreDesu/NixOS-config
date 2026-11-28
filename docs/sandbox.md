@@ -11,8 +11,8 @@ and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyvibe`, `oc`, `ab` and
 `-n|--network` keeps the host network namespace (needed for CDP); without it
 the box gets an egress-only pasta namespace. `-p|--port PORT` (repeatable, or
 comma-separated) adds that host-loopback TCP port to the box. This host sets
-`BOX_DEFAULT_PORTS=8088,8089,8090` in `hosts/nixos/bashrc.sh`, so `-p 1234`
-forwards 8088, 8089, 8090 and 1234. Relaxed mode always uses the host network,
+`BOX_DEFAULT_PORTS=8088,8089,8090,8091` in `hosts/nixos/bashrc.sh`, so `-p 1234`
+forwards 8088, 8089, 8090, 8091 and 1234. Relaxed mode always uses the host network,
 so ports are inert there.
 
 `-d|--dir PATH` (repeatable) read-write-binds an extra host directory at the
@@ -22,12 +22,13 @@ the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
 `nyvibe` = `oc -s -p 8088` with the short_summary prompt appended, so oc's
-flags work here too (`nyvibe -l` selects the local Inkling model); the explicit
-`-p 8088` is deduped with the host default (8089 and 8090 are already in the
-default).
+flags work here too (`nyvibe -l` selects the local Unbound Inkling model); the
+explicit `-p 8088` is deduped with the host default (8089, 8090 and 8091 are
+already in the default).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
-Inkling model (`-m inkling/inkling-2-mini`), and `oc -h` prints `oc`'s help
+Unbound Inkling model (`-m inkling-unbound/inkling-2-mini-unbound`), and
+`oc -h` prints `oc`'s help
 followed by opencode's help.
 `ab [prompt...]` = project-mode opencode in `~/ab_workspace` with `-n`,
 attaching to the host's dedicated Chromium (see
@@ -57,7 +58,8 @@ attaching to the host's dedicated Chromium (see
   unless `BOX_GUI=1`.
 - Network is egress-only pasta; each `BOX_DEFAULT_PORTS`/`-p|--port`
   entry forwards that host-loopback TCP port into the box (this host:
-  8088 llama-embed, 8089 llama-inkling, 8090 llama-vl).
+  8088 llama-embed, 8089 llama-inkling, 8090 llama-vl, 8091
+  llama-inkling-unbound).
 - Refuses a `$PWD` that is (or is an ancestor of) a special mount/masked
   path: `$HOME`, `/tmp`, `/dev`, `/dev/shm`, `/proc`, `/sys`,
   `/var/log/journal`, `/run/log/journal`, `/run/user/$UID` — the workspace
@@ -108,8 +110,9 @@ debugging value outweighs that.
   is unreachable while DNS/HTTPS still work. `-n` keeps the host netns for
   the agent browser. Each `BOX_DEFAULT_PORTS`/`-p|--port` entry replaces
   that port's `-T none` with a single guest→host-loopback TCP hole (repeat
-  `-p` or pass a comma-separated list; this host defaults to 8088,8089,8090
-  for llama-embed, llama-inkling and llama-vl). `-n` bypasses pasta, so ports
+  `-p` or pass a comma-separated list; this host defaults to
+  8088,8089,8090,8091 for llama-embed, llama-inkling, llama-vl and
+  llama-inkling-unbound). `-n` bypasses pasta, so ports
   have no effect there.
 - Needs the `tun` module (`modules/networking.nix`); udev already ships the
   `/dev/net/tun` 0666 rule.
@@ -155,8 +158,9 @@ journal masked, and an egress-only pasta netns (`--no-map-gw --no-splice`);
 `-n` keeps the host netns for `ab`/CDP. pasta needs the `tun` module
 (`modules/networking.nix`). The deliberate exceptions are `/dev/kfd` for
 ROCm, read-only `~/models`, and the `-p|--port` loopback holes (this host
-defaults `BOX_DEFAULT_PORTS=8088,8089,8090` for llama-embed, llama-inkling
-and llama-vl); none of those expose the host filesystem, D-Bus or the journal.
+defaults `BOX_DEFAULT_PORTS=8088,8089,8090,8091` for llama-embed,
+llama-inkling, llama-vl and llama-inkling-unbound); none of those expose the
+host filesystem, D-Bus or the journal.
 
 Separately, each agent-browser session daemon opened a random loopback
 WebSocket stream port for the unused dashboard; agent-chrome now disables the

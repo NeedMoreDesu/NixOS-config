@@ -48,7 +48,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
-| [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), manual `ai` toggle, opencode provider; no autostart. |
+| [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), original + Unbound v3 (default `-l`), manual `ai` toggle, opencode providers; no autostart. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
 
 `docs/history/` holds setups that are no longer present:
@@ -73,7 +73,7 @@ rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`.
 - XKB options are NixOS-managed (`modules/desktop.nix`) — don't use the
   Keyboard KCM. See [keyboard](docs/keyboard.md#kde-keyboard-kcm-hijacks-xkb-options-2026-11-08).
 - Don't run `agent-browser install`. See [agent browser](docs/agent-browser.md#do-not-run-agent-browser-install).
-- Local AI services (`llama-inkling`, `llama-embed`, `llama-vl`) have **no
-  autostart**; start them by name with `ai on -l` / `ai on lfm`, stop with
-  `ai off`. See [inkling](docs/inkling.md).
+- Local AI services (`llama-inkling`, `llama-inkling-unbound`, `llama-embed`,
+  `llama-vl`) have **no autostart**; start them by name with `ai on -l` /
+  `ai on lfm`, stop with `ai off`. See [inkling](docs/inkling.md).
 - `stateVersion` is pinned in `hosts/nixos/default.nix` — never bump it.
