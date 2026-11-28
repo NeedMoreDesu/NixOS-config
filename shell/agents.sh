@@ -115,6 +115,75 @@ oc() {
   box "${box_flags[@]}" opencode "${oc_flags[@]}" "$@"
 }
 
+# pi in a box. Same flags as oc (-s/--system, -x/--relaxed, -n/--network,
+# -d/--dir, -p/--port, -l/--local, -h/--help); everything after `--` (or the
+# first other argument) goes to pi. No repo cd and no short_summary prompt, so
+# this is `nypi` without the repo convention.
+# Two pi-specific bits: ~/.pi (models.json, auth, sessions) is bound rw because
+# project mode's HOME mask hides it, and BOX_GUI=1 exposes /run/user so pi can
+# use wl-copy (set BOX_GUI=0 to opt out).
+p_help() {
+  cat <<'EOF'
+p: pi in a box (project mode by default)
+
+Usage: p [box flags] [-l] [--] [pi args]
+
+Box flags:
+  -s, --system     system mode (host root read-only, ~/models ro, /dev/kfd)
+  -x, --relaxed    relaxed system mode (host namespaces/devices/journal,
+                   /run/user; $HOME still masked)
+  -n, --network    keep the host network namespace
+  -d, --dir DIR    read-write-bind host DIR (repeatable; relative to ~)
+  -p, --port PORT  forward host-loopback TCP PORT (repeatable)
+
+p flags:
+  -l, --local      use local Unbound Inkling (--model inkling-unbound/inkling-2-mini-unbound)
+  -h, --help       show this help and pi's help
+
+Everything after -- (or the first unrecognised argument) goes to pi, e.g.
+`p -- -p 'fix the build'` for pi's own -p/--print.
+EOF
+}
+
+p() {
+  local -a box_flags=() pi_flags=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -s|--system|-x|--relaxed|-n|--network)
+        box_flags+=("$1")
+        shift
+        ;;
+      -d|--dir|-p|--port)
+        if [ "$#" -lt 2 ]; then
+          printf 'p: %s needs a value\n' "$1" >&2
+          return 2
+        fi
+        box_flags+=("$1" "$2")
+        shift 2
+        ;;
+      -l|--local|--ink)
+        pi_flags+=(--model inkling-unbound/inkling-2-mini-unbound)
+        shift
+        ;;
+      -h|--help)
+        p_help
+        printf '\n'
+        pi --help
+        return
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *) break ;;
+    esac
+  done
+  # pi's state (auth, models.json, sessions) lives in ~/.pi; project mode
+  # rebuilds HOME from a cache allowlist, so bind it back explicitly.
+  [ -d "$HOME/.pi" ] && box_flags+=(-d .pi)
+  BOX_GUI=${BOX_GUI:-1} box "${box_flags[@]}" pi "${pi_flags[@]}" "$@"
+}
+
 # Agent-browser session: project-mode opencode with the host network so the
 # agent-browser skill can drive the host's dedicated Chromium (CDP 9222).
 # Results live in a stable workspace outside the repo. Remaining args are the

@@ -2,7 +2,7 @@
 
 `~/.bashrc` sources `hosts/nixos/bashrc.sh`, which sets `NYX_REPO`/`NYX_HOST`
 and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`/`nyvibe`, `nypi`,
-`oc`, `ab` and `box` launchers live in the repo.
+`oc`, `p`, `ab` and `box` launchers live in the repo.
 
 `box [flags] [cmd]` is **project mode**; `box -s|--system [flags] [cmd]` is
 **system mode**; `box -x|--relaxed [flags] [cmd]` is **relaxed system mode**;
@@ -35,6 +35,13 @@ current directory; `oc -s` selects system mode, `oc -l` selects the local
 Unbound Inkling model (`-m inkling-unbound/inkling-2-mini-unbound`), and
 `oc -h` prints `oc`'s help
 followed by opencode's help.
+`p [box flags] [-l] [--] [pi args]` is the same thing for pi (no repo cd, no
+prompt). It takes oc's box flags and `-l`/`--local`/`--ink`
+(`--model inkling-unbound/inkling-2-mini-unbound`), defaults to
+`BOX_GUI=${BOX_GUI:-1}` so pi can reach `wl-copy`, and always rw-binds `~/.pi`
+(models, auth, sessions) because project mode's HOME mask would hide it.
+`p -h` prints `p`'s help followed by pi's help. Remember pi's own `-p`
+(`--print`) and `-n` (`--name`): reach them with `p -- -p ...`.
 `ab [prompt...]` = project-mode opencode in `~/ab_workspace` with `-n`,
 attaching to the host's dedicated Chromium (see
 [agent browser](agent-browser.md)).
