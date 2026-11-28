@@ -15,4 +15,10 @@
   home.file.".pi/agent/themes/amethyst-mist.json".source =
     ../assets/pi/themes/amethyst-mist.json;
   home.file.".pi/agent/themes/amethyst-mist.json".force = true;
+
+  # Extension replacing the built-in footer stats line (denser layout, no R
+  # column). Extensions are auto-discovered by filename in this directory.
+  home.file.".pi/agent/extensions/status-line.ts".source =
+    ../assets/pi/extensions/status-line.ts;
+  home.file.".pi/agent/extensions/status-line.ts".force = true;
 }

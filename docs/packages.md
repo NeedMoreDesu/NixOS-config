@@ -56,6 +56,20 @@ Select with `/settings` → Theme or `--use-theme <name>`; `/reload` picks
 up a newly added file (only the active user theme hot-reloads). Theme files are
 strict: no extra top-level keys (the site's page metadata is stripped).
 
+`assets/pi/extensions/status-line.ts` (linked to `~/.pi/agent/extensions/`) is
+a pi extension that replaces the built-in footer with a denser token/cost line:
+
+```
+↑42k ↓15k CH11.8% 66k/1.0M (6.6%) $0.027
+```
+
+It drops the built-in `R` (accumulated cache-read) column and the `(auto)`
+auto-compaction marker, shows context as used/window tokens with the percentage
+in parens, and moves cost to the end. The pwd/branch line and other extensions'
+`setStatus()` lines are preserved. The prompt box border colour is not
+`border`/`borderAccent` — pi colours it from the thinking-level token
+(`thinkingOff`…`thinkingMax`, `bashMode` while in bash mode).
+
 The input deliberately does **not** follow our nixpkgs: its binaries in
 `cache.numtide.com` are built against its own pinned nixpkgs. Following ours
 would cause cache misses and rebuilds. See [pins](pins.md#input-policy).
