@@ -43,6 +43,15 @@ DeepSeek's `dsh` and `pi` (a terminal-based coding agent with multi-model
 support) from `llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
 is `assets/pi/models.json`, linked by `home/pi.nix`. See [inkling](inkling.md).
 
+pi ships only `system`, `dark` and `light` (+ the `light/dark` auto pair);
+extra themes live in `assets/pi/themes/` and are linked one-by-one to
+`~/.pi/agent/themes/<name>.json` by `home/pi.nix`, because pi discovers user
+themes by filename. Current: `chrome-orchid` (dark, near-black chrome + orchid
+violet accent, from [awesome-pi-themes](https://isashi.github.io/awesome-pi-themes/)).
+Select with `/settings` → Theme or `--use-theme chrome-orchid`; `/reload` picks
+up a newly added file (only the active user theme hot-reloads). Theme files are
+strict: no extra top-level keys (the site's page metadata is stripped).
+
 The input deliberately does **not** follow our nixpkgs: its binaries in
 `cache.numtide.com` are built against its own pinned nixpkgs. Following ours
 would cause cache misses and rebuilds. See [pins](pins.md#input-policy).

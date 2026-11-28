@@ -5,4 +5,11 @@
   # user-local under the same directory. `force` re-links over hand edits.
   home.file.".pi/agent/models.json".source = ../assets/pi/models.json;
   home.file.".pi/agent/models.json".force = true;
+
+  # Extra pi themes (built-ins are system/dark/light only). Linked by name so
+  # pi discovers them as ~/.pi/agent/themes/<name>.json; select in /settings.
+  # `force` lets activation replace a hand-made runtime symlink.
+  home.file.".pi/agent/themes/chrome-orchid.json".source =
+    ../assets/pi/themes/chrome-orchid.json;
+  home.file.".pi/agent/themes/chrome-orchid.json".force = true;
 }

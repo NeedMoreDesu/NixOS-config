@@ -65,7 +65,7 @@ imports the rest.
 | `home/plasma.nix` | Plasma panel, top bar, shortcuts. See [plasma](plasma.md) and [keyboard](keyboard.md). |
 | `home/seance.nix` | `~/.config/seance/config.toml` → `assets/seance/config.toml`. See [seance](seance.md). |
 | `home/opencode.nix` | opencode config + agent-browser skill copy. See [agent browser](agent-browser.md). |
-| `home/pi.nix` | pi model catalog (`~/.pi/agent/models.json`). See [inkling](inkling.md). |
+| `home/pi.nix` | pi model catalog (`~/.pi/agent/models.json`) + extra themes. See [inkling](inkling.md) and [packages](packages.md). |
 | `home/emacs.nix` | Clones `~/.emacs.d` from the GitHub Prelude fork on first activation. |
 | `home/kwin-remax.nix` | Login sweep user unit → `assets/kwin-remax/remax.js`. See [plasma](plasma.md). |
 | `home/lock-layout.nix` | Forces the English XKB layout when the session locks. See [keyboard](keyboard.md#lock-screen-english-layout-homelock-layoutnix). |
@@ -83,6 +83,7 @@ Copied payloads, one directory per consuming unit.
 | `assets/seance/config.toml` | Seance keybinds and settings. See [seance](seance.md). |
 | `assets/opencode/opencode.jsonc` | opencode permissions. See [sandbox](sandbox.md). |
 | `assets/pi/models.json` | pi model catalog for the local Inkling services. See [inkling](inkling.md). |
+| `assets/pi/themes/` | Extra pi themes (`chrome-orchid.json`), linked by name into `~/.pi/agent/themes/`. See [packages](packages.md). |
 | `assets/kwin-remax/remax.js` | Login maximize sweep. See [plasma](plasma.md). |
 | `assets/plasma/ksysguard/sensorfaces/org.kde.mika.mutedtextonly` | Custom top-bar sensor face. See [plasma](plasma.md). |
 | `assets/plasma/plasmoids/org.kde.mika.btbattery/` | Custom Bluetooth battery applet. See [plasma](plasma.md). |
