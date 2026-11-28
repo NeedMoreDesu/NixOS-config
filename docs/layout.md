@@ -106,5 +106,5 @@ Copied payloads, one directory per consuming unit.
 | `packages.nix` | System packages. See [packages](packages.md). |
 | `held-packages.nix` | Per-package hold overlay. See [pins](pins.md). |
 | `nix.nix` | nix-command + flakes; weekly GC and store optimise timers. See [rebuild](rebuild.md). |
-| `llm-agents.nix` | numtide cache + opencode + dsh. See [packages](packages.md). |
+| `llm-agents.nix` | numtide cache + opencode + dsh + pi. See [packages](packages.md). |
 | `home-manager.nix` | HM wiring (`useGlobalPkgs`, `users.mika` → `../home`). |

@@ -10,5 +10,6 @@
   environment.systemPackages = [
     llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode
     llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.dsh
+    llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
   ];
 }

@@ -38,8 +38,9 @@ by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgs
 
 ## LLM CLIs (`modules/llm-agents.nix`)
 
-Adds the numtide binary cache (substituter) and installs `opencode` and
-DeepSeek's `dsh` from `llm-agents.nix`.
+Adds the numtide binary cache (substituter) and installs `opencode`,
+DeepSeek's `dsh` and `pi` (a terminal-based coding agent with multi-model
+support) from `llm-agents.nix`.
 
 The input deliberately does **not** follow our nixpkgs: its binaries in
 `cache.numtide.com` are built against its own pinned nixpkgs. Following ours
