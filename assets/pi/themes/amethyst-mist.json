@@ -3,9 +3,11 @@
   "name": "amethyst-mist",
   "appearance": "dark",
   "vars": {
-    "accent": "#a855f7",
-    "accentSoft": "#e4ccff",
-    "accentDeep": "#7c3aed",
+    "accent": "#ac86d9",
+    "accentSoft": "#e2cdf7",
+    "accentDeep": "#8a5cc4",
+    "purpleBright": "#e0b8ff",
+    "purpleLine": "#c9a2f5",
     "secondary": "#93c5fd",
     "secondaryDeep": "#2563eb",
     "success": "#86efac",
@@ -14,19 +16,19 @@
     "ink": "#fbf7ff",
     "muted": "#bfaad8",
     "dim": "#7f6d93",
-    "bgPanel": "#1d1530",
-    "bgPanelAlt": "#271c40",
-    "bgSelected": "#3a2b57",
+    "bgPanel": "#26132f",
+    "bgPanelAlt": "#2f1a3a",
+    "bgSelected": "#412a52",
     "bgTool": "#151020",
     "bgNeutral": "#26242b",
     "bgError": "#351729",
-    "borderSubtle": "#3a3050",
-    "borderSoft": "#9a86bd"
+    "borderSubtle": "#3d2a4a",
+    "borderSoft": "#8d78ab"
   },
   "colors": {
     "accent": "accent",
-    "border": "borderSoft",
-    "borderAccent": "accent",
+    "border": "purpleLine",
+    "borderAccent": "purpleBright",
     "borderMuted": "borderSubtle",
     "success": "success",
     "error": "error",
@@ -78,8 +80,8 @@
     "bashMode": "warning"
   },
   "export": {
-    "pageBg": "#0e0918",
-    "cardBg": "#1d1530",
-    "infoBg": "#3a2b57"
+    "pageBg": "#120a18",
+    "cardBg": "#26132f",
+    "infoBg": "#412a52"
   }
 }
