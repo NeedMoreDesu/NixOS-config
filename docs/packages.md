@@ -39,9 +39,9 @@ by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgs
 
 ## LLM CLIs (`modules/llm-agents.nix`)
 
-Adds the numtide binary cache (substituter) and installs `opencode`,
-DeepSeek's `dsh` and `pi` (a terminal-based coding agent with multi-model
-support) from `llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
+Adds the numtide binary cache (substituter) and installs `opencode` and
+`pi` (a terminal-based coding agent with multi-model support) from
+`llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
 is `assets/pi/models.json`, linked by `home/pi.nix`. See [inkling](inkling.md).
 
 pi ships only `system`, `dark` and `light` (+ the `light/dark` auto pair);

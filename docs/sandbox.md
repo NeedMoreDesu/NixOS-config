@@ -64,7 +64,7 @@ attaching to the host's dedicated Chromium (see
   - read-only: KDE/kate/emacs/seance settings, `~/models` (local model
     weights; the agent may load them, not replace the pins),
     `~/Pictures/Screenshots` (UI inputs; see `_BOX_SHARED_RO`);
-  - absent: everything else (`.ssh`, browsers, `.dsh`, keyrings, cloud
+  - absent: everything else (`.ssh`, browsers, keyrings, cloud
     credentials, histories).
 - `/run/user` (D-Bus, Wayland, SSH agent, KWallet, KWin Scripting) is masked
   unless `BOX_GUI=1`.
@@ -134,7 +134,7 @@ debugging value outweighs that.
   state. `~/temp` is the shared rw scratch/log handoff. Credential files next
   to those caches (`.cargo/credentials.toml`, `.m2/settings.xml`, `.npmrc`,
   ...) stay unmounted.
-- `BOX_SECRETS=1` read-only-binds `.ssh`/`.gnupg`/cloud/gh/dsh.
+- `BOX_SECRETS=1` read-only-binds `.ssh`/`.gnupg`/cloud/gh.
 
 `bubblewrap`, `passt` and `box-tty-watch` are in `modules/packages.nix`.
 

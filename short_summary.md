@@ -17,7 +17,7 @@ NixOS unstable (`nixpkgs#nixos-unstable`), one configured host `nixos` (the
 flake is multi-host-ready: `nixosConfigurations.<name>` via `mkHost`).
 
 KDE Plasma 6 + SDDM (Wayland), PipeWire, CUPS, NetworkManager, Bluetooth.
-User `mika`; AI CLIs (`opencode`, DeepSeek `dsh`, `pi`) from numtide's
+User `mika`; AI CLIs (`opencode`, `pi`) from numtide's
 `llm-agents.nix`. Emacs config is its own repo: a Prelude fork in
 `~/.emacs.d` (GitHub, auto-cloned by `home/emacs.nix` on first activation).
 

@@ -198,7 +198,6 @@ _BOX_SECRETS=(
   .npmrc
   .config/gh
   .config/gcloud
-  .dsh
 )
 
 # Resolve a --dir argument to a host path. Relative paths are under the
