@@ -10,8 +10,8 @@ nyoc() {
   ( cd "$NYX_REPO" && oc -s "$@" --prompt "read short_summary.md" )
 }
 
-# Previous name for nyoc.
-nyvibe() { nyoc "$@"; }
+# Deprecated alias for nypi (formerly the opencode/nyoc launcher).
+nyvibe() { nypi "$@"; }
 
 # System-mode pi in the repo with the short_summary prompt. Takes the same
 # box flags as oc plus -l/--local/--ink for the local Unbound Inkling model;

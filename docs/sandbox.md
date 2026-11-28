@@ -1,7 +1,7 @@
 # Agent sandboxes (`shell/box.sh`)
 
 `~/.bashrc` sources `hosts/nixos/bashrc.sh`, which sets `NYX_REPO`/`NYX_HOST`
-and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`/`nyvibe`, `nypi`,
+and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`, `nypi`/`nyvibe`,
 `oc`, `p`, `ab` and `box` launchers live in the repo.
 
 `box [flags] [cmd]` is **project mode**; `box -s|--system [flags] [cmd]` is
@@ -24,12 +24,13 @@ the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
 `nyoc` = `oc -s` with the short_summary prompt appended, so oc's flags work
-here too (`nyoc -l` selects the local Unbound Inkling model); `nyvibe` is
-its old name. The host `BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/
-8091, so no explicit `-p` is needed.
+here too (`nyoc -l` selects the local Unbound Inkling model). The host
+`BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/8091, so no explicit `-p`
+is needed.
 `nypi` is the pi equivalent: `box -s pi` with the same prompt. It
 takes oc's box flags plus `-l`/`--local`/`--ink`, which selects
 `inkling-unbound/inkling-2-mini-unbound` from `~/.pi/agent/models.json`.
+`nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
 Unbound Inkling model (`-m inkling-unbound/inkling-2-mini-unbound`), and
