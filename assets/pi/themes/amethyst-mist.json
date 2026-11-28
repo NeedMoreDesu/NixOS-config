@@ -3,9 +3,9 @@
   "name": "amethyst-mist",
   "appearance": "dark",
   "vars": {
-    "accent": "#a37fcc",
+    "accent": "#a873e0",
     "accentSoft": "#ddc4f2",
-    "accentDeep": "#8a5cc4",
+    "accentDeep": "#8f5bcc",
     "purpleBright": "#cfa6ff",
     "purpleLine": "#a184c7",
     "think0": "#7d61a0",
