@@ -17,6 +17,7 @@ nyvibe() { nyoc "$@"; }
 # box flags as oc plus -l/--local/--ink for the local Unbound Inkling model;
 # everything after `--` (or the first other argument) goes to pi. The model
 # catalog comes from ~/.pi/agent/models.json (home/pi.nix).
+# BOX_GUI=1 exposes /run/user so Pi can use wl-copy / the Wayland clipboard.
 nypi() {
   local -a box_flags=(-s) pi_flags=()
   while [ "$#" -gt 0 ]; do
@@ -44,7 +45,7 @@ nypi() {
       *) break ;;
     esac
   done
-  ( cd "$NYX_REPO" && box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "read short_summary.md" )
+  ( cd "$NYX_REPO" && BOX_GUI=1 box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "read short_summary.md" )
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
