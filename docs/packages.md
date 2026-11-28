@@ -48,8 +48,11 @@ pi ships only `system`, `dark` and `light` (+ the `light/dark` auto pair);
 extra themes live in `assets/pi/themes/` and are linked one-by-one to
 `~/.pi/agent/themes/<name>.json` by `home/pi.nix`, because pi discovers user
 themes by filename. Current: `chrome-orchid` (dark, near-black chrome + orchid
-violet accent, from [awesome-pi-themes](https://isashi.github.io/awesome-pi-themes/)).
-Select with `/settings` → Theme or `--use-theme chrome-orchid`; `/reload` picks
+violet accent, from [awesome-pi-themes](https://isashi.github.io/awesome-pi-themes/))
+and `amethyst-mist` (a local fork of that package's `lavender-mist`: saturated
+purple accent, dark-purple message/tool panels, and a neutral dark-grey
+`toolSuccessBg` instead of the upstream green).
+Select with `/settings` → Theme or `--use-theme <name>`; `/reload` picks
 up a newly added file (only the active user theme hot-reloads). Theme files are
 strict: no extra top-level keys (the site's page metadata is stripped).
 

@@ -12,4 +12,7 @@
   home.file.".pi/agent/themes/chrome-orchid.json".source =
     ../assets/pi/themes/chrome-orchid.json;
   home.file.".pi/agent/themes/chrome-orchid.json".force = true;
+  home.file.".pi/agent/themes/amethyst-mist.json".source =
+    ../assets/pi/themes/amethyst-mist.json;
+  home.file.".pi/agent/themes/amethyst-mist.json".force = true;
 }

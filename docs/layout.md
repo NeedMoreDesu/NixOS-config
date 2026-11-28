@@ -83,7 +83,7 @@ Copied payloads, one directory per consuming unit.
 | `assets/seance/config.toml` | Seance keybinds and settings. See [seance](seance.md). |
 | `assets/opencode/opencode.jsonc` | opencode permissions. See [sandbox](sandbox.md). |
 | `assets/pi/models.json` | pi model catalog for the local Inkling services. See [inkling](inkling.md). |
-| `assets/pi/themes/` | Extra pi themes (`chrome-orchid.json`), linked by name into `~/.pi/agent/themes/`. See [packages](packages.md). |
+| `assets/pi/themes/` | Extra pi themes (`chrome-orchid.json`, `amethyst-mist.json`), linked by name into `~/.pi/agent/themes/`. See [packages](packages.md). |
 | `assets/kwin-remax/remax.js` | Login maximize sweep. See [plasma](plasma.md). |
 | `assets/plasma/ksysguard/sensorfaces/org.kde.mika.mutedtextonly` | Custom top-bar sensor face. See [plasma](plasma.md). |
 | `assets/plasma/plasmoids/org.kde.mika.btbattery/` | Custom Bluetooth battery applet. See [plasma](plasma.md). |
