@@ -41,6 +41,9 @@ in
   environment.systemPackages = with pkgs; [
     git
     fastfetch
+    # Wayland clipboard provider. Required by the pi harness and any other
+    # tool that expects to read/write the clipboard via CLI on KDE Wayland.
+    wl-clipboard
     # Python 3 with pip + the venv module, so `python -m venv` works out of
     # the box. Building C extensions from source in a venv also needs a
     # toolchain/headers (gcc, pkg-config, ...); prebuilt wheels don't.
