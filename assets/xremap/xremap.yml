@@ -109,6 +109,14 @@ keymap:
       F13-Shift-5: { launch: ["/run/current-system/sw/bin/bash", "@SCREENSHOT@", "gui"] }
       F13-Shift-6: []
 
+  # Force quit (Cmd+Shift+Esc): SIGKILL the app owning the ACTIVE window.
+  # Global, so it wins in every app (like the two blocks above). Unlike KWin's
+  # "Kill Window" action this needs no click and targets the focused window,
+  # not the window under the cursor. See scripts/kill-active-app.sh.
+  - name: force quit (Cmd+Shift+Esc)
+    remap:
+      F13-Shift-esc: { launch: ["/run/current-system/sw/bin/bash", "@KILLAPP@"] }
+
   - name: emacs (F14 prefix scheme)
     application:
       only: [/(?i)emacs/]
@@ -186,7 +194,8 @@ keymap:
       F13-backspace: [F14, backspace]
       F13-delete: [F14, delete]
       # F13-esc intentionally absent: Cmd+Esc is now the global Alt+F4
-      # close-window shortcut (see the default block).
+      # close-window shortcut (see the default block); Cmd+Shift+Esc is the
+      # global force-quit (see the force-quit block above).
 
   - name: terminals (emulators only; tmux/vim inside inherit this)
     application:
@@ -311,6 +320,7 @@ keymap:
       F13-9: Alt-9
       F13-F1: Alt-Super-1
       F13-F2: Alt-Super-2
+      # Shift+Esc is the global force-quit block above; plain Esc closes.
       F13-esc: Alt-F4 # close window -> KWin close
       F13-space: Alt-F2 # run app dialogue
       # Cmd+Tab / Cmd+grave intentionally NOT here: keyd emits real

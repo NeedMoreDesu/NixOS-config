@@ -89,6 +89,14 @@ qdbus org.kde.KWin /KWin /Effects \
 The title-bar middle button's toggle is Window Maximize (`MaximizeOp`), which
 Meta+Up already carries.
 
+KWin's built-in **Kill Window** action (component `kwin`, currently
+`Meta+Ctrl+Esc` in `kglobalshortcutsrc`) is *interactive*: it turns the cursor
+into a pirate and the next click (or Enter) force-closes the window **under
+the cursor**. With this keymap Meta is the physical Ctrl key and Ctrl is the
+physical Caps key, so that chord is effectively unreachable — and the
+one-shot equivalent for the focused app is Cmd+Shift+Esc, see
+[Force quit](#force-quit).
+
 Per-layout switching (Meta+Alt+1/2) is also declared in `home/plasma.nix`.
 KWin names its per-layout switch actions from the symbols `name[Group1]`, not
 the evdev.xml description — keep the shortcut keys in sync with those
@@ -251,6 +259,23 @@ The script is passed as an **argument** to the absolute bash, not via
 `#!/usr/bin/env bash` shebang dies with exit 127. For the same reason the
 script sets its own PATH and its shebang is the absolute
 `/run/current-system/sw/bin/bash`.
+
+### Force quit
+
+Cmd+Shift+Esc SIGKILLs the application that owns the **active** window
+(`scripts/kill-active-app.sh`, a global xremap block placed before the app
+blocks). Unlike KWin's "Kill Window" action this needs no click and never
+targets the window under the cursor. The window→pid lookup goes through
+`kdotool` (KWin's scripting API; provided in `modules/packages.nix`), so the
+script runs with the xremap unit's minimal PATH: absolute shebang and an
+explicit PATH.
+
+Guards: no-op when there is no active window, and `kwin_wayland`,
+`plasmashell` and `kscreenlocker_greet` are never killed even when one of
+them is active. SIGKILL is deliberate — this is "force quit", not a polite
+close: no WM close protocol, no save prompts. KWin's own killer sends
+SIGTERM for Wayland clients (and SIGABRT/SIGKILL for X11 ones); ours is
+harsher on purpose.
 
 ## Lock-screen English layout (`home/lock-layout.nix`)
 

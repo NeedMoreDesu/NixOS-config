@@ -3,9 +3,10 @@ let
   # no machine-specific repo path is baked into the YAML.
   screenshot = ../scripts/screenshot.sh;
   agon = ../scripts/aoc-pixel-refresh.sh;
+  killApp = ../scripts/kill-active-app.sh;
   yamlConfig = builtins.replaceStrings
-    [ "@SCREENSHOT@" "@AGON@" ]
-    [ "${screenshot}" "${agon}" ]
+    [ "@SCREENSHOT@" "@AGON@" "@KILLAPP@" ]
+    [ "${screenshot}" "${agon}" "${killApp}" ]
     (builtins.readFile ../assets/xremap/xremap.yml);
 in
 {
@@ -29,7 +30,8 @@ in
     # the same way it skips its own device) — without this keyd would grab it
     # and the two remappers would loop on each other's output.
     # --allow-launch: the screenshot keymap entries execute
-    # scripts/screenshot.sh (Cmd+Shift+3/4/5/6).
+    # scripts/screenshot.sh (Cmd+Shift+3/4/5/6) and the force-quit entry
+    # executes scripts/kill-active-app.sh (Cmd+Shift+Esc).
     extraArgs = [ "--vendor" "0x0fac" "--allow-launch" "true" ];
     watch = true;
 
