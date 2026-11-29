@@ -55,6 +55,10 @@ in
     sourcegit
     godot
     krita
+    # Office suite (Writer/Calc/Impress/Draw). Plain `libreoffice` is the
+    # stable channel (26.8.x); `libreoffice-fresh` is just an alias now and
+    # warns at eval time.
+    libreoffice
     keepassxc
     librewolf
     # Chromium is the CDP target for agent-browser (not a daily browser).
