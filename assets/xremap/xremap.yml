@@ -212,6 +212,7 @@ keymap:
       F13-Alt-w: Ctrl-Shift-Alt-w # close tap kill zmx
       F13-Alt-q: Ctrl-Shift-Alt-q # close all kill zmx
       F13-n: Ctrl-Shift-n # new window (konsole/ghostty)
+      F13-Shift-n: Ctrl-Shift-Alt-n # seance new_window (Ctrl+Shift+Alt+n)
       F13-z: Ctrl-Shift-z # seance-zmx tab restore
       F13-k: Ctrl-Alt-Shift-k # seance-zmx kill zmx unattached
       F13-l: Ctrl-Shift-k # seance cLear

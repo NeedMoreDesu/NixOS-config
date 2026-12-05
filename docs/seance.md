@@ -18,6 +18,7 @@ Keybinds are **Nix policy**:
 | Cmd+T | `new_column` (vertical split) |
 | Cmd+Shift+T | `new_tab` (via xremap `Ctrl+Shift+Alt+T`) |
 | Cmd+Shift+Up / Cmd+Shift+Down | `prev_tab` / `next_tab` (= Ctrl+Shift+Tab / Ctrl+Tab) |
+| Cmd+Shift+N | `new_window` (via xremap `Ctrl+Shift+Alt+N`) |
 | Ctrl+Shift+N | New workspace |
 | Ctrl+Alt+N | New window |
 

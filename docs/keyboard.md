@@ -209,10 +209,11 @@ First-match, per key.
 First match wins; app blocks precede the generic one.
 
 - **Terminals** (`konsole`, `ghostty`, `seance`): explicit whitelist —
-  c/v/x/f/t/w/n → `Ctrl+Shift-*` (t = seance new column; `Shift+t` →
-  `Ctrl+Shift+Alt-t` = seance new tab, see [seance](seance.md)); left/right
-  word-nav; `Shift+Up/Down` → `Ctrl+Shift-Tab`/`Ctrl+Tab` (seance prev/next
-  tab; plain `F13-up/down` still means prev/next workspace); backspace →
+  c/v/x/f/t/w/n → `Ctrl+Shift-*` (t = seance new column); left/right
+  word-nav; `Shift+t` → `Ctrl+Shift+Alt-t` = seance new tab, `Shift+n` →
+  seance new window (see [seance](seance.md)); `Shift+Up/Down` →
+  `Ctrl+Shift-Tab`/`Ctrl+Tab` (seance prev/next tab; plain `F13-up/down`
+  still means prev/next workspace); backspace →
   `Ctrl-Delete`; up/down → `Ctrl-Home/End` (no Home/End keys on this board).
   Everything else is swallowed. That avoids duplicates of the caps-Ctrl
   bindings and the XOFF/EOF/SIGTSTP traps; C-i **is** Tab and C-j **is**
