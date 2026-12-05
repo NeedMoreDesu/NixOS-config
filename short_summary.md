@@ -46,6 +46,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [agent browser](docs/agent-browser.md) | Dedicated CDP Chromium, `ab`, skill copy. |
 | [sandbox](docs/sandbox.md) | `box` project/system modes, pasta network, secrets. |
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
+| [aerion](docs/aerion.md) | Mail client on-disk layout: paths, DB schema, what is plaintext, query recipes for local-LLM tooling. |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), original + Unbound v3 (default `-l`), manual `ai` toggle, opencode providers; no autostart. |
@@ -67,6 +68,11 @@ long-term docs.
 Open: `plans/cpu-bench.md` (not implemented). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`.
 
+`ideas/` is for work that was considered and deliberately parked, not
+scheduled: the write-up of what it would take, why not now, and what would have
+to be true to revisit. A landed idea becomes a plan or a `docs/` page.
+Currently: `ideas/disk-encryption.md` (full-disk LUKS, deferred 2026-12-05).
+
 ## Ground rules
 
 - Git repo is the source of truth; `/etc/nixos/` is obsolete.
@@ -76,4 +82,6 @@ rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`.
 - Local AI services (`llama-inkling`, `llama-inkling-unbound`, `llama-embed`,
   `llama-vl`) have **no autostart**; start them by name with `ai on -l` /
   `ai on lfm`, stop with `ai off`. See [inkling](docs/inkling.md).
+- Don't assume Aerion's mail store is private: `~/.local/share/aerion/aerion.db`
+  is plaintext SQLite (0600, no DB encryption). See [aerion](docs/aerion.md).
 - `stateVersion` is pinned in `hosts/nixos/default.nix` — never bump it.
