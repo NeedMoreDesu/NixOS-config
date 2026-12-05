@@ -46,6 +46,15 @@ Adds the numtide binary cache (substituter) and installs `opencode` and
 `llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
 is `assets/pi/models.json`, linked by `home/pi.nix`. See [inkling](inkling.md).
 
+`opencode` is 2.x, which is a client-server app: a per-user shared
+background server (`opencode service status`, disabled with `opencode
+service set disabled true`) owns sessions, MCP integrations, permissions and
+persistent terminals, and clients reach it over loopback. Its managed config
+(`~/.config/opencode/service.json`) and the TUI's own config
+(`~/.config/opencode/cli.json`) live in the config dir, which is why `box`
+mounts that dir writable. See
+[sandbox](sandbox.md#opencode-2x-needs-a-writable-config-dir-2026-12-05).
+
 pi ships only `system`, `dark` and `light` (+ the `light/dark` auto pair);
 extra themes live in `assets/pi/themes/` and are linked one-by-one to
 `~/.pi/agent/themes/<name>.json` by `home/pi.nix`, because pi discovers user

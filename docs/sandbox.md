@@ -60,7 +60,8 @@ attaching to the host's dedicated Chromium (see
 - Host journal (`/var/log/journal`, `/run/log/journal`) masked.
 - `$PWD` writable.
 - `HOME` is a tmpfs rebuilt from `_BOX_SYSTEM_RW/RO`:
-  - writable: opencode/pi + nix state, `~/temp`, `~/nixos_config` (the repo
+  - writable: opencode (state **and** `~/.config/opencode`, see below) + pi
+    + nix state, `~/temp`, `~/nixos_config` (the repo
     is the source of truth, so agents can edit/commit from any cwd);
   - read-only: KDE/kate/emacs/seance settings, `~/models` (local model
     weights; the agent may load them, not replace the pins),
@@ -154,8 +155,46 @@ opencode's own "outside the project" folder prompts are off
 plus an explicit `/tmp/*` edit allow — the sandbox is the boundary.
 
 This is the **V1** shape (`permission`, value strings), NOT V2's
-`permissions` array: opencode 1.19.5 hard-errors on V2 keys. It applies to
-sessions outside `box` too, since the config is global.
+`permissions` array. opencode 2.4.5 still accepts it (checked with
+`opencode models --standalone`, which loads the real config without a
+server), but the V1 shape is the migration debt. It applies to sessions
+outside `box` too, since the config is global.
+
+## opencode 2.x needs a writable config dir (2026-12-05)
+
+opencode 2.x is a client-server app: one shared background server per user
+(`opencode serve --service`), which every TUI/`run`/`mini`/web client
+reaches over loopback with a generated Basic-auth password. The service owns
+sessions, MCP integrations, permissions and persistent terminals. See
+[packages](packages.md).
+
+That server's config, plus the terminal client's own config, live in the
+**config dir**: `~/.config/opencode/service.json` (port/hostname/cors/env/
+`disabled`, and the generated password) and `~/.config/opencode/cli.json`
+(prefs, keybinds, client plugins; migrated from the V1 `tui.json` +
+state `kv.json` on first start). Both are written atomically as
+`<file>.<pid>.tmp` → rename, i.e. **inside** the directory.
+
+So `box` cannot mount `~/.config/opencode` read-only any more — it was moved
+from `_BOX_SYSTEM_RO`/`_BOX_PROJECT_RO` to `_BOX_SYSTEM_RW`/
+`_BOX_PROJECT_RW`, otherwise every boxed opencode dies with
+`EROFS ... /home/mika/.config/opencode/service.json.<pid>.tmp` while
+`cli.server-connection.resolve` → `service.ensure` generates the password.
+
+Consequences:
+
+- The policy file is still Nix: `opencode.jsonc` is a store symlink
+  (`force = true`), so the agent can unlink/replace it *inside* a box, and
+  those edits persist on the host until the next `nyx` re-links it. Same for
+  `plugins/`; `skills/agent-browser-core` is re-copied by
+  `scripts/nix-copy-tree.sh` on every activation. Nothing here is a
+  credential store.
+- Provider credentials are unchanged: `~/.local/share/opencode/auth.json`
+  (0600) is in the data dir, which was already rw (above). The service
+  password is localhost-only Basic auth, not a provider key.
+- To keep the shared server out of the way entirely: `opencode service set
+  disabled true` (each client then spawns a private server). It writes
+  `service.json` as well — run it on the host, not in a box.
 
 ## Why the namespaces (escape surface, 2026-11-15)
 

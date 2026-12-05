@@ -46,6 +46,11 @@ _BOX_SYSTEM_RW=(
   .local/share/opencode
   .local/state/opencode
   .cache/opencode
+  # opencode 2.x writes its client config (cli.json) and the background
+  # service config (service.json) into the config dir, so it cannot be
+  # read-only. Policy stays Nix: opencode.jsonc is a store symlink that
+  # home-manager re-links on every activation (force = true).
+  .config/opencode
   # pi agent state (models.json, sessions, auth)
   .pi
   .local/state/nix
@@ -62,7 +67,6 @@ _BOX_SYSTEM_RW=(
 _BOX_SYSTEM_RO=(
   .bashrc
   .gitconfig
-  .config/opencode
   .config/kdeglobals
   .config/kwinrc
   .config/kglobalshortcutsrc
@@ -112,13 +116,18 @@ _BOX_SYSTEM_RO=(
 # would otherwise be re-downloaded into the missing HOME. Credential files
 # that sit next to them (.cargo/credentials.toml, .m2/settings.xml,
 # .gradle/gradle.properties, .npmrc, .yarnrc.yml, .stack/config.yaml) are
-# deliberately not mounted.
+# deliberately not mounted. The opencode entries below are the exception:
+# its state dirs already carry auth.json (provider keys), and the config dir
+# must be writable for 2.x (see the .config/opencode note).
 
 _BOX_PROJECT_RW=(
-  # opencode
+  # opencode: auth/DB state plus the config dir, which 2.x writes at runtime
+  # (cli.json = terminal client prefs migrated from tui.json; service.json =
+  # background server config, incl. its generated localhost password).
   .local/share/opencode
   .local/state/opencode
   .cache/opencode
+  .config/opencode
   # nix
   .local/state/nix
   .cache/nix
@@ -167,7 +176,6 @@ _BOX_PROJECT_RW=(
 )
 
 _BOX_PROJECT_RO=(
-  .config/opencode
   .gitconfig
   .config/git
   .cargo/config.toml
