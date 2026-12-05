@@ -46,7 +46,6 @@ live session. See [rebuild](docs/rebuild.md) and
 | [agent browser](docs/agent-browser.md) | Dedicated CDP Chromium, `ab`, skill copy. |
 | [sandbox](docs/sandbox.md) | `box` project/system modes, pasta network, secrets. |
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
-| [aerion](docs/aerion.md) | Mail client on-disk layout: paths, DB schema, what is plaintext, query recipes for local-LLM tooling. |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), original + Unbound v3 (default `-l`), manual `ai` toggle, opencode providers; no autostart. |
@@ -54,7 +53,8 @@ live session. See [rebuild](docs/rebuild.md) and
 
 `docs/history/` holds setups that are no longer present:
 [Bluetooth paging](docs/history/bluetooth-reconnect.md),
-[Toshy](docs/history/toshy.md), [pasteboard](docs/history/pasteboard.md).
+[Toshy](docs/history/toshy.md), [pasteboard](docs/history/pasteboard.md),
+[Aerion](docs/history/aerion.md).
 
 ## Plans
 
@@ -82,6 +82,4 @@ Currently: `ideas/disk-encryption.md` (full-disk LUKS, deferred 2026-12-05).
 - Local AI services (`llama-inkling`, `llama-inkling-unbound`, `llama-embed`,
   `llama-vl`) have **no autostart**; start them by name with `ai on -l` /
   `ai on lfm`, stop with `ai off`. See [inkling](docs/inkling.md).
-- Don't assume Aerion's mail store is private: `~/.local/share/aerion/aerion.db`
-  is plaintext SQLite (0600, no DB encryption). See [aerion](docs/aerion.md).
 - `stateVersion` is pinned in `hosts/nixos/default.nix` — never bump it.

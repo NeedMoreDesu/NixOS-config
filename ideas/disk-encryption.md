@@ -6,9 +6,10 @@ would be security theatre, not hardening.
 
 ## Why it came up
 
-Aerion (`docs/aerion.md`) writes all synced mail bodies into a plaintext SQLite
-file (`~/.local/share/aerion/aerion.db`). That prompted the question of whether
-the whole root filesystem should be LUKS-encrypted.
+Aerion (since removed; see `docs/history/aerion.md`) wrote all synced mail
+bodies into a plaintext SQLite file (`~/.local/share/aerion/aerion.db`). That
+prompted the question of whether the whole root filesystem should be
+LUKS-encrypted.
 
 ## State as of parking (measured, 2026-12-05)
 

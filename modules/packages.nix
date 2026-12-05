@@ -77,18 +77,9 @@ in
     # DVD/Blu-ray menus ever matter.
     mpv
     haruna
-    # Aerion: Wails/Svelte IMAP mail client (nixpkgs, cached binary).
-    # withOAuth pulls in `aerion-creds`, the OAuth shim from the release
-    # assets: the from-source build leaves Google/Microsoft client IDs
-    # empty, so Gmail/Outlook sign-in only works with the prebuilt shim
-    # (a 2.6 MB binary next to $out/bin/aerion). Generic IMAP/SMTP and
-    # app passwords don't need it. Plasma's ksecretd already provides
-    # org.freedesktop.secrets, so secrets land in the OS keyring.
-    (aerion.override { withOAuth = true; })
     # Thunderbird (nixpkgs `thunderbird`, the non-ESR release channel) as the
-    # second mail client: account/IMAP handling that Aerion does not cover
-    # yet. Already matched by the xremap "native Ctrl+Q quit" app block, so
-    # Cmd+Q quits it natively (see docs/keyboard.md).
+    # mail client. Already matched by the xremap "native Ctrl+Q quit" app
+    # block, so Cmd+Q quits it natively (see docs/keyboard.md).
     thunderbird
     # VeraCrypt: TrueCrypt/VeraCrypt container + full-disk volumes. Unfree
     # (TrueCrypt license) — hence the exact-name case in

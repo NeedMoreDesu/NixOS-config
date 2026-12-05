@@ -1,7 +1,11 @@
-# Aerion: on-disk layout and mail introspection
+# Aerion: on-disk layout and mail introspection (removed)
 
-Aerion (`hkdb/aerion`, Wails + Svelte IMAP/SMTP client) is installed from
-nixpkgs with `withOAuth = true` — see [packages](packages.md#system-packages).
+**Removed 2026-12-05.** Aerion was dropped from the system and its local data
+(`~/.local/share/aerion`, `~/.cache/aerion`, `~/.config/aerion`) deleted. This
+page is kept as a record of the on-disk layout; nothing here is live.
+
+Aerion (`hkdb/aerion`, Wails + Svelte IMAP/SMTP client) was installed from
+nixpkgs with `withOAuth = true` — see [packages](../packages.md#system-packages).
 Everything it knows about your mail lives in one plaintext SQLite file, which
 makes it usable as a data source for local tooling (summaries, triage,
 search) — and means the mail is only as protected as the filesystem.
@@ -89,7 +93,7 @@ client, so expect an unverified-app warning and ~7-day re-consent cycles.
   Protection is file permissions (`0600`) only — no SQLCipher, no passphrase,
   and there is no UI setting for local encryption. This is why the machine is
   not a place to assume confidentiality: see
-  [ideas/disk-encryption.md](../ideas/disk-encryption.md) for what full-disk
+  [ideas/disk-encryption.md](../../ideas/disk-encryption.md) for what full-disk
   encryption would and would not fix.
 - Credentials: OS keyring primary (`org.freedesktop.secrets`, provided here by
   Plasma's `ksecretd`), AES-256-GCM with `device.key` as fallback. The key
@@ -153,7 +157,7 @@ Practical notes:
 ### Local model endpoints
 
 Summarization wants the chat model; the services have **no autostart**
-([inkling](inkling.md), [embeddings](embeddings.md), [lfm-vl](lfm-vl.md)):
+([inkling](../inkling.md), [embeddings](../embeddings.md), [lfm-vl](../lfm-vl.md)):
 
 | Service | Port | Endpoint | Use |
 | --- | --- | --- | --- |
