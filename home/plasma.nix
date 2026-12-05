@@ -1,22 +1,43 @@
-{ plasma-manager, ... }:
+{
+  plasma-manager,
+  config,
+  lib,
+  ...
+}:
 {
   imports = [ plasma-manager.homeModules.plasma-manager ];
 
   programs.plasma = {
     enable = true;
 
-    # plasma-manager's panels desktop script deletes
-    # plasma-org.kde.plasma.desktop-appletsrc on every panel-layout change to
-    # stop it growing (upstream #76). Plasma 6 keeps the desktop wallpaper in
-    # that same file, so a GUI-chosen wallpaper silently reverts to the
-    # look-and-feel default on the next panel-changing nyx/login. Declare it
-    # instead: the wallpaper desktop script runs at priority 3, after the
-    # panels script (priority 2).
+    # plasma-manager's panels desktop script normally deletes
+    # plasma-org.kde.plasma.desktop-appletsrc first, to stop it growing
+    # (upstream #76). Plasma 6 keeps the desktop wallpaper in that same file,
+    # and a wallpaper written by a desktop script *after* the wipe is not
+    # repainted by the running plasmashell (its wallpaper item keeps the old
+    # pixmap until the item is recreated at next login) - this is why GUI
+    # wallpaper changes kept reverting. The deletion is disabled below, and
+    # the wallpaper is declared here so it is re-applied after the panel
+    # layout is rebuilt (wallpaper script priority 3 > panels priority 2).
+    #
+    # The value is a STRING under XDG data, not a path literal: a flake path
+    # (`../assets/wallpaper.jpg`) stringifies to
+    # /nix/store/<flake-git-source>/assets/wallpaper.jpg, which nothing in the
+    # built system references, so nyx's nix-collect-garbage deletes it and the
+    # wallpaper falls back to the default. The xdg.dataFile below points at
+    # the home-manager generation (a GC root) instead.
     workspace = {
-      wallpaper = ../assets/wallpaper.jpg;
+      wallpaper = "${config.xdg.dataHome}/wallpapers/wallpaper.jpg";
       # 3840x2160 source, screens are 16:9: crop rather than distort.
       wallpaperFillMode = "preserveAspectCrop";
     };
+
+    # Keep plasma-org.kde.plasma.desktop-appletsrc: it is the only on-disk
+    # home of the desktop wallpaper and other live containment state. The
+    # upstream growth fix (#76) makes plasmashell fall back to the default
+    # wallpaper; a little stale applet config is the cheaper trade. If the
+    # file ever grows, prune it once, while plasmashell is stopped.
+    startup.desktopScript."panels".preCommands = lib.mkForce "";
 
     # Direct keyboard-layout selection (KWin's global shortcut actions, named
     # after the xkb layout descriptions: extraLayouts.description / evdev.xml).
@@ -355,4 +376,9 @@
   # Bluetooth peripherals show up (a Magic Keyboard on USB does not).
   xdg.dataFile."plasma/plasmoids/org.kde.mika.btbattery".source =
     ../assets/plasma/plasmoids/org.kde.mika.btbattery;
+
+  # Desktop wallpaper referenced by programs.plasma.workspace.wallpaper. Keep
+  # it in XDG data so the store copy is GC-rooted by the home-manager
+  # generation (see the comment there).
+  xdg.dataFile."wallpapers/wallpaper.jpg".source = ../assets/wallpaper.jpg;
 }

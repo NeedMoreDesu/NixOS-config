@@ -14,16 +14,37 @@ lost on the next `nyx`.
 ## Wallpaper
 
 Declared as `programs.plasma.workspace.wallpaper`
-(`assets/wallpaper.jpg`, 4K, fill mode `preserveAspectCrop`). This is not
-cosmetic: Plasma 6 stores the per-desktop wallpaper in
-`~/.config/plasma-org.kde.plasma.desktop-appletsrc`, and plasma-manager's
-panels desktop script **deletes that file** whenever the panel layout
-changes to keep it from growing unboundedly (upstream issue #76). A
-GUI-chosen wallpaper therefore reverts to the look-and-feel default at the
-next panel-changing `nyx`/login. The declared wallpaper survives because its
-desktop script has priority 3 while the panels script has priority 2, so it
-is re-applied after the wipe. Keep the image inside the repo (or any Nix
-path) so the flake copies it into the store and GC cannot remove it.
+(`assets/wallpaper.jpg`, 4K, fill mode `preserveAspectCrop`, applied by the
+priority-3 `wallpaper_picture` desktop script after the priority-2 panels
+script). Two non-obvious requirements:
+
+**The image must be GC-rooted.** The option gets a **string**, not a path
+literal:
+
+```nix
+wallpaper = "${config.xdg.dataHome}/wallpapers/wallpaper.jpg";
+```
+
+with `xdg.dataFile."wallpapers/wallpaper.jpg".source = ../assets/wallpaper.jpg`.
+A path literal (`../assets/wallpaper.jpg`) stringifies to
+`/nix/store/<flake-git-source>/assets/wallpaper.jpg`: nothing in the built
+system references that store path, so `nyx`'s `nix-collect-garbage` deletes
+it right after the switch and Plasma falls back to the default wallpaper
+(2026-12-05 — the first attempt used the path literal and was already dead
+by the time `nyx -k` applied it). The XDG data copy is GC-rooted by the
+home-manager generation.
+
+**The appletsrc deletion is disabled.** Plasma 6 keeps the per-desktop
+wallpaper in `~/.config/plasma-org.kde.plasma.desktop-appletsrc`, and
+plasma-manager's panels desktop script normally deletes that file first to
+stop it growing (upstream issue #76). After the wipe, a wallpaper written by
+a desktop script is not repainted by the running plasmashell (the wallpaper
+item keeps its old pixmap until it is recreated at login), so the desktop
+shows the look-and-feel default regardless of what the config says — the
+original "my wallpaper keeps reverting" symptom. `home/plasma.nix` therefore
+forces the panels script's `preCommands` to `""`. Trade-off: stale applet
+config groups accumulate in the file over panel changes; prune it by hand
+while plasmashell is stopped if it ever grows.
 
 ## Left panel
 
@@ -210,9 +231,11 @@ KDE 6.8's `xdg-desktop-autostart.target` can start before plasmashell has
 published the session display environment. Symptoms: KeepassXC /
 DiscoverNotifier / `plasma-fallback-session-restore` abort with "no Qt
 platform plugin could be initialized" (their systemd units have no
-`WAYLAND_DISPLAY`/`DISPLAY`), and plasma-manager's panels script deletes
-`plasma-org.kde.plasma.desktop-appletsrc` before its qdbus call fails, so
-Plasma shows the default bottom panel. The stamp
+`WAYLAND_DISPLAY`/`DISPLAY`), and plasma-manager's panels script fails its
+qdbus call after removing the existing panels, so Plasma is left without the
+declared panel (it showed the default bottom panel at the time, when the
+script still also deleted `plasma-org.kde.plasma.desktop-appletsrc`; that
+deletion is now disabled, see [Wallpaper](#wallpaper)). The stamp
 `~/.local/share/plasma-manager/last_run_desktop_script_panels` is absent
 when that happens.
 
