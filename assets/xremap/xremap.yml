@@ -209,6 +209,7 @@ keymap:
       F13-t: Ctrl-Shift-t # seance new_column (vertical split)
       F13-Shift-t: Ctrl-Shift-Alt-t # seance new_tab (same shape: Ctrl+Shift+Alt+T)
       F13-w: Ctrl-Shift-w # close tab
+      F13-q: Ctrl-Shift-q # seance quit_app (unused in konsole/ghostty)
       F13-Alt-w: Ctrl-Shift-Alt-w # close tap kill zmx
       F13-Alt-q: Ctrl-Shift-Alt-q # close all kill zmx
       F13-n: Ctrl-Shift-n # new window (konsole/ghostty)
