@@ -146,6 +146,11 @@
                 "applications:librewolf.desktop"
                 "applications:SourceGit.desktop"
                 "applications:emacs.desktop"
+                # Slot 5: Thunderbird (nixpkgs `thunderbird`, see
+                # docs/packages.md). Upstream desktop file name, and its
+                # StartupWMClass=thunderbird matches the pin under
+                # grouping.method = byProgramName.
+                "applications:thunderbird.desktop"
               ];
               # One icon per application: Emacs frames come from the shared
               # daemon (home/emacs.nix); grouping is required for the pin to

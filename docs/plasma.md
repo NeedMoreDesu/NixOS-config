@@ -60,8 +60,8 @@ while plasmashell is stopped if it ever grows.
   `keyboardlayout`; `knownItems` still lists it, which keeps the registry
   from re-adding it at login.
 - Dock pins (`iconTasks` `launchers`) are declared in the panel:
-  `seance → librewolf → sourcegit → emacs`. Pin real `.desktop` names —
-  `preferred://browser` failed.
+  `seance → librewolf → sourcegit → emacs → thunderbird`. Pin real
+  `.desktop` names — `preferred://browser` failed.
 - The task list is global: `showTasks.onlyInCurrentDesktop = false` and
   `onlyInCurrentActivity = false`, so running apps stay in the dock on every
   virtual desktop/activity.
