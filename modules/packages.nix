@@ -62,6 +62,14 @@ in
     # stable channel (26.8.x); `libreoffice-fresh` is just an alias now and
     # warns at eval time.
     libreoffice
+    # Aerion: Wails/Svelte IMAP mail client (nixpkgs, cached binary).
+    # withOAuth pulls in `aerion-creds`, the OAuth shim from the release
+    # assets: the from-source build leaves Google/Microsoft client IDs
+    # empty, so Gmail/Outlook sign-in only works with the prebuilt shim
+    # (a 2.6 MB binary next to $out/bin/aerion). Generic IMAP/SMTP and
+    # app passwords don't need it. Plasma's ksecretd already provides
+    # org.freedesktop.secrets, so secrets land in the OS keyring.
+    (aerion.override { withOAuth = true; })
     keepassxc
     librewolf
     # Chromium is the CDP target for agent-browser (not a daily browser).
