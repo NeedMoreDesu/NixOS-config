@@ -44,12 +44,12 @@ derivation brings its old-tree dependencies beside the new ones, so holds are
 for **standalone binaries only** — never ABI libraries, interpreter
 ecosystems, or packages with NixOS/home-manager modules.
 
-Currently held:
-
-- `zmx 0.8.1` — zmx 1.0.1 SIGABRTs on every session daemon shutdown, i.e.
-  every zmx cleanup shortcut. Release once the fix (upstream zmx f5d604e)
-  reaches nixpkgs. `nyx -u` prints `zmx held 0.8.1 -> nixpkgs would give
-  <ver>`.
+Currently held: **nothing**. The last hold (`zmx 0.8.1`) was released on
+2026-12-05 to test nixpkgs' zmx 1.0.2, which contains the shutdown-abort fix
+(upstream zmx f5d604e / PR #316 is an ancestor of tag v1.0.2). `nixpkgs-held`
+stays parked as the fallback anchor; re-hold with
+`scripts/flake-rollback.sh --hold zmx <ref>`. `nyx -u` prints one line per held
+package (`<pkg> held <ver> -> nixpkgs would give <ver>`).
 
 Manage holds with `scripts/flake-rollback.sh`:
 
@@ -59,13 +59,14 @@ Manage holds with `scripts/flake-rollback.sh`:
 - `--release <pkg>` — drop the entry. With an empty list, retire the
   `nixpkgs-held` input from `flake.nix` and `HOLD_INPUTS`.
 
-### Why zmx is held
+### Why zmx was held (2026-11-14 → 2026-12-05)
 
 Every seance cleanup shortcut ends in `zmx kill`. In zmx 1.0.1 the daemon's
 shutdown path (`Daemon.run` → `Daemon.deinit`) frees a caller-owned
 `socket_path` with its post-fork C allocator, and glibc aborts
 (`_int_free_merge_chunk`). zmx 0.8.1 is clean (verified: `attach` + `kill
---force` makes no core).
+--force` makes no core). The hold was released for zmx 1.0.2; if the abort
+reappears, re-hold 0.8.1 (nixpkgs f4a03c0) with `flake-rollback.sh --hold`.
 
 The original response was a wholesale nixpkgs rollback (pinned at f4a03c0,
 zmx 0.8.1, so `nyx -u` could not pull it back). On 2026-11-14 that was

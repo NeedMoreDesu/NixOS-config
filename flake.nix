@@ -9,8 +9,9 @@
     # served from THIS rev instead. Never bumped by `nyx -u` (it is the
     # HOLD_INPUTS entry); it moves only via
     # scripts/flake-rollback.sh --hold (re-pin to the last known-good
-    # nixpkgs). Currently f4a03c0 = the rev carrying zmx 0.8.1 (the
-    # nixpkgs zmx 1.0.1 SIGABRT; see held-packages.nix).
+    # nixpkgs). f4a03c0 = the rev carrying zmx 0.8.1 (clean vs the zmx
+    # 1.0.1 SIGABRT; see held-packages.nix). The hold list is empty
+    # since 2026-12-05, so this is parked as the fallback anchor only.
     nixpkgs-held.url = "github:NixOS/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6";
     llm-agents.url = "github:numtide/llm-agents.nix";
     home-manager = {

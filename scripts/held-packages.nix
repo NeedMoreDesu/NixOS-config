@@ -11,12 +11,9 @@
 # or packages with NixOS/home-manager modules — those belong in the
 # HOLD_INPUTS list in flake-update.sh or an upstream fix.
 [
-  # zmx 1.0.1 SIGABRTs on every daemon shutdown, i.e. every `zmx kill`
-  # = every seance cleanup shortcut: Daemon.run -> Daemon.deinit frees
-  # a caller-owned socket_path with its post-fork C allocator. 0.8.1
-  # (nixpkgs at f4a03c0, the nixpkgs-held pin) is clean. Upstream fix
-  # is zmx main f5d604e (PR #316), not released/packaged yet. Release:
-  #   scripts/flake-rollback.sh --release zmx
-  # once `nyx -u` shows the hold and nixpkgs on the same fixed version.
-  "zmx"
+  # Empty: the last hold (zmx 0.8.1) was released 2026-12-05 to test
+  # nixpkgs' zmx 1.0.2, which contains the shutdown-abort fix (upstream
+  # f5d604e / PR #316 is an ancestor of tag v1.0.2). nixpkgs-held stays
+  # parked as the fallback anchor; re-hold with:
+  #   scripts/flake-rollback.sh --hold zmx <ref>
 ]

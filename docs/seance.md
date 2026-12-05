@@ -27,8 +27,9 @@ Seance's Settings window **replaces the symlink** when it saves
 
 ## zmx
 
-Seance's cleanup shortcuts end in `zmx kill`. zmx is currently held at 0.8.1
-because 1.0.1 aborts on daemon shutdown; see [pins](pins.md#why-zmx-is-held).
+Seance's cleanup shortcuts end in `zmx kill`. zmx 1.0.1 aborted on daemon
+shutdown, which held it at 0.8.1 until 2026-12-05; it now follows nixpkgs
+(1.0.2, which carries the fix). See [pins](pins.md#why-zmx-was-held-2026-11-14--2026-12-05).
 
 ## Keyboard
 
