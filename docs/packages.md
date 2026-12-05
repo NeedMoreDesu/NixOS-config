@@ -22,6 +22,7 @@ program modules whose setup matters.
 | `sourcegit` | Git GUI (dock pin). |
 | `godot`, `krita` | Creative tools. |
 | `libreoffice` | Office suite (Writer/Calc/Impress/Draw). Stable channel; `libreoffice-fresh` is an alias that warns at eval. |
+| `mpv`, `haruna` | Video playback. Plasma ships no player (KDE's Dragon Player is archived upstream, absent from nixpkgs): `mpv` is the engine, `haruna` the KDE-native Qt6/QML frontend for it. VLC is only worth adding for DVD/Blu-ray menus. |
 | `python3`, `nodejs` | Language runtimes: Python with pip/venv, Node.js 24 LTS with `npm`. Use a venv/`node_modules` for project deps. |
 | `aerion` | Mail client (Wails + Svelte, IMAP/SMTP). Overridden with `withOAuth = true` so the release `aerion-creds` shim supplies Google/Microsoft OAuth client IDs (the from-source build has none); prebuilt and cached in `cache.nixos.org`. Secrets go to Plasma's `ksecretd` Secret Service. Docs: <https://aerion.3df.io>. |
 | `keepassxc` | Password manager. |

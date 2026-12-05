@@ -62,6 +62,14 @@ in
     # stable channel (26.8.x); `libreoffice-fresh` is just an alias now and
     # warns at eval time.
     libreoffice
+    # Video playback. Plasma ships no player of its own (KDE's Dragon Player
+    # is archived upstream and gone from nixpkgs), so add both halves: mpv is
+    # the engine (Wayland-native, VA-API hwdec, best subtitle/audio handling)
+    # and Haruna is the KDE-native Qt6 frontend for it — the only mpv GUI that
+    # feels native in Plasma. VLC (3.0.x, v4 never shipped) is the fallback if
+    # DVD/Blu-ray menus ever matter.
+    mpv
+    haruna
     # Aerion: Wails/Svelte IMAP mail client (nixpkgs, cached binary).
     # withOAuth pulls in `aerion-creds`, the OAuth shim from the release
     # assets: the from-source build leaves Google/Microsoft client IDs
