@@ -11,6 +11,20 @@ is run at login autostart or by `nyx -k`; the switch's own activation cannot
 touch the session bus (see [rebuild](rebuild.md)). GUI pin/drag changes are
 lost on the next `nyx`.
 
+## Wallpaper
+
+Declared as `programs.plasma.workspace.wallpaper`
+(`assets/wallpaper.jpg`, 4K, fill mode `preserveAspectCrop`). This is not
+cosmetic: Plasma 6 stores the per-desktop wallpaper in
+`~/.config/plasma-org.kde.plasma.desktop-appletsrc`, and plasma-manager's
+panels desktop script **deletes that file** whenever the panel layout
+changes to keep it from growing unboundedly (upstream issue #76). A
+GUI-chosen wallpaper therefore reverts to the look-and-feel default at the
+next panel-changing `nyx`/login. The declared wallpaper survives because its
+desktop script has priority 3 while the panels script has priority 2, so it
+is re-applied after the wipe. Keep the image inside the repo (or any Nix
+path) so the flake copies it into the store and GC cannot remove it.
+
 ## Left panel
 
 - The `keyboardlayout` widget is **standalone**, with `displayStyle=flag`.

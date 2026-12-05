@@ -5,6 +5,19 @@
   programs.plasma = {
     enable = true;
 
+    # plasma-manager's panels desktop script deletes
+    # plasma-org.kde.plasma.desktop-appletsrc on every panel-layout change to
+    # stop it growing (upstream #76). Plasma 6 keeps the desktop wallpaper in
+    # that same file, so a GUI-chosen wallpaper silently reverts to the
+    # look-and-feel default on the next panel-changing nyx/login. Declare it
+    # instead: the wallpaper desktop script runs at priority 3, after the
+    # panels script (priority 2).
+    workspace = {
+      wallpaper = ../assets/wallpaper.jpg;
+      # 3840x2160 source, screens are 16:9: crop rather than distort.
+      wallpaperFillMode = "preserveAspectCrop";
+    };
+
     # Direct keyboard-layout selection (KWin's global shortcut actions, named
     # after the xkb layout descriptions: extraLayouts.description / evdev.xml).
     # Meta+Alt+N is free; Super rides the physical Ctrl key (xremap
