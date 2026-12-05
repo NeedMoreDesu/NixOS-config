@@ -222,6 +222,12 @@ keymap:
       # next/prev workspace
       F13-up: Ctrl-PageUp
       F13-down: Ctrl-PageDown
+      # next/prev TAB: Shift+Up/Down. Explicit Shift rules beat xremap's
+      # inexact match against the F13-up/down lines above (which would
+      # otherwise send prev/next WORKSPACE). seance next_tab = Ctrl+Tab,
+      # prev_tab = Ctrl+Shift+Tab.
+      F13-Shift-up: Ctrl-Shift-tab # seance prev_tab
+      F13-Shift-down: Ctrl-tab # seance next_tab
       # SWALLOWED — plain duplicates of the caps-key Ctrl (the readline ops
       # live there on purpose; Cmd+K/Cmd+R on Mac do NOT mean kill/reverse
       # search, so no emulation to preserve) or outright dangerous:
