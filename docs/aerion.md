@@ -18,7 +18,7 @@ XDG paths, all created `0700`, files `0600`:
 | `~/.local/share/aerion/aerion.db-wal`, `-shm` | WAL (on) — recent writes live here until checkpoint, which runs every 5 min |
 | `~/.local/share/aerion/device.key` | 64 B: 32 B salt + 32 B AES-256 key. Only used for the `encrypted_*` columns' fallback path |
 | `~/.local/share/aerion/attachments/<msgid[0:8]>/<filename>` | attachments, but only ones you saved/opened (`_1`, `_2` suffixes on collision) |
-| `~/.local/share/aerion/extensions/<name>/data.db` | per-extension SQLite (Calendar/Contacts; both disabled by default, so the dir stays empty) |
+| `~/.local/share/aerion/extensions/<name>/data.db` | per-extension SQLite (Calendar/Contacts; both **ship disabled**, so the dir stays empty until you opt in — see below) |
 | `~/.local/share/aerion/{keys,search}/` | PGP keyring dir, search index dir — **both created but unused** by 0.3.6 |
 | `~/.local/share/aerion/{hsts-storage.sqlite,storage/,mediakeys/}` | WebKit webview leftovers (HSTS state, localStorage, DRM keys) |
 | `~/.config/aerion/`, `~/.config/aerion/accounts/` | created, effectively empty (config lives in the DB) |
@@ -67,6 +67,21 @@ Bodies are fetched **after** the header sync, in the background, for every
 message inside `sync_period_days` (30 by default). Rows older than the window
 are deleted by `DeleteOlderThan`. So `body_text IS NULL` legitimately means
 "encrypted", "parse failed", "not yet fetched", or "pruned".
+
+### Extensions are opt-in
+
+Calendar and Contacts are first-party extensions that ship disabled: every
+bridge call returns `calendar: extension disabled` / `contacts: extension
+disabled` until toggled on in Settings → Extensions. The flag is a settings row
+(`extension_<id>_enabled = true`, `internal/settings/store.go:195`), i.e. it
+lives in `aerion.db`, not in a config file — and nothing about it depends on
+the desktop having a calendar stack (no EDS, no GNOME Online Accounts).
+
+Toggling only unlocks the UI; sources come after, in the extension's own
+settings: CalDAV with Basic auth, Google/Microsoft via incremental OAuth
+consent. Extension state goes to `extensions/<name>/data.db`. The Google and
+Microsoft calendar slots resolve to the unverified "Aerion - Google (Testing)"
+client, so expect an unverified-app warning and ~7-day re-consent cycles.
 
 ## What is and isn't encrypted
 
