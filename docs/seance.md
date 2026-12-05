@@ -16,10 +16,14 @@ Keybinds are **Nix policy**:
 | Binding | Action |
 | --- | --- |
 | Cmd+T | `new_column` (vertical split) |
+| Cmd+Shift+T | `new_tab` (via xremap `Ctrl+Shift+Alt+T`) |
 | Ctrl+Shift+N | New workspace |
 | Ctrl+Alt+N | New window |
 
-Tabs come from the tab-bar plus button/palette only.
+Seance has no `Ctrl+Shift+T` left for a tab: that combo is `new_column`, so
+`new_tab` is parked on `Ctrl+Shift+Alt+T` (otherwise unused in seance) and
+Cmd+Shift+T in the xremap terminal block emits it. Everything else about tabs
+still comes from the tab-bar plus button/palette.
 
 Seance's Settings window **replaces the symlink** when it saves
 (temp+rename), so GUI edits are not persistent policy — change
