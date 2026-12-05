@@ -30,7 +30,14 @@ in
 {
   # Steam ships unfree deps; scoped by name prefix so nothing else silently
   # turns unfree on (matches steam, steam-run, steam-friends, steam-runtime...).
-  nixpkgs.config.allowUnfreePredicate = pkg: pkgs.lib.hasPrefix "steam" (pkgs.lib.getName pkg);
+  # VeraCrypt is here by exact name only: its license is the TrueCrypt
+  # license (unfree, non-redistributable) plus Apache-2.0 parts.
+  nixpkgs.config.allowUnfreePredicate =
+    pkg:
+    let
+      name = pkgs.lib.getName pkg;
+    in
+    pkgs.lib.hasPrefix "steam" name || name == "veracrypt";
 
   programs.firefox.enable = true;
 
@@ -78,6 +85,15 @@ in
     # app passwords don't need it. Plasma's ksecretd already provides
     # org.freedesktop.secrets, so secrets land in the OS keyring.
     (aerion.override { withOAuth = true; })
+    # Thunderbird (nixpkgs `thunderbird`, the non-ESR release channel) as the
+    # second mail client: account/IMAP handling that Aerion does not cover
+    # yet. Already matched by the xremap "native Ctrl+Q quit" app block, so
+    # Cmd+Q quits it natively (see docs/keyboard.md).
+    thunderbird
+    # VeraCrypt: TrueCrypt/VeraCrypt container + full-disk volumes. Unfree
+    # (TrueCrypt license) — hence the exact-name case in
+    # allowUnfreePredicate above. Userspace only; no setuid helper here.
+    veracrypt
     keepassxc
     librewolf
     # Chromium is the CDP target for agent-browser (not a daily browser).

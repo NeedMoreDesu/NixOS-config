@@ -9,9 +9,10 @@ program modules whose setup matters.
 - `programs.steam.enable` — not just the package: this sets up the FHS
   sandbox, `hardware.steam-hardware`, 32-bit PipeWire/Pulse audio and the
   Gamescope session.
-  - `nixpkgs.config.allowUnfreePredicate` is scoped to names starting with
+  - `nixpkgs.config.allowUnfreePredicate` is scoped: names starting with
     `steam` (matches `steam`, `steam-run`, `steam-friends`,
-    `steam-runtime`, ...), so nothing else silently turns unfree on.
+    `steam-runtime`, ...), plus the exact name `veracrypt` (TrueCrypt
+    license), so nothing else silently turns unfree on.
 
 ## System packages
 
@@ -26,6 +27,8 @@ program modules whose setup matters.
 | `python3`, `nodejs` | Language runtimes: Python with pip/venv, Node.js 24 LTS with `npm`. Use a venv/`node_modules` for project deps. |
 | `aerion` | Mail client (Wails + Svelte, IMAP/SMTP). Overridden with `withOAuth = true` so the release `aerion-creds` shim supplies Google/Microsoft OAuth client IDs (the from-source build has none); prebuilt and cached in `cache.nixos.org`. Secrets go to Plasma's `ksecretd` Secret Service. Docs: <https://aerion.3df.io>. |
 | `keepassxc` | Password manager. |
+| `thunderbird` | Second mail client (nixpkgs `thunderbird`, non-ESR release channel) next to Aerion. Matched by xremap's native Ctrl+Q app block. |
+| `veracrypt` | VeraCrypt/TrueCrypt containers and full-disk volumes. **Unfree** (TrueCrypt license), allowed by exact name in `allowUnfreePredicate`. Userspace only, no setuid helper. |
 | `librewolf` | Secondary browser (dock pin). |
 | `firefox` | Primary browser (module). |
 | `chromium` | The CDP target for agent-browser, **not** a daily browser. |
