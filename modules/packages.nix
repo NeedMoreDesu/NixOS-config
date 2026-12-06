@@ -107,6 +107,14 @@ in
     # lives here when you want to look at it graphically (nixpkgs-only, no
     # flake input; kdePackages subset of the Qt6 stack).
     kdePackages.partitionmanager
+    # NTFS userland. Mounting itself is the in-kernel ntfs3 driver
+    # (CONFIG_NTFS3_FS=m, already loaded) — this is for the tools around it:
+    # ntfsinfo (volume state/flags, e.g. the dirty bit that makes ntfs3 refuse
+    # a read-write mount), ntfsfix, ntfscat/ntfsls (read a volume that will not
+    # mount at all), and mount.ntfs/mkntfs. Needed for the FourTB USB SSD
+    # (Crucial X6, /dev/sda2, currently only mountable read-only); drop it
+    # again once that disk has been reformatted to a native Linux fs.
+    ntfs3g
     # zmx: session attach/detach (tmux-lite, Zig). In nixpkgs — no flake
     # input — but while it sits in scripts/held-packages.nix its actual
     # version comes from the nixpkgs-held overlay (modules/held-packages.nix).
