@@ -19,6 +19,7 @@ program modules whose setup matters.
 | Package | Purpose |
 | --- | --- |
 | `git` | Flake updates/rebuilds. |
+| `ripgrep` | `rg` — recursive content search (respects ignore files, skips binaries). `grep`/`find` also exist if you want the POSIX route. |
 | `fastfetch` | System info. |
 | `sourcegit` | Git GUI (dock pin). |
 | `godot`, `krita` | Creative tools. |

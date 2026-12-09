@@ -47,6 +47,10 @@ in
 
   environment.systemPackages = with pkgs; [
     git
+    # ripgrep (`rg`): fast recursive content search, the tool most agent
+    # sessions and docs snippets assume. Skips binaries and ignore files by
+    # default; -uuu/--no-ignore to widen.
+    ripgrep
     fastfetch
     # Wayland clipboard provider. Required by the pi harness and any other
     # tool that expects to read/write the clipboard via CLI on KDE Wayland.
