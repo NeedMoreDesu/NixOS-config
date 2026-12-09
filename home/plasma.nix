@@ -226,7 +226,8 @@
       # `qdbus --literal org.kde.ksystemstats1 /org/kde/ksystemstats1 allSensors`.
       # On this host gpu0 is the discrete Navi 48 (RX 9070) and gpu1 is the
       # Granite Ridge iGPU; the GPU row uses gpu0 and the iGPU row uses gpu1
-      # so usage and VRAM all refer to the same device.
+      # so usage and VRAM all refer to the same device. The DSK1 row is the
+      # root filesystem on the internal SSD only (see the sensor comment).
       {
         location = "top";
         height = 30;
@@ -314,9 +315,20 @@
                   label = "W";
                   color = "150,110,135";
                 }
+                # DSK1 = the single internal SSD (root fs, nvme0n1p2).
+                # Deliberately NOT disk/all/usedPercent: "all" sums every
+                # local filesystem ksystemstats knows, so the 3.6 TiB
+                # removable sda (and its veracrypt dm-1) polluted the
+                # number — it was a compound of unrelated volumes, not the
+                # internal disk. ksystemstats keys mounted filesystems by
+                # UUID; the whole-device "internal drive" entries
+                # (disk/nvme0n1) only expose I/O rates + size, no
+                # usedPercent, so the root fs UUID is the only per-disk
+                # percentage sensor. Re-derive it after a reformat:
+                # `lsblk -o NAME,UUID,LABEL,MOUNTPOINT`.
                 {
-                  name = "disk/all/usedPercent";
-                  label = "DSK";
+                  name = "disk/640474f5-42cd-4714-a700-5becf9edfd85/usedPercent";
+                  label = "DSK1";
                   color = "140,140,140";
                 }
               ];

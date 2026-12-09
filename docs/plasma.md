@@ -120,7 +120,7 @@ A thin (30px) panel at the top (2026-11-14):
   | RAM | `memory/physical/used` + `memory/physical/total` | `RAM 8.7 / 30.5 GiB` |
   | ↓/↑ | `network/all/download` + `network/all/upload` | `↓ 1.2 MiB/s ↑ 0.3 MiB/s` |
   | R/W | `disk/all/read` + `disk/all/write` | `R 4.0 MiB/s W 2.0 MiB/s` |
-  | DSK | `disk/all/usedPercent` (root disk space used, **not** load) | `DSK 46%` |
+  | DSK1 | `disk/<root-fs-UUID>/usedPercent` (internal SSD #1 / root fs space used, **not** load) | `DSK1 50%` |
 
   On this host `gpu0` is the discrete Navi 48 (RX 9070) and `gpu1` is the
   Granite Ridge iGPU; the GPU row deliberately uses `gpu0` and the iGPU row
@@ -128,6 +128,20 @@ A thin (30px) panel at the top (2026-11-14):
   preferred RAM/VRAM format; the face shows the single value if a total is
   unavailable. Verify sensor IDs live:
   `qdbus --literal org.kde.ksystemstats1 /org/kde/ksystemstats1 allSensors`.
+
+  The DSK1 row is **one** disk, the internal SSD, whose sensor ID is the
+  root filesystem's `disk/<fs-UUID>/usedPercent` — here
+  `disk/640474f5-42cd-4714-a700-5becf9edfd85/usedPercent`, the ext4 UUID of
+  `nvme0n1p2` (label `root`, the only internal SSD).
+  Don't use `disk/all/usedPercent`: ksystemstats sums *every* mounted local
+  filesystem there, so the 3.6 TiB removable `sda` and its veracrypt `dm-1`
+  turned the number into a compound of unrelated volumes (this was the
+  original `DSK` row). The whole-device entries (`disk/nvme0n1`) only carry
+  I/O rates + size — no `usedPercent` — hence the UUID key. ksystemstats
+  keys mounted filesystems by their filesystem UUID, so the ID survives
+  reboots but must be re-derived after a reformat:
+  `lsblk -o NAME,UUID,LABEL,MOUNTPOINT` (or read `allSensors` and pick the
+  entry named `root`).
 
 - Then `org.kde.plasma.marginsseparator` (2026-11-21), then the
   `org.kde.mika.btbattery` applet: connected Bluetooth charge per
@@ -150,8 +164,9 @@ local fork `assets/plasma/ksysguard/sensorfaces/org.kde.mika.mutedtextonly`
 The fork draws text in muted gray (`#a8a8a8`), groups related sensors into
 one row, and keeps a 10s rolling average for the four network/disk **rate**
 rows (suffixes `/download`, `/upload`, `/read`, `/write`); percentages stay
-live. Used/total pairs (`*/used` + `*/total`, `*/usedVram` + `*/totalVram`)
-render as one `used / total` value. The colored indicator is one per row (not
+live. A sensor with no grouping suffix (e.g. the DSK1 `usedPercent`) stays
+in its own row with its own label. Used/total pairs (`*/used` + `*/total`,
+`*/usedVram` + `*/totalVram`) render as one `used / total` value. The colored indicator is one per row (not
 one per sensor); the face defaults `groupSensors` to true, and the top bar
 sets `groupSensors = true` and `showIndicators = true` in the face's
 `General` config group via plasma-manager's `systemMonitor.settings`. Sensor

@@ -53,7 +53,8 @@ Faces.CompactSensorFace {
 
     // Group consecutive sensors that belong together. The suffix rules match
     // the ksystemstats sensor names used by the top bar; anything else (for
-    // example disk/all/usedPercent) stays in its own row.
+    // example the per-filesystem disk/<uuid>/usedPercent) stays in its own
+    // row.
     function groupKey(id) {
         const category = id.split("/")[0]
         const lastSegment = id.split("/").pop()
