@@ -65,7 +65,9 @@ When a plan lands, move the durable behavior and current state into the matching
 ideas are buried under `plans/bad_ideas/` instead. Don't link plans as
 long-term docs.
 
-Open: `plans/cpu-bench.md` (not implemented). The Inkling GPU-headroom plan was
+Open: `plans/cpu-bench.md` (not implemented) and `plans/radiance-qwen4.md`
+(Qwen4-35B-A3B on Radiance, 16 GB/30 GiB: 1×128k vs 2×64k at fixed VRAM; not
+implemented). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`.
 
 `ideas/` is for work that was considered and deliberately parked, not
