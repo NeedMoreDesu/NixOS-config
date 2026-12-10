@@ -10,6 +10,7 @@
     ./embeddings.nix
     ./local-ai.nix
     ./local-vl.nix
+    ./radiance.nix
   ];
 
   home.username = "mika";
