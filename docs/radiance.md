@@ -64,6 +64,13 @@ prompts) is Radiance's own nondeterminism across placements, not a workload
 change: the jobs are the same prompts and sampler. Wall time is the economic
 metric; the aggregate figure still favours B after the difference.
 
+The corpus is Gutenberg #730 converted to markdown; its token counts are
+ch01 1,522 · ch02 5,593 · ch03 4,496 · ch04 3,815 · ch05 5,909 · ch06 2,531 ·
+ch07 3,427 · ch08 4,484 (31,777 total, so the jobs are shorter than the plan's
+8–12k estimate but identical in both arms). `/stats` showed `running` peak 2
+during arm B (`waiting` peak 1 while the second prompt prefilled), so the pair
+really decoded concurrently rather than being queued.
+
 The raw driver, configs, logs, `/stats` and `/metrics` scrapes and the TSVs
 are under `~/.local/share/radiance-bench/` when the benchmark is run:
 
