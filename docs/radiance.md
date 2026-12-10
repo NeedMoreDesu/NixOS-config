@@ -6,12 +6,15 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 [`scripts/fetch-qwen4.sh`](../scripts/fetch-qwen4.sh). The service is a plain
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
-The deployed service runs **2 sequences of 128k** (arm C below). The
+The deployed service runs **3 sequences of 128k at a 12 GiB budget** (arm D
+below): 393k retained tokens, so three concurrent long sessions. The batch
 measurements show 2 x 64k is 8 % faster on the eight short jobs and 1 x 128k has
-the best cold 128k TTFT; 2 x 128k was chosen to hold two long contexts at once.
-All measurements, including the raw per-batch and per-request record, are in
-[the bench](locallama/radiance_qwen4_bench.md); the summary and reasoning are
-[below](#the-batching-measurements).
+the best cold 128k TTFT, but 2 x 128k (arm C) was the shape that first held two
+long contexts, and the third slot measured *faster* with only two streams
+(+8.5 % against a same-day C) because the bigger budget puts 0.6 GiB more into
+the expert slab. All measurements, including the raw per-batch and per-request
+record, are in [the bench](locallama/radiance_qwen4_bench.md); the summary and
+reasoning are [below](#the-batching-measurements).
 
 ## Model and service
 
@@ -140,12 +143,14 @@ short jobs, but 8 % slower than B, with 9 % lower per-stream decode, 18 % more
 off-card traffic and a 23 s worse cold 128k TTFT (155.5 s vs A's 132.5 s)
 because the larger KV carve takes ~1 GiB from the expert slab.
 
-**The deployed service runs C (2 x 128k), by deliberate choice, not by the
-rule:** the point of the deployment is two concurrent long-context streams
-(262k retained tokens), and C is the only arm that holds them. It costs 8 % on
-short jobs and 23 s on a cold 128k first token against the alternatives. A
-one-sequence 128k config (arm A) remains the fastest way to serve a single long
-prompt; 2 x 64k (B) remains the fastest for the short-job workload.
+**C (2 x 128k) was deployed, by deliberate choice, not by the rule:** the point
+of the deployment is several concurrent long-context streams (262k retained
+tokens), and C was the only arm that held them. It costs 8 % on short jobs and
+23 s on a cold 128k first token against the alternatives. The follow-up below
+replaced it with **arm D** (3 x 128k at 12 GiB, 393k retained tokens), which is
+faster with two streams and holds a third. A one-sequence 128k config (arm A)
+remains the fastest way to serve a single long prompt; 2 x 64k (B) remains the
+fastest for the short-job workload.
 
 Read the prompt-processing rows with their caveat: the measured batches reuse
 the same eight prompts, so from batch 1 on the 2048/4096-token prefix cache
@@ -219,8 +224,9 @@ slot is paid whether or not it is used. Measured anyway, arm D (C with
   does raise the paged pool to 393,272 tokens and the state table to 3 slots,
   and it shrinks the deliberately unclaimed headroom from 5.42 to 3.92 GiB.
 
-**Not deployed:** the service still runs C at 10.75 GiB. Full tables and the
-ledger: [bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10).
+**Deployed 2026-12-10:** `home/radiance.nix` runs arm D - `gpu-memory-mib:
+12288`, `max-num-seqs: 3`, everything else as C. Full tables and the ledger:
+[bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10).
 
 ### Deviations from the plan's control table
 
@@ -243,9 +249,9 @@ Everything below was forced by 2.8.0 or measured, and is identical in every arm:
 
 The eight-job bench is the workload the shape was chosen on; an agent session
 is one stream with a growing conversation, where most of the prefix is warm and
-only the new turn is prefilled. Measured 2026-12-10 against the deployed C
-config, idle engine, `temp: 0`, thinking off, one stream, streaming with
-`stream_options.include_usage`, client clock at ns resolution:
+only the new turn is prefilled. Measured 2026-12-10 against arm C (the
+deployment at the time), idle engine, `temp: 0`, thinking off, one stream,
+streaming with `stream_options.include_usage`, client clock at ns resolution:
 
 | Prompt | Cached | pp (uncached/TTFT) | pp (full prompt/TTFT) | Server `prompt_per_second` | tg | TTFT |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -254,10 +260,12 @@ config, idle engine, `temp: 0`, thinking off, one stream, streaming with
 | 54,186 | 53,248 | 570 | 32,800 | 575 | 98 | 1.6 s |
 | 54,186, cold prefix | 12,288 | 840 | 1,090 | 842 | 77 | 49.8 s |
 
-pp and tg are medians of 2-3 warm runs of 256 output tokens. A 756-token run at
-14,121 prompt gave 118 tg; two concurrent 756-token streams at the same prompt
-gave 79.5 / 65.3 tg (109 aggregate), so short agent turns do not reproduce the
-800-token jobs' 104.3 / 155.3.
+pp and tg are medians of 2-3 warm runs of 256 output tokens. The deployment
+moved to arm D the same day; its larger expert slab should leave tg no worse,
+but D was not re-measured for this table. A 756-token run at 14,121 prompt gave
+118 tg; two concurrent 756-token streams at the same prompt gave 79.5 / 65.3 tg
+(109 aggregate), so short agent turns do not reproduce the 800-token jobs'
+104.3 / 155.3.
 
 On localhost the client-side pp agrees with the engine's own
 `timings.prompt_per_second` to within 1 % (780/780, 930/930, 570/575), so the
@@ -273,14 +281,17 @@ client-side vs 893 server-side), so the footer can under-read there.
 
 ## Budgets and placement
 
-The service uses the arm C config (2 x 128k). The engine's own startup ledger
-is the source of truth; this is its shape on this host:
+The service uses the arm D config (3 x 128k at 12 GiB); arm C's 2 x 128k
+ledger stays in the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)
+for comparison. The engine's own startup ledger is the source of truth; this is
+its shape on this host:
 
 | Item | Value | Why |
 | --- | --- | --- |
-| `gpu-memory-mib` | 10752 | Explicit, not `gpu-headroom-mib`: the ledger cannot see Plasma's ~3.1 GiB. |
+| `max-num-seqs` | 3 | Sizes the KV carve and the state table: 2.71 GiB / 393k tokens / 3 slots. The third slot costs ~926 MiB of KV, and it is what the 12 GiB budget pays for first. |
+| `gpu-memory-mib` | 12288 | Cap on total card use, engine + desktop; the engine derives headroom (3.92 GiB) and subtracts Plasma's ~3.3 GiB. |
 | `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
-| `weights-disk-tier` | true | Covers the experts the two pools do not hold (5.0 GiB on C; the 2 x 64k arm needed 4.0 GiB). |
+| `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55 GiB on D, 5.18 GiB on a same-day C; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
 | `kv-cache-dtype` | i4r | Trained 4-bit KV on the 10 QSA layers; i8 at this context would need ~2x the VRAM. |
 | `state-cache-dtype` | f32 | f16 is refused by the qwen4exp plugin. |
@@ -294,19 +305,25 @@ pool (10.5 GiB), the embedding (0.97 GiB) and checkpoint snapshots must fit
 under it. Do not raise `host-pool-mib` to cover the SSD shortfall; the earlier
 startup attempt failed with "out of memory" doing exactly that.
 
-The 10.5 GiB `gpu-memory-mib` budget is what the engine charges itself; the
-card still shows ~5.4 GiB unclaimed because already-held memory (Plasma, code
-objects) is subtracted first. That is why the budget is explicit rather than
-`gpu-headroom-mib`: headroom would let the engine claim memory the desktop is
-using.
+`gpu-memory-mib` is a cap on *total* card use, not on the engine's own
+allocation: the engine derives `gpu-headroom-mib = card - budget` (3.92 GiB at
+12 GiB) and subtracts the measured already-held memory (Plasma + code objects,
+~3.3 GiB) before splitting, so its pools get 8.6 GiB. The budget is explicit
+rather than `gpu-headroom-mib` because the headroom form would let the engine
+claim memory the desktop is already using. The KV carve is at 100 % of
+`max-num-seqs x max-model-len`; a larger budget can only grow the expert slab,
+and a larger *context* pool needs a shape change, not more VRAM.
 
 ### Long context
 
-The deployed 2 x 128k config serves 128k contexts on two streams at once. Cold
-first-token latency at this length is minutes, not seconds: 155.5 s for a 127k
-prompt on C, 132.5 s on the 1 x 128k arm A (which keeps a larger expert slab).
-C also streams ~1 GiB more experts from the SSD because its KV carve is 1.81 GiB
-instead of 925 MiB (see the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)).
+The deployed 3 x 128k config retains 393k tokens: three 128k sessions, or two
+running plus a cached conversation's prefix. Cold first-token latency at this
+length is minutes, not seconds: 155.5 s for a 127k prompt on C, 132.5 s on the
+1 x 128k arm A (which keeps a larger expert slab). C streams ~1 GiB more experts
+from the SSD than A because its KV carve is 1.81 GiB instead of 925 MiB; D pays
+2.71 GiB of carve for the third slot but a 12 GiB budget leaves it 1.51 GiB of
+slab, more than C's 0.92 GiB (see the
+[bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10)).
 
 Decode was probed at 32k, 64k, 96k and 128k context with two streams and 512
 tokens each ([details](locallama/radiance_qwen4_bench.md#decode-vs-context-on-2x128k)):
@@ -317,6 +334,10 @@ tokens each ([details](locallama/radiance_qwen4_bench.md#decode-vs-context-on-2x
 | 63,554 | 59.9 tok/s | 67.9 tok/s | 127.8 tok/s |
 | 95,331 | 64.9 tok/s | 64.3 tok/s | 129.2 tok/s |
 | 127,108 | 58.7 tok/s | 58.5 tok/s | 117.2 tok/s |
+
+That is arm C. The deployed arm D, same procedure and same contexts: 126.0 /
+141.5 / 131.1 / 129.5 tok/s summed, +8.5 % over a same-day C re-run
+([bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10)).
 
 Decode does not keep falling with context: QSA attention is sparse and the step
 is dominated by expert reads, not the context. The ~56-68 per-stream figure is
@@ -369,7 +390,10 @@ nix build --impure --expr \
   which the pinned pools need.
 - A failed start writes the whole resolved ledger into the unit log
   (`journalctl --user -u radiance-qwen4`), including the exact reason.
-- With 2 x 128k, long prefixes accumulate in the KV/prefix tiers. One
-  accumulated run (a 32k decode followed by a 64k pair without a restart)
-  failed with `kv_exhausted` and stopped the model; a fresh start cleared it.
-  If a request fails that way, `ai r qwen4` rather than tuning the carve down.
+- With 3 x 128k, long prefixes accumulate in the KV/prefix tiers (the pool
+  holds 393k tokens over 3 state slots). One accumulated run on the 2 x 128k
+  shape (a 32k decode followed by a 64k pair without a restart) failed with
+  `kv_exhausted` and stopped the model; a fresh start cleared it, and it has not
+  recurred since, on either shape. If a request fails `the engine stopped on an
+  error and is not serving (pool or table exhausted)`, the engine reloads itself
+  after its drain and a 15 s retry, or run `ai r qwen4` to skip the wait.

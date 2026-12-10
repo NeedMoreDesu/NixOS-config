@@ -560,7 +560,7 @@ control() {
 
 # ---------------------------------------------------------------- summary
 
-# Decode throughput of the deployed 2 x 128k shape as context grows: two
+# Decode throughput of the 2 x 128k shape as context grows: two
 # concurrent streams at 32k, 64k, 96k and the 128k limit. Cold mode resets the
 # prefix cache before each context (honest prefill, cold decode). Warm mode
 # sends a short pair first so the prompt is published and its routed experts

@@ -216,9 +216,9 @@ caveat above); `Decode tok/s` is completion tokens over (total - TTFT).
 
 ## Decode vs context on 2x128k
 
-The deployed 2x128k shape was probed separately: two concurrent streams at
-contexts of roughly 32k, 64k, 96k and 128k, each stream generating 512 tokens
-after the prompt. Measured 2026-12-10 on the same host and config.
+The 2x128k shape (then the deployment) was probed separately: two concurrent
+streams at contexts of roughly 32k, 64k, 96k and 128k, each stream generating
+512 tokens after the prompt. Measured 2026-12-10 on the same host and config.
 
 **Method.** A fresh server per context (the engine was stopped and restarted
 between them), so the heat engine starts cold each time. For each context: one
@@ -269,7 +269,7 @@ it is a real risk for the 2x128k shape when long prefixes accumulate; restart
 
 A question the A/B/C runs left open: `max-num-seqs` sizes the KV carve **and**
 the per-sequence state table at startup, so a third slot is paid whether or not
-a third request ever arrives. Is the deployed 2x128k shape slower with three
+a third request ever arrives. Is the 2x128k shape slower with three
 slots configured but only two in use, and does the extra VRAM buy anything?
 
 **Config.** Arm D is arm C with exactly two keys changed: `gpu-memory-mib:
@@ -351,7 +351,11 @@ then 128k without a restart - the sequence that failed once before):
   `weights-from-disk` is optimistic against a cold boot; nothing else held the
   card, the NVMe or the CPU.
 
-**Not deployed.** `home/radiance.nix` still runs arm C at 10.75 GiB.
+**Deployed 2026-12-10.** `home/radiance.nix` runs arm D: `gpu-memory-mib:
+12288` and `max-num-seqs: 3`, everything else as C. Arm D is not written by
+`radiance-bench configs` (which only writes a/b/c); `d.yaml` in the bench
+directory is `c.yaml` with those two keys changed, and `radiance --config
+d.yaml --check` passes.
 
 ## What this measured, and what it did not
 
@@ -378,6 +382,8 @@ Runtime state (not committed) lives in `~/.local/share/radiance-bench/`:
 | --- | --- |
 | `corpus/ch01..08.md`, `*.tokenized` | fixed inputs and their token counts |
 | `a.yaml` `b.yaml` `c.yaml`, `*.check`, `check.diff` | generated configs and the three-way validation |
+| `d.yaml`, `d.log`, `decode-d-*.tsv` | the 2026-12-10 arm D follow-up (c.yaml with `gpu-memory-mib: 12288` and `max-num-seqs: 3`) |
+| `decode-c-*.tsv`, `decode-accum-{c,d}.tsv` | the same-day C control and both accumulated single-server sweeps |
 | `a.log` `b.log` `c.log` | full startup ledgers, requests, prefix-cache resets |
 | `batch-<arm><n>.tsv` | per-request client timings (the tables above) |
 | `batch-<arm><n>.stats-{before,after}.json` | `/stats` scrapes, counters, peaks |
@@ -392,8 +398,11 @@ whole sequence is `radiance-bench corpus configs check`, then for each of `a`,
 
 ## Deployment note
 
-The plan's rule selected B. The deployed `home/radiance.nix` service now runs
-**C (2x128k)** deliberately, for two concurrent long-context streams: it gives
-up 8 % on these short jobs and 23 s of cold 128k TTFT against the 1x128k arm,
-and streams ~1 GiB more experts from the SSD, in exchange for retaining 262k
-tokens at once.
+The plan's rule selected B. The deployed `home/radiance.nix` service ran
+**C (2x128k)** deliberately for two concurrent long-context streams: it gave up
+8 % on these short jobs and 23 s of cold 128k TTFT against the 1x128k arm, and
+streamed ~1 GiB more experts from the SSD, in exchange for retaining 262k
+tokens at once. On 2026-12-10 it moved to **D (3x128k at 12 GiB)**, which
+retains 393k tokens, is ~8 % faster with two streams than a same-day C, and
+costs only the deliberately unclaimed headroom (5.42 -> 3.92 GiB) - not a
+slower slab. See [Arm D](#arm-d-three-slots-at-12-gib-measured-2026-12-10).

@@ -37,7 +37,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `kde_restart.sh` | Re-apply Plasma config to the live session (`kde-restart`). See [rebuild](rebuild.md). |
 | `aoc-pixel-refresh.sh` | Standalone AG326UD Pixel Refresh DDC sender (`agon`). See [AOC monitor](aoc_agon_monitor.md). |
 | `fetch-qwen4.sh` | Pinned, sha256-checked 39.8 GiB Qwen4-35B-A3B IQ4R-V4 container (`fetch-qwen4`). See [radiance](radiance.md). |
-| `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision). See [radiance](radiance.md). |
+| `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision); the deployed 3 x 128k arm is `c.yaml` with two keys changed. See [radiance](radiance.md). |
 
 ## `pkgs/`
 
@@ -72,7 +72,7 @@ imports the rest.
 | `home/emacs.nix` | Clones `~/.emacs.d` from the GitHub Prelude fork on first activation. |
 | `home/kwin-remax.nix` | Login sweep user unit → `assets/kwin-remax/remax.js`. See [plasma](plasma.md). |
 | `home/lock-layout.nix` | Forces the English XKB layout when the session locks. See [keyboard](keyboard.md#lock-screen-english-layout-homelock-layoutnix). |
-| `home/radiance.nix` | `radiance-qwen4` user service (2 x 128k, port 8092, no autostart) + `fetch-qwen4`. See [radiance](radiance.md). |
+| `home/radiance.nix` | `radiance-qwen4` user service (3 x 128k at 12 GiB, port 8092, no autostart) + `fetch-qwen4`. See [radiance](radiance.md). |
 
 Emacs config itself is a separate repo: a Prelude fork in `~/.emacs.d`
 (auto-cloned by `home/emacs.nix`). Emacs-side keyboard work happens there,

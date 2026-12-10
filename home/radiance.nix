@@ -12,26 +12,36 @@ let
     exec ${pkgs.bash}/bin/bash ${../scripts/fetch-qwen4.sh} "$@"
   '';
 
-  # Deployed arm C: 2 x 128k (262k retained tokens). The bench
-  # (docs/locallama/radiance_qwen4_bench.md) measured 2 x 64k 8 % faster on the
-  # eight short jobs and 1 x 128k faster for a single long prompt, but 2 x 128k
-  # is the shape that holds two long contexts. `gpu-memory-mib` is an explicit
-  # budget because the engine cannot see Plasma's ~3 GiB;
-  # `weights-disk-tier` is required because the 10.75 GiB VRAM budget + 10.5 GiB
-  # host pool hold only ~11.6 of the 16.25 GiB of routed experts on 2.8.0
-  # (C's slab is 1.11 GiB and 4.97 GiB streams from the SSD).
+  # Deployed arm D: 3 x 128k (393k retained tokens) at a 12 GiB budget. The
+  # bench (docs/locallama/radiance_qwen4_bench.md) measured 2 x 64k 8 % faster on
+  # the eight short jobs and 1 x 128k faster for a single long prompt, but the
+  # point of the deployment is holding several long contexts at once. The third
+  # slot costs ~926 MiB of KV/state (2.71 GiB carve against arm C's 1.81 GiB);
+  # the +1.5 GiB of budget more than covers it, so with only two streams running
+  # the expert slab is still 1.51 GiB against C's 0.92 GiB and 0.63 GiB less
+  # streams from the SSD: +8.5 % decode in the 2-stream sweep to 128k. The
+  # deliberately unclaimed headroom falls 5.42 -> 3.92 GiB.
+  #
+  # `gpu-memory-mib` is a cap on total card use, engine plus desktop (the engine
+  # derives headroom = card - cap and subtracts the ~3.3 GiB Plasma and the code
+  # objects hold), rather than `gpu-headroom-mib`, which would let the engine
+  # claim memory the desktop is using. The KV carve is already at 100 % of
+  # max-seqs x max-model-len, so more VRAM here can only grow the expert slab.
+  # `weights-disk-tier` is required because the 12 GiB VRAM budget + 10.5 GiB
+  # host pool do not hold all 16.25 GiB of routed experts on 2.8.0 (4.55 GiB of
+  # weights stream from the SSD).
   radianceConfig = pkgs.writeText "radiance-qwen4.yaml" ''
     server:
       host: 127.0.0.1
       port: 8092
       log: info
     memory:
-      gpu-memory-mib: 10752
+      gpu-memory-mib: 12288
     models:
       qwen4-35b-a3b-iq4r:
         model: ${model}
         tp: 1
-        max-num-seqs: 2
+        max-num-seqs: 3
         max-model-len: 131072
         host-pool-mib: 10752
         placement: expert_tiered
@@ -61,7 +71,7 @@ in
 
   systemd.user.services.radiance-qwen4 = {
     Unit = {
-      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 2 x 128k (RDNA4)";
+      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 3 x 128k (RDNA4)";
       After = [ "network.target" ];
       # Skip the unit instead of restart-looping when the 39.8 GiB container
       # has not been fetched.
