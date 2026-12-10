@@ -7,8 +7,9 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
 The default shape is **2 sequences of 64k**, not 1 of 128k. That is a measured
-decision, not a default inherited from the model card; see
-[Why 2 x 64k](#why-2-x-64k).
+decision, not a default inherited from the model card; a 2 x 128k probe was
+measured too and is slower on the same jobs. See
+[Why 2 x 64k](#why-2-x-64k-and-what-2-x-128k-costs).
 
 ## Model and service
 
@@ -34,73 +35,128 @@ Thinking follows the container's chat template (on by default). The benchmark
 below sent `chat_template_kwargs: {enable_thinking: false}` because it wanted
 summaries, not reasoning traces; the service does not force it.
 
-## Why 2 x 64k
+## Why 2 x 64k, and what 2 x 128k costs
 
 Measured 2026-12-09 on this host, Radiance 2.8.0, ROCm 7.2.4, `tp: 1`, with the
 eight Oliver Twist ch01–ch08 jobs (same prompts, `temp: 0`, `max_tokens: 800`,
-thinking off). Arm A is `max-num-seqs: 1` / 128k; arm B is `max-num-seqs: 2` /
-64k. Both keep the same 131,072 retained tokens and the same VRAM budget
-(`gpu-memory-mib: 10752`). One warmup batch per arm was discarded; the numbers
-are medians of batches 1–3.
+thinking off). Three arms share `gpu-memory-mib: 10752`, `host-pool-mib: 10752`
+and every other option:
 
-| | arm A (1 x 128k) | arm B (2 x 64k) |
-| --- | --- | --- |
-| Wall time, 8 jobs | 35.2 s | 27.8 s (**1.27x faster**) |
-| Generated tokens | 4,438–4,490 | 4,666–4,922 (nondeterminism; ~7 % more) |
-| Aggregate | 126 tok/s | 172 tok/s |
-| Per-stream decode | 146.8 tok/s | 114.2 tok/s (**0.78x**) |
-| Expert hit rate | 0.847 | 0.863 |
-| PCIe+SSD bytes per generated token | 95.1 MB | 71.9 MB (**-24 %**) |
-| Control TTFT | 127,108 tokens, 132.5 s | 63,554 tokens, 62.6 s |
+- **A**: `max-num-seqs: 1`, `max-model-len: 131072` — 131,072 retained tokens.
+- **B**: `max-num-seqs: 2`, `max-model-len: 65536` — 131,072 retained tokens.
+- **C**: `max-num-seqs: 2`, `max-model-len: 131072` — 262,144 retained tokens;
+  the doubled KV and per-sequence state come out of the expert slab.
+
+One warmup batch per arm was discarded; the tables are medians of batches 1–3.
+Eight jobs per batch, 24 measured batches in all.
+
+### Per-arm medians
+
+| | A: 1 x 128k | B: 2 x 64k | C: 2 x 128k |
+| --- | --- | --- | --- |
+| Retained tokens | 131,072 | 131,072 | 262,144 |
+| Wall time, 8 jobs | 35.2 s | 27.8 s (**1.26x vs A**) | 30.3 s (1.16x vs A, 0.92x vs B) |
+| Generated tokens | 4,438–4,490 | 4,666–4,922 | 4,557–4,767 |
+| Aggregate | 126.2 tok/s | 172.2 tok/s | 155.3 tok/s |
+| Per-stream decode | 146.8 tok/s | 114.2 tok/s (0.78x vs A) | 104.3 tok/s (0.71x vs A) |
+| Per-request prompt tok/s (median) | 7,298 | 2,841 | 2,979 |
+| Expert hit rate | 0.847 | 0.863 | 0.843 |
+| PCIe+SSD bytes per generated token | 95.1 MB | 71.9 MB (−24.3 %) | 84.9 MB (−10.7 % vs A, +18.0 % vs B) |
+| Control TTFT (cold prefix) | 127,108 tok, 132.5 s | 63,554 tok, 62.6 s | 127,108 tok, 155.5 s |
+
+### Every measured batch
+
+| Arm | Batch | Wall | Tokens | Aggregate | Hit rate | Off-card bytes/token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 1 | 35.72 s | 4,438 | 124.2 tok/s | 0.848 | 95,098,643 |
+| A | 2 | 35.17 s | 4,490 | 127.7 tok/s | 0.847 | 95,010,588 |
+| A | 3 | 34.95 s | 4,438 | 127.0 tok/s | 0.846 | 96,289,182 |
+| B | 1 | 27.81 s | 4,789 | 172.2 tok/s | 0.863 | 71,943,837 |
+| B | 2 | 27.21 s | 4,666 | 171.5 tok/s | 0.860 | 73,151,231 |
+| B | 3 | 28.41 s | 4,922 | 173.3 tok/s | 0.865 | 70,139,750 |
+| C | 1 | 30.51 s | 4,699 | 154.0 tok/s | 0.843 | 84,882,886 |
+| C | 2 | 29.93 s | 4,557 | 152.2 tok/s | 0.846 | 84,045,880 |
+| C | 3 | 30.26 s | 4,767 | 157.5 tok/s | 0.840 | 85,222,195 |
+
+The warmup batches (discarded) were A 62.4 s / 4,612 tok, B 44.0 s / 4,866 tok,
+C 62.3 s / 4,768 tok; they carry the heat engine's first placement and PAGE
+CACHE warming, which is why they are not in the medians.
+
+### Startup ledger
+
+| | A | B | C |
+| --- | ---: | ---: | ---: |
+| Expert slab in the base VRAM split | 1.86 GiB | 2.06 GiB | 1.11 GiB |
+| KV carve, worst case | 925.56 MiB | 1.02 GiB | 1.81 GiB |
+| Weights read from the SSD tier | 4.18 GiB | 3.98 GiB | 4.97 GiB |
+| "Already held" at startup (desktop + code objects) | 3.33 GiB | 3.29 GiB | 3.14 GiB |
+
+The base split is what the engine reserves; idle KV blocks are lent to the
+slab (up to 784 MiB on A/B, 1.55 GiB on C) until a request fills the context.
+A and B's slabs differ by 0.20 GiB in B's favour — the desktop's measured
+"already held" moved by 0.04 GiB between runs, and the ledger floats with it.
+That is inside the plan's 0.25 GiB bound, but opposite in sign to the expected
+"B's slab is smaller"; it is recorded rather than corrected. C's extra 131k
+retained tokens cost 0.95 GiB of slab and 1 GiB more SSD traffic.
+
+### Decision
 
 The plan's rule was: adopt 2 x 64k only if wall time improves by ≥ 1.25x,
 per-stream decode stays ≥ 0.60x arm A's, and expert traffic per generated token
-does not worsen by > 5 %. All three hold. The 128k control also exceeds the
-plan's 120 s boundary, so **128k is archival-only** (document work); 64k is the
-interactive default.
+does not worsen by > 5 %. B gives 1.26x, 0.78x and −24.3 % — all three hold.
+The 128k control also exceeds the plan's 120 s boundary, so **128k is
+archival-only** (document work); 64k is the interactive default.
 
-The output-length difference (arm B emitted ~7 % more tokens for the same
-prompts) is Radiance's own nondeterminism across placements, not a workload
-change: the jobs are the same prompts and sampler. Wall time is the economic
-metric; the aggregate figure still favours B after the difference.
+Arm C answers the follow-up: 2 x 128k is 16 % faster than A on the same eight
+short jobs, but 8 % slower than B, with 9 % lower per-stream decode, 18 % more
+off-card traffic and a 23 s worse cold 128k TTFT (155.5 s vs A's 132.5 s)
+because the larger KV carve takes ~1 GiB from the expert slab. It is a
+long-context option, not a better default; the service stays on B.
+
+Generated tokens are not identical across arms (A 4,438–4,490, B 4,666–4,922,
+C 4,557–4,767) because Radiance is not deterministic across placements
+(`Deterministic: False` in its own report), even at `temp: 0`. The jobs are the
+same prompts and sampler; wall time is the economic metric, and B also wins on
+aggregate throughput after the ~7 % extra output is accounted for.
 
 The corpus is Gutenberg #730 converted to markdown; its token counts are
 ch01 1,522 · ch02 5,593 · ch03 4,496 · ch04 3,815 · ch05 5,909 · ch06 2,531 ·
 ch07 3,427 · ch08 4,484 (31,777 total, so the jobs are shorter than the plan's
-8–12k estimate but identical in both arms). `/stats` showed `running` peak 2
-during arm B (`waiting` peak 1 while the second prompt prefilled), so the pair
-really decoded concurrently rather than being queued.
+8–12k estimate but identical in every arm). `/stats` showed `running` peak 2
+during B and C (`waiting` peak 1 while the second prompt prefilled), so the
+pairs really decoded concurrently rather than being queued.
 
 The raw driver, configs, logs, `/stats` and `/metrics` scrapes and the TSVs
 are under `~/.local/share/radiance-bench/` when the benchmark is run:
 
 ```sh
 radiance-bench corpus          # Gutenberg #730 -> ch01..ch08
-radiance-bench configs check   # a.yaml/b.yaml; only max-num-seqs/max-model-len differ
+radiance-bench configs check   # a/b/c.yaml; only max-num-seqs/max-model-len differ
 radiance-bench start a         # foreground variant: serve a
 radiance-bench tokens smoke a
 radiance-bench bench a 3       # warmup + 3 measured batches
-radiance-bench control a       # cold 128k TTFT
+radiance-bench control a       # cold 128k TTFT (c also targets 128k)
 radiance-bench stop a
-# same for b, then:
-radiance-bench summary         # medians + the decision rule
+# same for b and c, then:
+radiance-bench summary         # medians, all ratios, the decision rule
 ```
 
 ### Deviations from the plan's control table
 
-Everything below was forced by 2.8.0 or measured, and is identical in both arms:
+Everything below was forced by 2.8.0 or measured, and is identical in every arm:
 
 - `state-cache-dtype: f32`, not f16: `qwen4exp_fp8` declares its recurrent
-  state at f32 only. The cost is ~246 MiB/seq, so arm B's slab is ~0.24 GiB
-  smaller than arm A's (inside the plan's 0.25 GiB bound).
+  state at f32 only. It costs ~246 MiB/seq of the KV carve (measured: 245.10
+  MiB per sequence on B and C, 122.55 MiB on A with one sequence).
 - `vision-tower-placement` is omitted: the build is text-only
   (`RAD_WITH_FFMPEG=OFF`), so there is no encoder tower to place.
-- `weights-disk-tier: true`: the planned VRAM + host budgets hold only
-  ~12.99 GiB of the 16.25 GiB of routed experts (2.51 GiB VRAM slab + 10.48 GiB
-  pinned). 3.98–4.18 GiB park on the SSD tier and stream from the container,
-  in both arms.
+- `weights-disk-tier: true`: the planned VRAM + host budgets do not hold all
+  16.25 GiB of routed experts (the base slabs are 1.86–2.06 GiB against 10.48
+  GiB pinned in A/B, and 1.11 GiB in C). 3.98–4.97 GiB park on the SSD tier
+  and stream from the container, in every arm.
 - `chat_template_kwargs: {enable_thinking: false}` (benchmark only).
-- Optional arm C (4 x 32k) was not run.
+- The plan's optional arm C (4 x 32k) was not run; C here is the 2 x 128k
+  probe.
 
 ## Budgets and placement
 
@@ -111,7 +167,7 @@ source of truth; this is its shape on this host:
 | --- | --- | --- |
 | `gpu-memory-mib` | 10752 | Explicit, not `gpu-headroom-mib`: the ledger cannot see Plasma's ~3.1 GiB. |
 | `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
-| `weights-disk-tier` | true | Covers the experts the two pools do not hold (~4 GiB). |
+| `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.0 GiB on B, 5.0 GiB on C). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
 | `kv-cache-dtype` | i4r | Trained 4-bit KV on the 10 QSA layers; i8 at this context would need ~2x the VRAM. |
 | `state-cache-dtype` | f32 | f16 is refused by the qwen4exp plugin. |
@@ -125,12 +181,24 @@ pool (10.5 GiB), the embedding (0.97 GiB) and checkpoint snapshots must fit
 under it. Do not raise `host-pool-mib` to cover the SSD shortfall; the earlier
 startup attempt failed with "out of memory" doing exactly that.
 
+The 10.5 GiB `gpu-memory-mib` budget is what the engine charges itself; the
+card still shows ~5.4 GiB unclaimed because already-held memory (Plasma, code
+objects) is subtracted first. That is why the budget is explicit rather than
+`gpu-headroom-mib`: headroom would let the engine claim memory the desktop is
+using.
+
 ### 128k, archival only
 
-A one-sequence 128k config still works (it was the benchmark's arm A). Keep it
-for document work, not as the interactive default: a cold 127k prompt took
-132.5 s to its first token on this card. It also cannot use the same budgets
-without `weights-disk-tier`.
+A one-sequence 128k config still works (it was the benchmark's arm A): set
+`max-num-seqs: 1` and `max-model-len: 131072` in `home/radiance.nix` instead of
+the adopted pair. Keep it for document work, not as the interactive default: a
+cold 127k prompt took 132.5 s to its first token on this card. It also cannot
+use the same budgets without `weights-disk-tier`.
+
+If two long streams are needed at once, 2 x 128k (arm C) also runs, at 155.5 s
+to the first token of a cold 127k prompt and with 1 GiB less expert slab (so
+more SSD traffic and 8 % slower turns on the short jobs). Prefer reopening the
+128k archival server for such sessions over making C the default.
 
 ## Building the engine
 

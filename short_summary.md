@@ -50,7 +50,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), original + Unbound v3 (default `-l`), manual `ai` toggle, opencode providers; no autostart. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
-| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4 at 2 x 64k (128k archival), SSD-tier experts, port 8092, `ai on qwen4`; no autostart. |
+| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4 at 2 x 64k (128k archival; 2 x 128k probe measured slower), SSD-tier experts, port 8092, `ai on qwen4`; no autostart. |
 
 `docs/history/` holds setups that are no longer present:
 [Bluetooth paging](docs/history/bluetooth-reconnect.md),

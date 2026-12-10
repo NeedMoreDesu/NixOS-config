@@ -37,7 +37,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `kde_restart.sh` | Re-apply Plasma config to the live session (`kde-restart`). See [rebuild](rebuild.md). |
 | `aoc-pixel-refresh.sh` | Standalone AG326UD Pixel Refresh DDC sender (`agon`). See [AOC monitor](aoc_agon_monitor.md). |
 | `fetch-qwen4.sh` | Pinned, sha256-checked 39.8 GiB Qwen4-35B-A3B IQ4R-V4 container (`fetch-qwen4`). See [radiance](radiance.md). |
-| `radiance-bench.sh` | 1 x 128k vs 2 x 64k A/B driver (corpus, configs, batches, metrics, decision). See [radiance](radiance.md). |
+| `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision). See [radiance](radiance.md). |
 
 ## `pkgs/`
 
