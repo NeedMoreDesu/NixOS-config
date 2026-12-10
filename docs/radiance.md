@@ -88,18 +88,35 @@ CACHE warming, which is why they are not in the medians.
 
 | | A | B | C |
 | --- | ---: | ---: | ---: |
+| "Already held" at startup (desktop + code objects) | 3.33 GiB | 3.29 GiB | 3.14 GiB |
+| Activation arena (max-context dependent) | 1.35 GiB | 1.08 GiB | 1.35 GiB |
+| Claimable after fixed costs | 5.48 GiB | 5.78 GiB | 5.67 GiB |
 | Expert slab in the base VRAM split | 1.86 GiB | 2.06 GiB | 1.11 GiB |
 | KV carve, worst case | 925.56 MiB | 1.02 GiB | 1.81 GiB |
 | Weights read from the SSD tier | 4.18 GiB | 3.98 GiB | 4.97 GiB |
-| "Already held" at startup (desktop + code objects) | 3.33 GiB | 3.29 GiB | 3.14 GiB |
+
+All three ran with the same configured cap (`gpu-memory-mib: 10752`) and the
+same host pool; none of them got a larger budget. Inside the cap the engine
+subtracts the measured "already held" (Plasma + code objects) and a
+max-context-dependent activation arena, then splits the rest between KV and the
+expert slab:
+
+- B's 64k context needs a **1.08 GiB** arena instead of 1.35 GiB at 128k, so it
+  has 0.27 GiB more claimable than A. Combined with 0.04 GiB less "already
+  held", its slab is 0.20 GiB **above** A's, not below as the plan expected
+  (inside the plan's 0.25 GiB control bound, opposite in sign, recorded).
+- C keeps A's 1.35 GiB arena but reserves 0.88 GiB more for KV and state, so
+  its slab is 0.75 GiB below A's and 0.95 GiB below B's, and ~1 GiB more
+  weights stream from the SSD. C is therefore at a slightly *harsher* effective
+  condition, not a more generous VRAM limit.
+- The desktop's "already held" moved by 0.19 GiB across the three starts
+  (3.33 / 3.29 / 3.14 GiB), which is the residual run-to-run noise.
 
 The base split is what the engine reserves; idle KV blocks are lent to the
 slab (up to 784 MiB on A/B, 1.55 GiB on C) until a request fills the context.
-A and B's slabs differ by 0.20 GiB in B's favour — the desktop's measured
-"already held" moved by 0.04 GiB between runs, and the ledger floats with it.
-That is inside the plan's 0.25 GiB bound, but opposite in sign to the expected
-"B's slab is smaller"; it is recorded rather than corrected. C's extra 131k
-retained tokens cost 0.95 GiB of slab and 1 GiB more SSD traffic.
+These differences are recorded rather than corrected: they are part of the
+configurations being compared, and they affect C far more than the A/B
+decision.
 
 ### Decision
 
