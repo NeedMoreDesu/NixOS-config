@@ -120,6 +120,17 @@ held" also moved by 0.19 GiB across the three starts. Details in
 Each control is one cold request (`max_tokens: 8`, prefix cache reset just
 before); TTFT is the first content chunk.
 
+Cold means "no prefix reuse available", not "no cache machinery": the reset is
+best-effort - `PrefixCache::clear` skips checkpoints still handed to a live or
+just-finished sequence (`handed()`/`reserved()`), which is why the single-stream
+54k control below still reported 12,288 cached tokens of 54,186 (23 %). The
+127k controls did not record `cached`, and at their 155.5 s/132.5 s a 12k-token
+hit would be worth ~10 %, so treat 818/959 tok/s as an upper bound of ~10 % on
+that account. Nothing else in a control is cache work: the pure-hit path
+(identical prompt, full prefix) first-tokens in 1.1-1.4 s at 127k, flat with
+context, so it is block adoption plus the recurrent-state checkpoint restore,
+not a KV copy.
+
 ## Per-request detail
 
 TTFT and total are client-side, from the first content chunk and the final
