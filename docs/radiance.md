@@ -216,6 +216,38 @@ Everything below was forced by 2.8.0 or measured, and is identical in every arm:
 - The plan's optional arm C (4 x 32k) was not run; C here is the 2 x 128k
   probe.
 
+### Single stream (what the pi footer shows)
+
+The eight-job bench is the workload the shape was chosen on; an agent session
+is one stream with a growing conversation, where most of the prefix is warm and
+only the new turn is prefilled. Measured 2026-12-10 against the deployed C
+config, idle engine, `temp: 0`, thinking off, one stream, streaming with
+`stream_options.include_usage`, client clock at ns resolution:
+
+| Prompt | Cached | pp (uncached/TTFT) | pp (full prompt/TTFT) | Server `prompt_per_second` | tg | TTFT |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,378 | 2,048 | 780 | 1,975 | 780 | 120 | 1.7 s |
+| 14,121 | 12,288 | 930 | 7,270 | 930 | 120 | 1.9 s |
+| 54,186 | 53,248 | 570 | 32,800 | 575 | 98 | 1.6 s |
+| 54,186, cold prefix | 12,288 | 840 | 1,090 | 842 | 77 | 49.8 s |
+
+pp and tg are medians of 2-3 warm runs of 256 output tokens. A 756-token run at
+14,121 prompt gave 118 tg; two concurrent 756-token streams at the same prompt
+gave 79.5 / 65.3 tg (109 aggregate), so short agent turns do not reproduce the
+800-token jobs' 104.3 / 155.3.
+
+On localhost the client-side pp agrees with the engine's own
+`timings.prompt_per_second` to within 1 % (780/780, 930/930, 570/575), so the
+pi footer measures this correctly. What it shows is the *uncached tail*; the
+warm rows above divide the full prompt by TTFT (the bench's method), and the
+two differ by the cache ratio — 58x at 54k. Even fully cached, local pp tops out
+around 80k (a 131k prompt against the ~1.6 s TTFT floor), so the footer's
+millions can only come from a remote provider with a tens-of-milliseconds
+TTFT, i.e. cache accounting, not prefill ([packages](packages.md)). One
+concurrency caveat: with two streams on the same prefix, one stream's reported
+`cached_tokens` disagreed with what the engine actually prefilled (469 pp
+client-side vs 893 server-side), so the footer can under-read there.
+
 ## Budgets and placement
 
 The service uses the arm C config (2 x 128k). The engine's own startup ledger
