@@ -13,6 +13,9 @@
  *   `tg` = output tokens divided by time from that first token to the end of
  *   the response. Cached prompt tokens are excluded, so a warm
  *   prefix reports the rate of the tokens that were really processed.
+ *   Providers report usage only at the end of the stream (it is zeros while
+ *   tokens arrive), so both rates are computed on `message_end`; they are
+ *   cleared when the next assistant message starts.
  * - context usage shows used/window tokens, with the percentage in parens
  * - cost moves to the end of the line
  *
@@ -97,23 +100,18 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_start", async (event) => {
     if (event.message?.role !== "assistant") return;
     pending = { startedAt: performance.now() };
+    // Show nothing rather than the previous response's rates while this one
+    // streams; stale numbers read as a hang.
+    delete rates.prefill;
+    delete rates.decode;
+    requestRender?.();
   });
 
   pi.on("message_update", async (event) => {
     if (!pending || pending.firstTokenAt !== undefined) return;
     const streamEvent = event.assistantMessageEvent as { type?: string } | undefined;
     if (!/^(text|thinking|toolcall)_(start|delta)$/.test(streamEvent?.type ?? "")) return;
-
-    const now = performance.now();
-    pending.firstTokenAt = now;
-
-    const usage = ((event as any).usage ?? event.message?.usage) as UsageLike | undefined;
-    const tokens = promptTokens(usage);
-    const pp = perSecond(tokens, now - pending.startedAt);
-    if (pp !== undefined) {
-      rates.prefill = pp;
-      requestRender?.();
-    }
+    pending.firstTokenAt = performance.now();
   });
 
   pi.on("message_end", async (event) => {
@@ -124,13 +122,10 @@ export default function (pi: ExtensionAPI) {
     pending = null;
     if (firstTokenAt === undefined) return;
 
-    // Providers that only report usage at the end still give us a prefill rate.
-    if (rates.prefill === undefined) {
-      const pp = perSecond(promptTokens(usage), firstTokenAt - startedAt);
-      if (pp !== undefined) rates.prefill = pp;
-    }
-    const d = perSecond(usage?.output ?? 0, performance.now() - firstTokenAt);
-    if (d !== undefined) rates.decode = d;
+    // Usage is only populated at the end of the stream, so this is the only
+    // place a prompt-processing rate can be measured.
+    rates.prefill = perSecond(promptTokens(usage), firstTokenAt - startedAt);
+    rates.decode = perSecond(usage?.output ?? 0, performance.now() - firstTokenAt);
     requestRender?.();
   });
 
