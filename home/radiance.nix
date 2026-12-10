@@ -12,11 +12,14 @@ let
     exec ${pkgs.bash}/bin/bash ${../scripts/fetch-qwen4.sh} "$@"
   '';
 
-  # The adopted arm of plans/radiance-qwen4.md: 2 x 64k, not 1 x 128k.
-  # `gpu-memory-mib` is an explicit budget because the engine cannot see
-  # Plasma's ~3 GiB; `weights-disk-tier` is required because the 10.75 GiB VRAM
-  # budget + 10.5 GiB host pool hold only ~13 of the 16.25 GiB of routed
-  # experts on 2.8.0 (see docs/radiance.md).
+  # Deployed arm C: 2 x 128k (262k retained tokens). The bench
+  # (docs/locallama/radiance_qwen4_bench.md) measured 2 x 64k 8 % faster on the
+  # eight short jobs and 1 x 128k faster for a single long prompt, but 2 x 128k
+  # is the shape that holds two long contexts. `gpu-memory-mib` is an explicit
+  # budget because the engine cannot see Plasma's ~3 GiB;
+  # `weights-disk-tier` is required because the 10.75 GiB VRAM budget + 10.5 GiB
+  # host pool hold only ~11.6 of the 16.25 GiB of routed experts on 2.8.0
+  # (C's slab is 1.11 GiB and 4.97 GiB streams from the SSD).
   radianceConfig = pkgs.writeText "radiance-qwen4.yaml" ''
     server:
       host: 127.0.0.1
@@ -29,7 +32,7 @@ let
         model: ${model}
         tp: 1
         max-num-seqs: 2
-        max-model-len: 65536
+        max-model-len: 131072
         host-pool-mib: 10752
         placement: expert_tiered
         kv-cache-dtype: i4r

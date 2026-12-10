@@ -6,10 +6,12 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 [`scripts/fetch-qwen4.sh`](../scripts/fetch-qwen4.sh). The service is a plain
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
-The default shape is **2 sequences of 64k**, not 1 of 128k. That is a measured
-decision, not a default inherited from the model card; a 2 x 128k probe was
-measured too and is slower on the same jobs. See
-[Why 2 x 64k](#why-2-x-64k-and-what-2-x-128k-costs).
+The deployed service runs **2 sequences of 128k** (arm C below). The
+measurements show 2 x 64k is 8 % faster on the eight short jobs and 1 x 128k has
+the best cold 128k TTFT; 2 x 128k was chosen to hold two long contexts at once.
+All measurements, including the raw per-batch and per-request record, are in
+[the bench](locallama/radiance_qwen4_bench.md); the summary and reasoning are
+[below](#the-batching-measurements).
 
 ## Model and service
 
@@ -35,7 +37,7 @@ Thinking follows the container's chat template (on by default). The benchmark
 below sent `chat_template_kwargs: {enable_thinking: false}` because it wanted
 summaries, not reasoning traces; the service does not force it.
 
-## Why 2 x 64k, and what 2 x 128k costs
+## The batching measurements
 
 Measured 2026-12-09 on this host, Radiance 2.8.0, ROCm 7.2.4, `tp: 1`, with the
 eight Oliver Twist ch01–ch08 jobs (same prompts, `temp: 0`, `max_tokens: 800`,
@@ -118,19 +120,25 @@ These differences are recorded rather than corrected: they are part of the
 configurations being compared, and they affect C far more than the A/B
 decision.
 
-### Decision
+### Decision and deployment
 
 The plan's rule was: adopt 2 x 64k only if wall time improves by ≥ 1.25x,
 per-stream decode stays ≥ 0.60x arm A's, and expert traffic per generated token
 does not worsen by > 5 %. B gives 1.26x, 0.78x and −24.3 % — all three hold.
-The 128k control also exceeds the plan's 120 s boundary, so **128k is
-archival-only** (document work); 64k is the interactive default.
+That rule was written for the eight short jobs; it picks B as the fastest shape
+for them.
 
 Arm C answers the follow-up: 2 x 128k is 16 % faster than A on the same eight
 short jobs, but 8 % slower than B, with 9 % lower per-stream decode, 18 % more
 off-card traffic and a 23 s worse cold 128k TTFT (155.5 s vs A's 132.5 s)
-because the larger KV carve takes ~1 GiB from the expert slab. It is a
-long-context option, not a better default; the service stays on B.
+because the larger KV carve takes ~1 GiB from the expert slab.
+
+**The deployed service runs C (2 x 128k), by deliberate choice, not by the
+rule:** the point of the deployment is two concurrent long-context streams
+(262k retained tokens), and C is the only arm that holds them. It costs 8 % on
+short jobs and 23 s on a cold 128k first token against the alternatives. A
+one-sequence 128k config (arm A) remains the fastest way to serve a single long
+prompt; 2 x 64k (B) remains the fastest for the short-job workload.
 
 Read the prompt-processing rows with their caveat: the measured batches reuse
 the same eight prompts, so from batch 1 on the 2048/4096-token prefix cache
@@ -203,20 +211,20 @@ Everything below was forced by 2.8.0 or measured, and is identical in every arm:
 
 ## Budgets and placement
 
-The service uses the arm B config. The engine's own startup ledger is the
-source of truth; this is its shape on this host:
+The service uses the arm C config (2 x 128k). The engine's own startup ledger
+is the source of truth; this is its shape on this host:
 
 | Item | Value | Why |
 | --- | --- | --- |
 | `gpu-memory-mib` | 10752 | Explicit, not `gpu-headroom-mib`: the ledger cannot see Plasma's ~3.1 GiB. |
 | `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
-| `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.0 GiB on B, 5.0 GiB on C). |
+| `weights-disk-tier` | true | Covers the experts the two pools do not hold (5.0 GiB on C; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
 | `kv-cache-dtype` | i4r | Trained 4-bit KV on the 10 QSA layers; i8 at this context would need ~2x the VRAM. |
 | `state-cache-dtype` | f32 | f16 is refused by the qwen4exp plugin. |
 | `checkpoint-slots` / `checkpoint-interval` | 24 / 2048 | Hybrid recurrent snapshots; keep small to avoid KFD queue stalls. |
 | `num-speculative-tokens` / `draft-window` | 2 / adaptive | The container ships an MTP drafter; 2 was fastest on the R9700. |
-| `max-num-batched-tokens` | 4096 | Prefill chunk; the activation arena is ~1.35 GiB at this size. |
+| `max-num-batched-tokens` | 4096 | Prefill chunk; the activation arena is ~1.35 GiB at 128k (1.08 GiB at 64k). |
 
 `ttm.pages_limit` is 3,997,239 pages = **15.25 GiB** here, and it is the real
 limit on pinned memory (the amdgpu formula would allow more). The pinned host
@@ -230,18 +238,17 @@ objects) is subtracted first. That is why the budget is explicit rather than
 `gpu-headroom-mib`: headroom would let the engine claim memory the desktop is
 using.
 
-### 128k, archival only
+### Long context
 
-A one-sequence 128k config still works (it was the benchmark's arm A): set
-`max-num-seqs: 1` and `max-model-len: 131072` in `home/radiance.nix` instead of
-the adopted pair. Keep it for document work, not as the interactive default: a
-cold 127k prompt took 132.5 s to its first token on this card. It also cannot
-use the same budgets without `weights-disk-tier`.
+The deployed 2 x 128k config serves 128k contexts on two streams at once. Cold
+first-token latency at this length is minutes, not seconds: 155.5 s for a 127k
+prompt on C, 132.5 s on the 1 x 128k arm A (which keeps a larger expert slab).
+C also streams ~1 GiB more experts from the SSD because its KV carve is 1.81 GiB
+instead of 925 MiB (see the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)).
 
-If two long streams are needed at once, 2 x 128k (arm C) also runs, at 155.5 s
-to the first token of a cold 127k prompt and with 1 GiB less expert slab (so
-more SSD traffic and 8 % slower turns on the short jobs). Prefer reopening the
-128k archival server for such sessions over making C the default.
+For a single long prompt, arm A is faster: set `max-num-seqs: 1` and
+`max-model-len: 131072` in `home/radiance.nix` (or start a second config on
+another port). It still needs `weights-disk-tier`.
 
 ## Building the engine
 
