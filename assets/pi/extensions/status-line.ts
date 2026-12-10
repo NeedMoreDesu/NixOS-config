@@ -1,30 +1,31 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output <pp>pp(<pp-all>) <tg>tg <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
  * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
  * - `pp` (prompt processing / prefill) and `tg` (token generation / decode)
  *   tokens per second for the most recent assistant response, as raw
- *   integers, using llama.cpp's naming. Pi records no timing, so this
- *   extension measures it: `pp` = prompt tokens (input + cache-write, i.e.
- *   tokens actually processed) divided by time to the first streamed token;
- *   `tg` = output tokens divided by time from that first token to the end of
- *   the response. Cached prompt tokens are excluded, so a warm
- *   prefix reports the rate of the tokens that were really processed.
+ *   integers, using llama.cpp's naming. A local llama.cpp/Radiance server
+ *   reports both itself in a `timings` object (`prompt_per_second`,
+ *   `predicted_per_second`) and that is preferred: it is compute over compute
+ *   time, with cached prompt tokens excluded from the numerator. When a
+ *   transport does not expose `timings`, the extension measures instead:
+ *   `pp` = prompt tokens (input + cache-write, i.e. tokens actually processed)
+ *   divided by time to the first streamed token; `tg` = output tokens divided
+ *   by time from that first token to the end of the response.
  *
- *   `pp(N)` in parens is the same span divided the other way: the *whole*
- *   prompt, cached tokens included, over the same time to first token. It is
- *   shown only when the response had cache reads and the two differ (a warm
- *   prefix of 35k plus a 3k tail reads `430pp(5.4k)`), because the pair is
- *   what tells you the wait was mostly prefix restore plus a short tail
- *   rather than a slow prefill. Both are closed-loop achieved rates: the
- *   denominator includes the prefix restore, admission/queueing and any
- *   step-sharing with other requests the server is running, so they sit
- *   below a quiet single-stream benchmark. `tg` has no cache term - it is
- *   every generated token (reasoning included) over first-to-last content
- *   chunk, so a decode step shared with another request's prefill lowers it.
+ *   `62/62.6s` is the engine's own decomposition of that wait: seconds of
+ *   prefill compute / seconds to first token. It comes from the `timings`
+ *   object llama.cpp and Radiance put on every response (`prompt_ms`,
+ *   `ttft_ms`), which is also where `pp` and `tg` come from when it is
+ *   present (`prompt_per_second`, `predicted_per_second`) - the true compute
+ *   rate, not tokens-per-second-of-wait. When the two differ, the gap is
+ *   everything that was not prefill: prefix-cache restore, admission
+ *   queueing behind another request, step-sharing. Without `timings` (remote
+ *   providers) `pp` falls back to tokens-actually-processed over the measured
+ *   time to first token and no pair is shown.
  *
  *   `pp` is only reported when the model is served from this machine
  *   (localhost base URL). For remote providers the denominator is internet
@@ -92,10 +93,43 @@ function formatCwd(cwd: string): string {
 
 type Rates = {
   prefill?: number;
-  /** The same span with cached prompt tokens counted: whole prompt over TTFT. */
-  prefillAll?: number;
   decode?: number;
+  /** Engine-reported: prefill compute, and time to first token, in ms. */
+  computeMs?: number;
+  ttftMs?: number;
 };
+
+/** The `timings` object llama.cpp and Radiance attach to a response. */
+type EngineTimings = {
+  prompt_n?: number;
+  cache_n?: number;
+  prompt_ms?: number;
+  prompt_per_second?: number;
+  predicted_ms?: number;
+  predicted_per_second?: number;
+  ttft_ms?: number;
+  preempted_ms?: number;
+};
+
+/**
+ * Find a `timings` object anywhere in a parsed provider stream event. The
+ * transport wraps it differently per API (a plain chunk, a `data` envelope),
+ * so search shallowly rather than guess, and accept the flattened shape too.
+ */
+function findTimings(value: unknown, depth = 0): EngineTimings | undefined {
+  if (depth > 5 || value === null || typeof value !== "object") return undefined;
+  const obj = value as Record<string, unknown>;
+  for (const candidate of [obj.timings, obj]) {
+    if (!candidate || typeof candidate !== "object") continue;
+    const t = candidate as EngineTimings;
+    if (typeof t.prompt_ms === "number" && typeof t.prompt_per_second === "number") return t;
+  }
+  for (const nested of Object.values(obj)) {
+    const found = findTimings(nested, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 type Pending = {
   startedAt: number;
@@ -149,16 +183,20 @@ function hasProse(message: unknown): boolean {
   );
 }
 
+/** `0.3`, `8.2`, `62`, `62.6`: the decimal is what shows the gap, so keep it. */
+function formatSeconds(ms: number): string {
+  const one = (ms / 1000).toFixed(1);
+  return one.endsWith(".0") ? one.slice(0, -2) : one;
+}
+
 function formatRates(rates: Rates): string {
-  let pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
-  // Only worth the width when cache reads made the two rates differ; on a cold
-  // prompt they are the same number and the parens would just repeat it.
-  if (pp && rates.prefillAll !== undefined && rates.prefill !== undefined &&
-      rates.prefillAll > rates.prefill) {
-    pp += `(${rates.prefillAll})`;
-  }
+  const pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
+  const split =
+    rates.computeMs === undefined || rates.ttftMs === undefined
+      ? ""
+      : `${formatSeconds(rates.computeMs)}/${formatSeconds(rates.ttftMs)}s`;
   const tg = rates.decode === undefined ? "" : `${rates.decode}tg`;
-  return [pp, tg].filter(Boolean).join(" ");
+  return [pp, split, tg].filter(Boolean).join(" ");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -166,11 +204,20 @@ export default function (pi: ExtensionAPI) {
   // not session entries, so they reset when pi restarts.
   const rates: Rates = {};
   let pending: Pending | null = null;
+  // The last `timings` object seen for the response in flight: the engine's own
+  // prefill/decode measurement, which the client otherwise cannot know.
+  let engineTimings: EngineTimings | undefined;
   let requestRender: (() => void) | undefined;
+
+  pi.on("provider_stream_event", (event) => {
+    const found = findTimings((event as { data?: unknown }).data);
+    if (found) engineTimings = found;
+  });
 
   pi.on("message_start", async (event) => {
     if (event.message?.role !== "assistant") return;
     pending = { startedAt: performance.now() };
+    engineTimings = undefined;
   });
 
   pi.on("message_update", async (event) => {
@@ -185,7 +232,9 @@ export default function (pi: ExtensionAPI) {
     const usage = event.message.usage as UsageLike | undefined;
     const firstTokenAt = pending.firstTokenAt;
     const startedAt = pending.startedAt;
+    const timings = engineTimings;
     pending = null;
+    engineTimings = undefined;
     if (firstTokenAt === undefined) return;
 
     // Usage is only populated at the end of the stream, so this is the only
@@ -194,16 +243,27 @@ export default function (pi: ExtensionAPI) {
     // noise, not prefill throughput.
     const local = isLocalEndpoint(modelEndpoint(ctx));
     const ttftMs = firstTokenAt - startedAt;
-    rates.prefill = local ? perSecond(promptTokens(usage), ttftMs) : undefined;
-    rates.prefillAll = local
-      ? perSecond(promptTokens(usage) + (usage?.cacheRead ?? 0), ttftMs)
-      : undefined;
+    const engineRate =
+      local && timings && typeof timings.prompt_per_second === "number"
+        ? Math.round(timings.prompt_per_second)
+        : undefined;
+    rates.prefill = local ? (engineRate ?? perSecond(promptTokens(usage), ttftMs)) : undefined;
+    // The engine's split of the wait, not the client's: prefill compute versus
+    // time to first token. Only prefill carries this; without it there is
+    // nothing honest to show in the pair.
+    rates.computeMs = engineRate === undefined ? undefined : timings?.prompt_ms;
+    rates.ttftMs = engineRate === undefined ? undefined : (timings?.ttft_ms ?? ttftMs);
 
     // A tool-call-only response arrives as one chunk: its handful of output
     // tokens over a sub-millisecond span is not a decode rate.
     const decodeMs = performance.now() - firstTokenAt;
     if (hasProse(event.message) && decodeMs >= 50) {
-      rates.decode = perSecond(usage?.output ?? 0, decodeMs);
+      const engineDecode =
+        local && timings && typeof timings.predicted_per_second === "number" &&
+        timings.predicted_per_second > 0
+          ? Math.round(timings.predicted_per_second)
+          : undefined;
+      rates.decode = engineDecode ?? perSecond(usage?.output ?? 0, decodeMs);
     }
     requestRender?.();
   });

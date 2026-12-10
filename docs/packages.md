@@ -83,7 +83,7 @@ strict: no extra top-level keys (the site's page metadata is stripped).
 a pi extension that replaces the built-in footer with a denser token/cost line:
 
 ```
-↑42k ↓15k 430pp(5.4k) 15tg 66k/1.0M (6.6%) $0.027
+↑3k ↓3193 458pp 6.9/6.9s 31tg 45k/128k (35%) $0.00
 ```
 
 It drops the built-in `R` (accumulated cache-read) column and the `CH`
@@ -92,18 +92,24 @@ parens, and moves cost to the end. `pp`/`tg` are prompt-processing (prefill)
 and token-generation (decode) tokens/s for the most recent assistant response,
 in llama.cpp naming: pi stores no durations, so the extension times the stream
 — prompt tokens (input + cache-write, cache-read excluded) to the first
-token, output tokens from there to the end. `pp(N)`, the number in parens, is
-the same span with cache reads counted: whole prompt (prompt tokens, cached
-included) over the same time to first token. It only appears when the response
-had cache reads and the two differ (a warm 35k prefix plus a 3k tail reads
-`430pp(5.4k)`), because the pair is what says whether the wait was a restore
-plus a short tail or a slow prefill. Both are closed-loop rates: the
-denominator includes the prefix restore, admission/queueing behind other
-requests, and step-sharing with them, so a live turn sits well below the
-single-stream bench (818-1,090 tok/s on Radiance; a 2-3 stream session shows
-400-550). `tg` has no cache term — every generated token (reasoning included)
-over first-to-last content chunk — so a decode step shared with another
-request's prefill lowers it too. Providers report usage only at the
+token, output tokens from there to the end.
+
+A local llama.cpp/Radiance server reports both rates itself in the `timings`
+object on every response, and that is preferred: `pp` becomes
+`prompt_per_second` (tokens computed over compute time, cache hits excluded),
+`tg` becomes `predicted_per_second`. The extension reads `timings` off the
+provider stream (`provider_stream_event`) and falls back to its own
+measurement when the transport does not expose it.
+
+`6.9/6.9s` is the engine's decomposition of the wait: **seconds of prefill
+compute / seconds to first token**, from `prompt_ms` and `ttft_ms`. The gap
+between the two is everything that was not prefill — prefix-cache restore,
+admission queueing behind another request, step-sharing with it. A cold
+compaction reads `59/59s` (all compute); a turn queued behind one reads
+`8.2/10.6s` (2.4 s of wait). That also makes `pp` a real compute rate rather
+than a tokens-per-second-of-wait figure, so it stays comparable with the
+single-stream bench (818-1,090 tok/s on Radiance) instead of collapsing to
+400-550 when other requests are in flight. Providers report usage only at the
 end of a request, so the rates update when the response completes and the
 previous response's numbers stay on screen while the next one streams (they
 do not blank out, which on local models means ~15 s of empty line). A response

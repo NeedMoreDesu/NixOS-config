@@ -364,9 +364,11 @@ closest record; `/stats` gives `cached`, `ttft_s` and `prefill_s` per request:
 So a live turn prefills at ~430-540 uncached tok/s against the single-stream
 bench's 818 (127k) / 1,090 (54k): the step loop is shared with the other
 requests (12,277 decode steps against 87 prefill steps, 75 mixed), and a
-decoding stream's steps come out of the prefill's. `pp` in the pi footer is
-the same quantity (uncached tail over TTFT) and therefore reads 400-550 live,
-not the bench's figure; see [packages](packages.md#llm-clis-modulesllm-agentsnix).
+decoding stream's steps come out of the prefill's. The pi footer reads these
+straight from the engine's `timings` object: `pp` is `prompt_per_second` for
+that request and `X/Ys` is `prompt_ms / ttft_ms`, so the footer shows both the
+compute rate and how much of the wait was not compute; see
+[packages](packages.md#llm-clis-modulesllm-agentsnix).
 
 The `27,358 / 0 cached` row is a compaction: pi sends a summarisation request
 with its own system prompt (`SUMMARIZATION_SYSTEM_PROMPT`, "You are a context
