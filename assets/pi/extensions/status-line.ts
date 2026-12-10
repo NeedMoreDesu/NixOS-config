@@ -14,8 +14,12 @@
  *   the response. Cached prompt tokens are excluded, so a warm
  *   prefix reports the rate of the tokens that were really processed.
  *   Providers report usage only at the end of the stream (it is zeros while
- *   tokens arrive), so both rates are computed on `message_end`; they are
- *   cleared when the next assistant message starts.
+ *   tokens arrive), so both rates are computed on `message_end`. The line
+ *   keeps the last measured rates while the next response streams; they are
+ *   not cleared when a request starts, because clearing would blank them for
+ *   the whole request and restore them only in the gap between responses.
+ *   A response with no prose (a bare tool call, often one chunk in ~0 ms)
+ *   does not overwrite `tg`, which would otherwise read as an absurd rate.
  * - context usage shows used/window tokens, with the percentage in parens
  * - cost moves to the end of the line
  *
@@ -84,6 +88,14 @@ function perSecond(tokens: number, ms: number): number | undefined {
   return Math.round(tokens / (ms / 1000));
 }
 
+function hasProse(message: unknown): boolean {
+  const parts = (message as { content?: unknown })?.content;
+  if (!Array.isArray(parts)) return false;
+  return parts.some(
+    (part) => part?.type === "text" || part?.type === "thinking",
+  );
+}
+
 function formatRates(rates: Rates): string {
   const pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
   const tg = rates.decode === undefined ? "" : `${rates.decode}tg`;
@@ -100,11 +112,6 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_start", async (event) => {
     if (event.message?.role !== "assistant") return;
     pending = { startedAt: performance.now() };
-    // Show nothing rather than the previous response's rates while this one
-    // streams; stale numbers read as a hang.
-    delete rates.prefill;
-    delete rates.decode;
-    requestRender?.();
   });
 
   pi.on("message_update", async (event) => {
@@ -125,7 +132,13 @@ export default function (pi: ExtensionAPI) {
     // Usage is only populated at the end of the stream, so this is the only
     // place a prompt-processing rate can be measured.
     rates.prefill = perSecond(promptTokens(usage), firstTokenAt - startedAt);
-    rates.decode = perSecond(usage?.output ?? 0, performance.now() - firstTokenAt);
+
+    // A tool-call-only response arrives as one chunk: its handful of output
+    // tokens over a sub-millisecond span is not a decode rate.
+    const decodeMs = performance.now() - firstTokenAt;
+    if (hasProse(event.message) && decodeMs >= 50) {
+      rates.decode = perSecond(usage?.output ?? 0, decodeMs);
+    }
     requestRender?.();
   });
 
