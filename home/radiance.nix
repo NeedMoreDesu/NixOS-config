@@ -61,7 +61,7 @@ in
 
   systemd.user.services.radiance-qwen4 = {
     Unit = {
-      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 2 x 64k (RDNA4)";
+      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 2 x 128k (RDNA4)";
       After = [ "network.target" ];
       # Skip the unit instead of restart-looping when the 39.8 GiB container
       # has not been fetched.

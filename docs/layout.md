@@ -72,7 +72,7 @@ imports the rest.
 | `home/emacs.nix` | Clones `~/.emacs.d` from the GitHub Prelude fork on first activation. |
 | `home/kwin-remax.nix` | Login sweep user unit → `assets/kwin-remax/remax.js`. See [plasma](plasma.md). |
 | `home/lock-layout.nix` | Forces the English XKB layout when the session locks. See [keyboard](keyboard.md#lock-screen-english-layout-homelock-layoutnix). |
-| `home/radiance.nix` | `radiance-qwen4` user service (2 x 64k, port 8092, no autostart) + `fetch-qwen4`. See [radiance](radiance.md). |
+| `home/radiance.nix` | `radiance-qwen4` user service (2 x 128k, port 8092, no autostart) + `fetch-qwen4`. See [radiance](radiance.md). |
 
 Emacs config itself is a separate repo: a Prelude fork in `~/.emacs.d`
 (auto-cloned by `home/emacs.nix`). Emacs-side keyboard work happens there,

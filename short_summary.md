@@ -68,8 +68,8 @@ long-term docs.
 
 Open: `plans/cpu-bench.md` (not implemented). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
-Qwen4/Radiance batching plan was measured and adopted (2 x 64k), see
-[radiance](docs/radiance.md).
+Qwen4/Radiance batching plan was measured; 2 x 128k is deployed, 2 x 64k is
+the fastest on these short jobs. See [radiance](docs/radiance.md).
 
 `ideas/` is for work that was considered and deliberately parked, not
 scheduled: the write-up of what it would take, why not now, and what would have

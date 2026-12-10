@@ -33,12 +33,11 @@ from `~/.pi/agent/models.json`.
 `nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
-Unbound Inkling model (`-m inkling-unbound/inkling-2-mini-unbound`), and
-`oc -h` prints `oc`'s help
-followed by opencode's help.
+Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), `--ink` selects Inkling
+Unbound, and `oc -h` prints `oc`'s help followed by opencode's help.
 `p [box flags] [-l] [--] [pi args]` is the same thing for pi (no repo cd, no
-prompt). It takes oc's box flags and `-l`/`--local`/`--ink`
-(`--model inkling-unbound/inkling-2-mini-unbound`), defaults to
+prompt). It takes oc's box flags, `-l` for Qwen4 and `--ink` for Inkling
+Unbound, defaults to
 `BOX_GUI=${BOX_GUI:-1}` so pi can reach `wl-copy`, and always rw-binds `~/.pi`
 (models, auth, sessions) because project mode's HOME mask would hide it.
 `p -h` prints `p`'s help followed by pi's help. Remember pi's own `-p`
