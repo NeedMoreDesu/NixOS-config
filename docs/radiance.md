@@ -199,6 +199,29 @@ radiance-bench stop a
 radiance-bench summary         # medians, all ratios, the decision rule
 ```
 
+### Measured follow-up: a third slot at 12 GiB (2026-12-10)
+
+`max-num-seqs` sizes the KV carve and the state table at startup, so a third
+slot is paid whether or not it is used. Measured anyway, arm D (C with
+`gpu-memory-mib: 12288` and `max-num-seqs: 3`) with two streams:
+
+- Two streams, fresh server per context, 512 tokens: 126.0 / 141.5 / 131.1 /
+  129.5 tok/s at 32k / 64k / 96k / 128k, against a same-day re-run of C at
+  118.2 / 123.1 / 129.1 / 116.4 - **+8.5 % mean, faster at every context**, not
+  slower, because the +1.5 GiB of budget exceeds the third slot's ~926 MiB of
+  KV/state: the slab is 1.51 GiB against C's 0.92 GiB and 0.63 GiB less streams
+  from the SSD. The accumulated single-server sweep agrees (+6.8 % mean).
+- It is slower than *12 GiB with two slots* (slab ~2.6 GiB): that is the price
+  of the spare slot, and it still beats the deployed config.
+- The `kv_exhausted` from the 2x128k accumulation did not reproduce on either
+  arm (all four contexts in one process, no preemption, no failure), so this
+  run neither reproduces the fault nor shows the third slot preventing it; it
+  does raise the paged pool to 393,272 tokens and the state table to 3 slots,
+  and it shrinks the deliberately unclaimed headroom from 5.42 to 3.92 GiB.
+
+**Not deployed:** the service still runs C at 10.75 GiB. Full tables and the
+ledger: [bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10).
+
 ### Deviations from the plan's control table
 
 Everything below was forced by 2.8.0 or measured, and is identical in every arm:

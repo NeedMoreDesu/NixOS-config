@@ -15,7 +15,7 @@ RAM, no swap.
 | Model id | `qwen4-35b-a3b-iq4r`, `tp: 1` |
 | Common model keys | `gpu-memory-mib: 10752`, `host-pool-mib: 10752`, `placement: expert_tiered`, `kv-cache-dtype: i4r`, `state-cache-dtype: f32`, `ngram-placement: disk`, `weights-disk-tier: true`, `max-num-batched-tokens: 4096`, `prefix-cache-mib: 2048`, `checkpoint-slots: 24`, `checkpoint-interval: 2048`, `num-speculative-tokens: 2`, `draft-window: adaptive`, `temp: 0`, `top-p: 1`, `top-k: 0`, `min-p: 0` |
 | Sampler/request | `max_tokens: 800`, `stream: true`, `include_usage: true`, `chat_template_kwargs: {enable_thinking: false}` |
-| Arms | A `max-num-seqs: 1` / `max-model-len: 131072`; B `2` / `65536`; C `2` / `131072` |
+| Arms | A `max-num-seqs: 1` / `max-model-len: 131072`; B `2` / `65536`; C `2` / `131072`; D (added 2026-12-10) `3` / `131072` at `gpu-memory-mib: 12288` |
 | Each arm | fresh server start, one warmup batch discarded, batches 1-3 measured, then the control |
 | Corpus | Gutenberg #730, ch01-ch08 as markdown: 1,522 / 5,593 / 4,496 / 3,815 / 5,909 / 2,531 / 3,427 / 4,484 tokens (31,777) |
 | Host state | Plasma holds ~3.1-3.3 GiB of the 15.92 GiB card; CPU governor `powersave` / `balance_performance`; no build or `nixos-rebuild` during the runs |
@@ -264,6 +264,94 @@ blocks and checkpoints from the preceding context were still held; restarting
 the engine cleared it. This did not recur with a fresh server per context, but
 it is a real risk for the 2x128k shape when long prefixes accumulate; restart
 `radiance-qwen4` if a request fails this way.
+
+## Arm D: three slots at 12 GiB, measured 2026-12-10
+
+A question the A/B/C runs left open: `max-num-seqs` sizes the KV carve **and**
+the per-sequence state table at startup, so a third slot is paid whether or not
+a third request ever arrives. Is the deployed 2x128k shape slower with three
+slots configured but only two in use, and does the extra VRAM buy anything?
+
+**Config.** Arm D is arm C with exactly two keys changed: `gpu-memory-mib:
+12288` (12 GiB) and `max-num-seqs: 3`. Everything else - `max-model-len:
+131072`, KV dtype, prefix cache, checkpoints, sampler - is identical.
+
+**VRAM ledger.** `gpu-memory-mib` budgets *total* card use, not the engine's
+own allocation: the engine derives `gpu-headroom-mib = card - budget` and
+subtracts the measured `already held` (Plasma + code objects) before splitting.
+12 GiB with the desktop at 3.36 GiB therefore gives the engine 8.6 GiB of pools
+and leaves 3.92 GiB unclaimed; 10.75 GiB gives it 7.2 GiB and leaves 5.42 GiB.
+
+| | C: 2 seqs, 10.75 GiB | D: 3 seqs, 12 GiB |
+| --- | ---: | ---: |
+| Already held (desktop + code objects) | 3.33 GiB | 3.36 GiB |
+| Derived `--gpu-headroom-mib` (left unclaimed) | 5.42 GiB | 3.92 GiB |
+| Claimable after fixed costs | 5.48 GiB | 6.95 GiB |
+| Static weights | 2.08 GiB | 2.08 GiB |
+| Elastic | 3.40 GiB | 4.87 GiB |
+| Expert slab | 941.99 MiB | 1.51 GiB |
+| KV cache | 1.81 GiB (2 x 131,072 tokens) | 2.71 GiB (393,272 tokens) |
+| Prefill staging | 696.09 MiB | 667.98 MiB |
+| Weights read from the SSD tier | 5.18 GiB | 4.55 GiB |
+
+The third slot's ~926 MiB of KV/state comes out of the slab, and the +1.5 GiB
+of budget puts back twice that: the slab still grows 0.6 GiB and SSD-streamed
+weights fall 0.63 GiB. The KV report states the ceiling plainly: the pool
+"backs 100% of the worst case (3 sequences all at 131072 tokens)" - more VRAM
+would be unusable at this `max-model-len`.
+
+**Two streams, fresh server per context** (the procedure of the 2x128k probe
+above: warmup pair at 16 tokens, then a measured pair at 512 tokens):
+
+| Context | C, recorded | C, today | D, today | D vs C today |
+| ---: | ---: | ---: | ---: | ---: |
+| 31,777 | 116.4 tok/s | 118.2 | 126.0 | +6.6 % |
+| 63,554 | 127.8 | 123.1 | 141.5 | +15.0 % |
+| 95,331 | 129.2 | 129.1 | 131.1 | +1.5 % |
+| 127,108 | 117.2 | 116.4 | 129.5 | +11.3 % |
+| mean | 122.7 | 121.7 | 132.0 | +8.5 % |
+
+"Recorded" is the earlier run in this file. The same-shape control was re-run
+today because the desktop's footprint moves the split (C's slab is 0.92 GiB
+today against 1.11 GiB in the recorded ledger); it reproduced the recorded
+numbers within 4 % at every context. TTFT was unchanged within noise (D
+2.8/1.4, 0.7/1.5, 1.6/3.2, 1.1/1.1 s; C 1.6/3.2, 1.9/0.9, 2.7/2.7, 1.4/1.4).
+
+**Accumulated: one server for all four contexts** (32k, then 64k, then 96k,
+then 128k without a restart - the sequence that failed once before):
+
+| Context | C | D | D vs C |
+| ---: | ---: | ---: | ---: |
+| 31,777 | 128.3 tok/s | 128.5 | +0.2 % |
+| 63,554 | 183.4 | 189.2 | +3.2 % |
+| 95,331 | 187.3 | 193.9 | +3.5 % |
+| 127,108 | 172.0 | 205.0 | +19.2 % |
+| mean | 167.8 | 179.2 | +6.8 % |
+
+**What it says.**
+
+- Three slots at 12 GiB with only two in use is **not slower**: +8.5 % on the
+  per-context sweep and +6.8 % accumulated, the same direction at every
+  context. The mechanism is the slab - 1.51 vs 0.94 GiB resident, 0.63 GiB less
+  streamed from the SSD. An empty third slot costs nothing at runtime: no
+  preemption, no contention, and two streams do exactly the same work.
+- It is slower than *the same 12 GiB with two slots*, which would put the whole
+  +1.5 GiB into the slab (~2.6 GiB). That is the price of the spare slot, and
+  it is still a net gain over the deployed config.
+- The historical `kv_exhausted` did **not** reproduce on either arm: all four
+  contexts in one process ran clean, 0 preemptions, no failed request in either
+  log. The earlier failure therefore needs a rarer accumulation than this
+  sequence produces; this run neither reproduces it nor can claim that three
+  slots prevent it. What the third slot changes structurally is that the paged
+  pool holds 393,272 tokens (3 full sessions) and the state table 3 slots
+  instead of 2, at the same `max-model-len`.
+- Caveats: one sample per context; the accumulated run's absolute numbers are
+  dominated by heat-engine state and are comparable only within this pair; the
+  container was in the page cache (model load 4 s, startup 3-5 s), so
+  `weights-from-disk` is optimistic against a cold boot; nothing else held the
+  card, the NVMe or the CPU.
+
+**Not deployed.** `home/radiance.nix` still runs arm C at 10.75 GiB.
 
 ## What this measured, and what it did not
 
