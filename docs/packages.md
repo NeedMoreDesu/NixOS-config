@@ -47,8 +47,10 @@ by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgs
 
 Adds the numtide binary cache (substituter) and installs `opencode` and
 `pi` (a terminal-based coding agent with multi-model support) from
-`llm-agents.nix`. Its local model catalog (Inkling on 8089/8091)
-is `assets/pi/models.json`, linked by `home/pi.nix`. See [inkling](inkling.md).
+`llm-agents.nix`. Its local model catalog (Qwen4/Radiance on 8092, Inkling on
+8089/8091) is `assets/pi/models.json`, linked by `home/pi.nix`. `oc -l` /
+`nypi -l` select Qwen4; `--ink` selects Inkling Unbound. See [radiance](radiance.md)
+and [inkling](inkling.md).
 
 `opencode` is 2.x, which is a client-server app: a per-user shared
 background server (`opencode service status`, disabled with `opencode

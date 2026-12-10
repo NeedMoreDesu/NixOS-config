@@ -13,15 +13,39 @@
       "/tmp/*": "allow"
     }
   },
-  // Local Inkling 2 Mini, served by the llama-inkling user service
-  // (home/local-ai.nix, port 8089) and the uncensored Unbound v3 variant
-  // served by llama-inkling-unbound (port 8091). No auth: host loopback only.
-  // These use opencode's legacy provider entry: `providers` with
-  // package/settings failed to resolve the model on 1.19.6, while
-  // provider/npm works. Vision is enabled through the mmproj, which stays
-  // in host RAM; image inputs are accepted but slow. `oc -l` and `ai on -l`
-  // select Unbound; the original stays available as `inkling`.
+  // Local models. Qwen4-35B-A3B is served by the radiance-qwen4 user service
+  // (home/radiance.nix, port 8092); Inkling 2 Mini by llama-inkling (8089)
+  // and its uncensored Unbound v3 variant by llama-inkling-unbound (8091).
+  // No auth: host loopback only. These use opencode's legacy provider entry:
+  // `providers` with package/settings failed to resolve the model on 1.19.6,
+  // while provider/npm works. Inkling vision comes through the mmproj, which
+  // stays in host RAM; image inputs are accepted but slow. `oc -l` and
+  // `ai on -l` select Qwen4; Inkling remains selectable by name.
   "provider": {
+    "radiance-qwen4": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Qwen4-35B-A3B (local, Radiance)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8092/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "qwen4-35b-a3b-iq4r": {
+          "name": "Qwen4-35B-A3B IQ4R-V4 (2 x 128k)",
+          "attachment": false,
+          "modalities": {
+            "input": [ "text" ],
+            "output": [ "text" ]
+          },
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        }
+      }
+    },
     "inkling": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Inkling 2 Mini (original, local)",

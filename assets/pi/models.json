@@ -1,6 +1,26 @@
 {
   "$schema": "https://pi.dev/schemas/models.schema.json",
   "providers": {
+    "radiance-qwen4": {
+      "name": "Qwen4-35B-A3B (local, Radiance)",
+      "baseUrl": "http://127.0.0.1:8092/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "compat": {
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": false
+      },
+      "models": [
+        {
+          "id": "qwen4-35b-a3b-iq4r",
+          "name": "Qwen4-35B-A3B IQ4R-V4 (2 x 128k)",
+          "input": [ "text" ],
+          "reasoning": true,
+          "contextWindow": 131072,
+          "maxTokens": 8192
+        }
+      ]
+    },
     "inkling": {
       "name": "Inkling 2 Mini (original, local)",
       "baseUrl": "http://127.0.0.1:8089/v1",

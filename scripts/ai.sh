@@ -3,17 +3,17 @@ set -euo pipefail
 
 # Local AI service toggle. The registry is intentionally plain data: keep it
 # in sync with the systemd user services in home/local-ai.nix,
-# home/embeddings.nix and home/local-vl.nix.
+# home/embeddings.nix, home/local-vl.nix and home/radiance.nix.
 #
 #   unit|kind|rank|label|aliases|fetch-command|model-path
 #
 # rank is only used by -e/--embeddings and -l/--llm to pick the best service
 # of that kind (lower wins).
 services=(
-  "llama-inkling-unbound|llm|5|Inkling 2 Mini Unbound|unbound|fetch-inkling-unbound --vision|$HOME/models/inkling-2-mini-unbound/Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf"
-  "llama-inkling|llm|10|Inkling 2 Mini (original)|original orig incl|fetch-inkling --vision|$HOME/models/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_M.gguf"
-  "llama-vl|llm|20|LFM2.5-VL 1.6B|lfm lfm25 lfm2.5vl vl vlm vision|fetch-lfm25vl|$HOME/models/lfm2.5-vl-1.6b/LFM2.5-VL-1.6B-Q8_0.gguf"
-  "radiance-qwen4|llm|15|Qwen4-35B-A3B IQ4R-V4|qwen4 qwen q4 iq4r radiance|fetch-qwen4|$HOME/models/qwen4-35b-a3b/qwen4-35b-a3b-iq4r-v4.rad"
+  "radiance-qwen4|llm|5|Qwen4-35B-A3B IQ4R-V4|qwen4 qwen q4 iq4r radiance|fetch-qwen4|$HOME/models/qwen4-35b-a3b/qwen4-35b-a3b-iq4r-v4.rad"
+  "llama-inkling-unbound|llm|10|Inkling 2 Mini Unbound|unbound inkling|fetch-inkling-unbound --vision|$HOME/models/inkling-2-mini-unbound/Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf"
+  "llama-inkling|llm|20|Inkling 2 Mini (original)|original orig incl|fetch-inkling --vision|$HOME/models/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_M.gguf"
+  "llama-vl|llm|30|LFM2.5-VL 1.6B|lfm lfm25 lfm2.5vl vl vlm vision|fetch-lfm25vl|$HOME/models/lfm2.5-vl-1.6b/LFM2.5-VL-1.6B-Q8_0.gguf"
   "llama-embed|embeddings|10|EmbeddingGemma 2|embeddinggemma embedding embed emb gemma|fetch-embeddinggemma2|$HOME/models/embeddinggemma-2/embeddinggemma-2-Q8_0.gguf"
 )
 

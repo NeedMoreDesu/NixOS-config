@@ -9,8 +9,9 @@ RAM), `--cpu-moe` with a 2 GiB expert cache, q4_0 KV, and
 so there is no cache-size knob. The model and projector are downloaded. Two
 variants share these settings: the original model (`llama-inkling`, port 8089)
 and nokeep's uncensored **Unbound v3** (`llama-inkling-unbound`, port 8091,
-temperature 0.6). `ai on -l` and `oc -l` select Unbound; the units have no
-autostart.
+temperature 0.6). They have no autostart. `ai on -l` / `oc -l` / `nypi -l`
+select Qwen4 (the default local model); Inkling is `ai on unbound` (or
+`ai on original`) and `--ink` in the agent launchers.
 
 ## What it is
 
@@ -172,8 +173,9 @@ The service listens on `127.0.0.1:8091` with the same flags as the original
 (256k, `q4_0` KV, ubatch 1024, 2 GiB expert cache / 0.45 CPU share,
 `mmap+mlock`, no mmproj offload), except `--temp 0.6` (nokeep's recommendation)
 and alias `inkling-2-mini-unbound`. The BF16 projector replaces the F16 one.
-`ai on -l` selects Unbound because its rank is lower; `ai on unbound` also
-works, and the original is `ai on original` / `ai on orig` / `ai on incl`.
+Qwen4 now has the lower LLM rank, so `ai on -l` starts Radiance; Inkling
+Unbound is `ai on unbound`, and the original is `ai on original` /
+`ai on orig` / `ai on incl`.
 
 All MoE experts stay in host RAM (~16.6 GB), with a fixed 2 GiB expert cache
 in VRAM and 45 % of cache misses computed on the CPU. The F16/BF16 projector
@@ -219,8 +221,8 @@ it once the user manager has restarted. See
 [inkling_vram_cluttering_issue](locallama/inkling_vram_cluttering_issue.md).
 
 The host box defaults include **8089** and **8091** (alongside 8088 for
-embeddings and 8090 for LFM2.5-VL), so a `box` session can reach either
-Inkling at `127.0.0.1:8089` / `127.0.0.1:8091`.
+embeddings, 8090 for LFM2.5-VL and 8092 for Qwen4), so a `box` session can
+reach either Inkling at `127.0.0.1:8089` / `127.0.0.1:8091`.
 
 Vision **works** on both variants and is not offloaded: `--mmproj` with
 `--no-mmproj-offload`. Each unit's condition checks both the model and the
@@ -256,7 +258,7 @@ ai ls InCl            # search/list by target (alias of `ai list`)
 ai list GEMMA
 ai off                # all
 ai on -e              # best embedding service
-ai on -l              # best LLM service (Unbound)
+ai on -l              # best LLM service (Qwen4 on 8092)
 ai on unbound         # Inkling 2 Mini Unbound
 ai on original        # original Inkling 2 Mini
 ai on gemma           # case-insensitive partial match (unit/label/alias)
@@ -282,28 +284,31 @@ command to run.
 
 ## opencode
 
-`opencode.jsonc` uses the legacy `provider`/`npm` entry for both variants:
-`inkling` (original, port 8089) and `inkling-unbound` (Unbound v3, port 8091).
-On opencode 1.19.6 the newer `providers`/`package` shape did not resolve the
-model, while this one does. Vision is enabled, so each model entry sets
+`opencode.jsonc` has three local providers using the legacy `provider`/`npm`
+entry: `radiance-qwen4` (Qwen4-35B-A3B, port 8092), `inkling` (original,
+port 8089) and `inkling-unbound` (Unbound v3, port 8091). On opencode 1.19.6
+the newer `providers`/`package` shape did not resolve the model, while this
+one does. Inkling vision is enabled, so each Inkling entry sets
 `attachment = true` and `modalities.input = [ "text", "image" ]`; image
 requests are accepted but the projector runs on the CPU, so expect them to be
-slow. `tool_call` and `reasoning` stay enabled. Context is **262144**, output
-8192, and the API key is a dummy (llama-server does not authenticate).
-`oc -l` / `nyoc -l` select `inkling-unbound/inkling-2-mini-unbound`; select
-the original with `-m inkling/inkling-2-mini`. Start the matching service
-first (`ai on -l` for Unbound, `ai on original` for the original); open a new
-opencode session after changing capabilities/limits.
+slow. `tool_call` and `reasoning` stay enabled. Inkling context is **262144**,
+output 8192; Qwen4 is text-only, **131072** context, output 8192. The API key
+is a dummy (local servers do not authenticate). `oc -l` / `nyoc -l` select
+Qwen4 (`radiance-qwen4/qwen4-35b-a3b-iq4r`); `--ink` selects Unbound
+(`inkling-unbound/inkling-2-mini-unbound`); the original is
+`-m inkling/inkling-2-mini`. Start the matching service first (`ai on -l` for
+Qwen4, `ai on unbound` / `ai on original` for Inkling); open a new opencode
+session after changing capabilities/limits.
 
 ## pi
 
 `assets/pi/models.json` (linked to `~/.pi/agent/models.json` by
-`home/pi.nix`) declares the same two providers for pi's OpenAI-compatible
-client: `inkling` on 8089 and `inkling-unbound` on 8091, both context
-**262144** and output 8192. `nypi -l` (or `--ink`) selects
-`inkling-unbound/inkling-2-mini-unbound`; `nypi -- --model
-inkling/inkling-2-mini` selects the original. Start the matching service
-first, as above.
+`home/pi.nix`) declares `radiance-qwen4` on 8092 plus `inkling` on 8089 and
+`inkling-unbound` on 8091. `nypi -l` selects Qwen4
+(`radiance-qwen4/qwen4-35b-a3b-iq4r`); `--ink` selects Unbound
+(`inkling-unbound/inkling-2-mini-unbound`); `nypi -- --model
+inkling/inkling-2-mini` selects the original. Inkling context is **262144**,
+Qwen4 **131072**, output 8192. Start the matching service first, as above.
 
 ## Verify
 
@@ -311,7 +316,7 @@ first, as above.
 llama-server-inkling --version        # build 12631 (the pinned wrapper)
 llama-server-inkling --list-devices   # ROCm0: RX 9070 XT
 ai off                                # free VRAM first (one model at a time)
-ai on -l                              # Unbound v3 on 8091
+ai on unbound                         # Unbound v3 on 8091
 curl -s http://127.0.0.1:8091/health
 curl -s http://127.0.0.1:8091/v1/models | jq .
 ai off

@@ -1,7 +1,8 @@
 # Host-independent shell aliases. Shared across hosts.
 
-# Toggle the local llama.cpp services (llama-inkling, llama-embed, llama-vl);
-# the command is installed by home/local-ai.nix.
+# Toggle the local AI services (radiance-qwen4, llama-inkling,
+# llama-inkling-unbound, llama-embed, llama-vl); the command is installed by
+# home/local-ai.nix.
 alias ai='ai-toggle'
 
 # Keep the machine awake for the current session (Ctrl-C to stop). Screen lock

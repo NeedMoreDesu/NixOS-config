@@ -2,10 +2,10 @@
 
 # System-mode opencode in the repo with the short_summary prompt.
 # Goes through oc, so its flags work here too (e.g. `nyoc -l` selects the
-# local Unbound Inkling model); anything after the first unrecognised arg is
-# passed to opencode, then the prompt is appended.
+# local Qwen4 model); anything after the first unrecognised arg is passed to
+# opencode, then the prompt is appended.
 # Host default ports already include 8088 (llama-embed), 8089 (llama-inkling),
-# 8090 (llama-vl) and 8091 (llama-inkling-unbound).
+# 8090 (llama-vl), 8091 (llama-inkling-unbound) and 8092 (radiance-qwen4).
 nyoc() {
   ( cd "$NYX_REPO" && oc -s "$@" --prompt "read short_summary.md" )
 }
@@ -14,9 +14,9 @@ nyoc() {
 nyvibe() { nypi "$@"; }
 
 # System-mode pi in the repo with the short_summary prompt. Takes the same
-# box flags as oc plus -l/--local/--ink for the local Unbound Inkling model;
-# everything after `--` (or the first other argument) goes to pi. The model
-# catalog comes from ~/.pi/agent/models.json (home/pi.nix).
+# box flags as oc plus -l/--local for Qwen4 (the default local model) and
+# --ink for Inkling Unbound; everything after `--` (or the first other
+# argument) goes to pi. The catalog is ~/.pi/agent/models.json (home/pi.nix).
 # BOX_GUI=1 exposes /run/user so Pi can use wl-copy / the Wayland clipboard.
 nypi() {
   local -a box_flags=(-s) pi_flags=()
@@ -34,7 +34,11 @@ nypi() {
         box_flags+=("$1" "$2")
         shift 2
         ;;
-      -l|--local|--ink)
+      -l|--local)
+        pi_flags+=(--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+        shift
+        ;;
+      --ink)
         pi_flags+=(--model inkling-unbound/inkling-2-mini-unbound)
         shift
         ;;
@@ -54,8 +58,8 @@ nypi() {
 # goes to opencode. `oc -s` is system mode: host root read-only with the
 # system allowlists (~/models ro, /dev/kfd) plus any -p holes. `oc -x` is
 # relaxed system mode (host namespaces/devices/journal, HOME still masked).
-# `oc -l` selects the local Unbound Inkling model. Use `oc -- -s SESSION` to reach
-# opencode's own -s/--session flag.
+# `oc -l` selects the local Qwen4 model, `--ink` Inkling Unbound. Use
+# `oc -- -s SESSION` to reach opencode's own -s/--session flag.
 oc_help() {
   cat <<'EOF'
 oc: opencode in a box (project mode by default)
@@ -71,7 +75,8 @@ Box flags:
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 oc flags:
-  -l, --local      use local Unbound Inkling (-m inkling-unbound/inkling-2-mini-unbound)
+  -l, --local      use local Qwen4 (-m radiance-qwen4/qwen4-35b-a3b-iq4r)
+  --ink            use local Inkling Unbound (-m inkling-unbound/inkling-2-mini-unbound)
   -h, --help       show this help and opencode's help
 
 Everything after -- (or the first unrecognised argument) goes to opencode,
@@ -96,6 +101,10 @@ oc() {
         shift 2
         ;;
       -l|--local)
+        oc_flags+=(-m radiance-qwen4/qwen4-35b-a3b-iq4r)
+        shift
+        ;;
+      --ink)
         oc_flags+=(-m inkling-unbound/inkling-2-mini-unbound)
         shift
         ;;
@@ -137,7 +146,8 @@ Box flags:
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 p flags:
-  -l, --local      use local Unbound Inkling (--model inkling-unbound/inkling-2-mini-unbound)
+  -l, --local      use local Qwen4 (--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+  --ink            use local Inkling Unbound (--model inkling-unbound/inkling-2-mini-unbound)
   -h, --help       show this help and pi's help
 
 Everything after -- (or the first unrecognised argument) goes to pi, e.g.
@@ -161,7 +171,11 @@ p() {
         box_flags+=("$1" "$2")
         shift 2
         ;;
-      -l|--local|--ink)
+      -l|--local)
+        pi_flags+=(--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+        shift
+        ;;
+      --ink)
         pi_flags+=(--model inkling-unbound/inkling-2-mini-unbound)
         shift
         ;;

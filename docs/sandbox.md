@@ -13,8 +13,8 @@ and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`, `nypi`/`nyvibe`,
 `-n|--network` keeps the host network namespace (needed for CDP); without it
 the box gets an egress-only pasta namespace. `-p|--port PORT` (repeatable, or
 comma-separated) adds that host-loopback TCP port to the box. This host sets
-`BOX_DEFAULT_PORTS=8088,8089,8090,8091` in `hosts/nixos/bashrc.sh`, so `-p 1234`
-forwards 8088, 8089, 8090, 8091 and 1234. Relaxed mode always uses the host network,
+`BOX_DEFAULT_PORTS=8088,8089,8090,8091,8092` in `hosts/nixos/bashrc.sh`, so
+`-p 1234` forwards 8088, 8089, 8090, 8091, 8092 and 1234. Relaxed mode always uses the host network,
 so ports are inert there.
 
 `-d|--dir PATH` (repeatable) read-write-binds an extra host directory at the
@@ -24,12 +24,12 @@ the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
 `nyoc` = `oc -s` with the short_summary prompt appended, so oc's flags work
-here too (`nyoc -l` selects the local Unbound Inkling model). The host
-`BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/8091, so no explicit `-p`
-is needed.
+here too (`nyoc -l` selects the local Qwen4 model). The host
+`BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/8091/8092, so no explicit
+`-p` is needed.
 `nypi` is the pi equivalent: `box -s pi` with the same prompt. It
-takes oc's box flags plus `-l`/`--local`/`--ink`, which selects
-`inkling-unbound/inkling-2-mini-unbound` from `~/.pi/agent/models.json`.
+takes oc's box flags plus `-l`/`--local` (Qwen4) and `--ink` (Inkling Unbound)
+from `~/.pi/agent/models.json`.
 `nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
@@ -125,8 +125,8 @@ debugging value outweighs that.
   the agent browser. Each `BOX_DEFAULT_PORTS`/`-p|--port` entry replaces
   that port's `-T none` with a single guest→host-loopback TCP hole (repeat
   `-p` or pass a comma-separated list; this host defaults to
-  8088,8089,8090,8091 for llama-embed, llama-inkling, llama-vl and
-  llama-inkling-unbound). `-n` bypasses pasta, so ports
+  8088,8089,8090,8091,8092 for llama-embed, llama-inkling, llama-vl,
+  llama-inkling-unbound and radiance-qwen4). `-n` bypasses pasta, so ports
   have no effect there.
 - Needs the `tun` module (`modules/networking.nix`); udev already ships the
   `/dev/net/tun` 0666 rule.
@@ -210,8 +210,8 @@ journal masked, and an egress-only pasta netns (`--no-map-gw --no-splice`);
 `-n` keeps the host netns for `ab`/CDP. pasta needs the `tun` module
 (`modules/networking.nix`). The deliberate exceptions are `/dev/kfd` for
 ROCm, read-only `~/models`, and the `-p|--port` loopback holes (this host
-defaults `BOX_DEFAULT_PORTS=8088,8089,8090,8091` for llama-embed,
-llama-inkling, llama-vl and llama-inkling-unbound); none of those expose the
+defaults `BOX_DEFAULT_PORTS=8088,8089,8090,8091,8092` for llama-embed,
+llama-inkling, llama-vl, llama-inkling-unbound and radiance-qwen4); none expose the
 host filesystem, D-Bus or the journal.
 
 Separately, each agent-browser session daemon opened a random loopback

@@ -44,7 +44,7 @@ PTQ (the weakest 4-bit format).
 | `home/local-vl.nix` | `llama-vl` user service, fetch wrapper, ROCm llama.cpp. |
 | `home/default.nix` | Imports `./local-vl.nix`. |
 | `scripts/ai.sh` | Registry entry + `lfm` aliases. |
-| `hosts/nixos/bashrc.sh` | Adds 8090 to `BOX_DEFAULT_PORTS` (now 8088,8089,8090,8091). |
+| `hosts/nixos/bashrc.sh` | Adds 8090 to `BOX_DEFAULT_PORTS` (now 8088,8089,8090,8091,8092). |
 
 Pinned revision: `36fc16bc95133424921bcc3da009e83b2f23ffb5`.
 
@@ -145,7 +145,7 @@ Q4_K_M + Q8 projector is ~1.3 GB of weights, so it comfortably coexists with
 model at a time; `ai` no longer has a target-everything mode.
 
 Box sessions reach it at `127.0.0.1:8090` because the host exports
-`BOX_DEFAULT_PORTS=8088,8089,8090,8091`.
+`BOX_DEFAULT_PORTS=8088,8089,8090,8091,8092`.
 
 ## opencode
 
