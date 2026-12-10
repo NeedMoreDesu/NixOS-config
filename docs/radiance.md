@@ -59,10 +59,12 @@ Eight jobs per batch, 24 measured batches in all.
 | Generated tokens | 4,438–4,490 | 4,666–4,922 | 4,557–4,767 |
 | Aggregate | 126.2 tok/s | 172.2 tok/s | 155.3 tok/s |
 | Per-stream decode | 146.8 tok/s | 114.2 tok/s (0.78x vs A) | 104.3 tok/s (0.71x vs A) |
-| Per-request prompt tok/s (median) | 7,298 | 2,841 | 2,979 |
+| Prefill, per-request median (TTFT-based) | 7,298 tok/s | 2,841 tok/s | 2,979 tok/s |
+| Prefill, aggregate over the 24 requests | 6,629 tok/s | 2,823 tok/s | 2,833 tok/s |
+| Median TTFT on the 8 jobs | 700 ms | 1.70 s | 1.29 s |
 | Expert hit rate | 0.847 | 0.863 | 0.843 |
 | PCIe+SSD bytes per generated token | 95.1 MB | 71.9 MB (−24.3 %) | 84.9 MB (−10.7 % vs A, +18.0 % vs B) |
-| Control TTFT (cold prefix) | 127,108 tok, 132.5 s | 63,554 tok, 62.6 s | 127,108 tok, 155.5 s |
+| Control TTFT (cold prefix) | 127,108 tok, 132.5 s (959 tok/s) | 63,554 tok, 62.6 s (1,016 tok/s) | 127,108 tok, 155.5 s (818 tok/s) |
 
 ### Every measured batch
 
@@ -112,6 +114,14 @@ short jobs, but 8 % slower than B, with 9 % lower per-stream decode, 18 % more
 off-card traffic and a 23 s worse cold 128k TTFT (155.5 s vs A's 132.5 s)
 because the larger KV carve takes ~1 GiB from the expert slab. It is a
 long-context option, not a better default; the service stays on B.
+
+Prefill is where A is decisively ahead: one sequence keeps the whole expert
+slab and no second prompt competes for the expert reads, so it processes a
+prompt ~2.5x faster than B or C (7,298 vs 2,841/2,979 tok/s per request). B and
+C still finish the batch sooner because the other stream decodes while one
+prefills; the server showed `waiting` peak 1 exactly there. The cold 128k
+controls show the same at scale: 959 tok/s (A), 1,016 (B at 64k), 818 (C, whose
+smaller slab streams more experts from the SSD).
 
 Generated tokens are not identical across arms (A 4,438–4,490, B 4,666–4,922,
 C 4,557–4,767) because Radiance is not deterministic across placements
