@@ -246,6 +246,23 @@ prompt on C, 132.5 s on the 1 x 128k arm A (which keeps a larger expert slab).
 C also streams ~1 GiB more experts from the SSD because its KV carve is 1.81 GiB
 instead of 925 MiB (see the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)).
 
+Decode was probed at 32k, 64k, 96k and 128k context with two streams and 512
+tokens each ([details](locallama/radiance_qwen4_bench.md#decode-vs-context-on-2x128k)):
+
+| Context | Stream 1 | Stream 2 | Sum |
+| ---: | ---: | ---: | ---: |
+| 31,777 | 55.9 tok/s | 60.5 tok/s | 116.4 tok/s |
+| 63,554 | 59.9 tok/s | 67.9 tok/s | 127.8 tok/s |
+| 95,331 | 64.9 tok/s | 64.3 tok/s | 129.2 tok/s |
+| 127,108 | 58.7 tok/s | 58.5 tok/s | 117.2 tok/s |
+
+Decode does not keep falling with context: QSA attention is sparse and the step
+is dominated by expert reads, not the context. The ~56-68 per-stream figure is
+a *cold heat engine* figure (fresh server; 5.3 GiB of experts on the SSD); with
+the engine warmed from a preceding sweep the same probe summed 118-164 tok/s.
+Neither the context sweep nor the short-job batches isolate a context-length
+effect from expert residency.
+
 For a single long prompt, arm A is faster: set `max-num-seqs: 1` and
 `max-model-len: 131072` in `home/radiance.nix` (or start a second config on
 another port). It still needs `weights-disk-tier`.
@@ -290,3 +307,7 @@ nix build --impure --expr \
   which the pinned pools need.
 - A failed start writes the whole resolved ledger into the unit log
   (`journalctl --user -u radiance-qwen4`), including the exact reason.
+- With 2 x 128k, long prefixes accumulate in the KV/prefix tiers. One
+  accumulated run (a 32k decode followed by a 64k pair without a restart)
+  failed with `kv_exhausted` and stopped the model; a fresh start cleared it.
+  If a request fails that way, `ai r qwen4` rather than tuning the carve down.

@@ -22,6 +22,8 @@ set -euo pipefail
 #   smoke a|b|c            one ~2k-token completion; prints the ledger and fields
 #   bench a|b|c [N]        one warmup batch + N measured batches (default 3)
 #   control a|b|c          one long-prompt TTFT (128k for a and c, 64k for b)
+#   decode-sweep [TOKENS] [cold|warm]
+#                          two streams at 32k/64k/96k/128k context, decode tok/s
 #   summary                medians of the measured batches and the decision rule
 #   all [N]                A, restart, B, restart, C, each bench+control; summary
 #
@@ -487,6 +489,32 @@ smoke() {
     "$STATE/$arm.log" | tail -20 || true
 }
 
+# Build a prompt of at most TARGET raw tokens by appending whole chapters
+# (never truncates, so the text is always valid UTF-8) and print its token
+# count. A chapter that would push it over is left out; the caller's 95 % check
+# keeps the result honest.
+build_prompt() {
+  local f=$1 target=$2 round i next t
+  : >"$f"
+  for round in 1 2 3 4 5 6; do
+    for i in 01 02 03 04 05 06 07 08; do
+      next=$STATE/.prompt.next
+      cp "$f" "$next"
+      cat "$CORPUS/ch$i.md" >>"$next"
+      t=$(tokenize_file "$next")
+      if ((t > target)); then
+        rm -f "$next"
+        break 2
+      fi
+      mv "$next" "$f"
+    done
+  done
+  t=$(tokenize_file "$f")
+  ((t < target * 95 / 100)) &&
+    die "prompt is only $t tokens, under 95% of $target"
+  printf '%s\n' "$t"
+}
+
 # A single long-prompt TTFT, no decode: arm a targets 128k, arm b 64k.
 control() {
   local arm=$1 target f tokens text
@@ -500,25 +528,7 @@ control() {
   curl -fsS -X POST "$BASE/reset_prefix_cache" >/dev/null 2>&1 || true
 
   f=$STATE/control-$arm.txt
-  : >"$f"
-  local round i next t
-  for round in 1 2 3 4 5 6; do
-    for i in 01 02 03 04 05 06 07 08; do
-      next=$STATE/.control.next
-      cp "$f" "$next"
-      cat "$CORPUS/ch$i.md" >>"$next"
-      t=$(tokenize_file "$next")
-      if ((t > target)); then
-        rm -f "$next"
-        break 2
-      fi
-      mv "$next" "$f"
-    done
-  done
-  tokens=$(tokenize_file "$f")
-  [[ $tokens -gt $target ]] && die "control prompt is $tokens tokens, over $target"
-  ((tokens < target * 95 / 100)) &&
-    die "control prompt is only $tokens tokens, under 95% of $target"
+  tokens=$(build_prompt "$f" "$target")
 
   local body bodyfile fifo t0 line data first="" last=""
   # A few tokens: the first content chunk is the TTFT, and one token can be
@@ -549,6 +559,59 @@ control() {
 }
 
 # ---------------------------------------------------------------- summary
+
+# Decode throughput of the deployed 2 x 128k shape as context grows: two
+# concurrent streams at 32k, 64k, 96k and the 128k limit. Cold mode resets the
+# prefix cache before each context (honest prefill, cold decode). Warm mode
+# sends a short pair first so the prompt is published and its routed experts
+# are resident, then measures the same pair without a reset: that isolates
+# decode at the target context from the prefill and from first-touch SSD reads.
+decode_sweep() {
+  local arm=${1:-c} max_tokens=${2:-128} mode=${3:-cold}
+  need jq curl awk
+  local out=${DECODE_OUT:-$STATE/decode-sweep-$mode.tsv}
+  [[ -n ${DECODE_OUT:-} ]] || : >"$out"
+  local target f pt row1 row2 p1 p2 a b
+  local contexts=${DECODE_CONTEXTS:-"31777 63554 95331 127108"}
+  for target in $contexts; do
+    f=$STATE/decode-$target.txt
+    pt=$(build_prompt "$f" "$target")
+    if [[ $mode == cold ]]; then
+      curl -fsS -X POST "$BASE/reset_prefix_cache" >/dev/null 2>&1 || true
+    else
+      a=$STATE/.decode-warm-a.tsv
+      b=$STATE/.decode-warm-b.tsv
+      : >"$a"
+      : >"$b"
+      run_one "$arm" 0 "$target" "$f" "$a" 16 &
+      p1=$!
+      run_one "$arm" 0 "$((target + 1))" "$f" "$b" 16 &
+      p2=$!
+      wait "$p1" "$p2" || die "decode warmup failed at context $target"
+    fi
+    a=$STATE/.decode-a.tsv
+    b=$STATE/.decode-b.tsv
+    : >"$a"
+    : >"$b"
+    run_one "$arm" 0 "$target" "$f" "$a" "$max_tokens" &
+    p1=$!
+    run_one "$arm" 0 "$((target + 1))" "$f" "$b" "$max_tokens" &
+    p2=$!
+    wait "$p1" "$p2" || die "decode sweep failed at context $target"
+    row1=$(cat "$a")
+    row2=$(cat "$b")
+    printf '%s\t1\t%s\n' "$target" "$row1" >>"$out"
+    printf '%s\t2\t%s\n' "$target" "$row2" >>"$out"
+    awk -F'\t' -v t="$target" -v pt="$pt" -v m="$mode" '
+      NR == 1 { d1 = $9; f1 = $4 }
+      NR == 2 { d2 = $9; f2 = $4 }
+      END {
+        printf "%s context %6d: prompt %6d tok, TTFT %6.1f / %6.1f s, decode %5.1f + %5.1f = %5.1f tok/s\n",
+               m, t, pt, f1/1000, f2/1000, d1, d2, d1 + d2
+      }' "$a" "$b"
+  done
+  echo "rows: $out"
+}
 
 median_of() {
   sort -n | awk '{ a[NR] = $1 } END {
@@ -678,6 +741,7 @@ case "$cmd" in
   smoke) shift; smoke "${1:?arm}" ;;
   bench) shift; bench "${1:?arm}" "${2:-3}" ;;
   control) shift; control "${1:?arm}" ;;
+  decode-sweep) shift; decode_sweep "${1:-c}" "${2:-128}" "${3:-cold}" ;;
   summary) summary ;;
   all) shift; all "${1:-3}" ;;
   -h | --help | "") usage ;;

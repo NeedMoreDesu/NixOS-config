@@ -214,6 +214,57 @@ caveat above); `Decode tok/s` is completion tokens over (total - TTFT).
 | 3 | 7 | 3475 | 1034 ms | 7039 ms | 738 | 3361 | 122.9 |
 
 
+## Decode vs context on 2x128k
+
+The deployed 2x128k shape was probed separately: two concurrent streams at
+contexts of roughly 32k, 64k, 96k and 128k, each stream generating 512 tokens
+after the prompt. Measured 2026-12-10 on the same host and config.
+
+**Method.** A fresh server per context (the engine was stopped and restarted
+between them), so the heat engine starts cold each time. For each context: one
+warmup pair of 16-token completions (cold prefill at that length; it publishes
+the prompt in the prefix cache and makes its routed experts resident), then the
+measured pair runs against the warm prefix cache and warms experts. TTFT is the
+prefix-cache restore, not prefill. Per-stream decode is completion tokens over
+(total - TTFT); the sum is what the server delivers while both streams decode.
+
+| Context (prompt tokens) | TTFT (warm cache) | Stream 1 decode | Stream 2 decode | Sum |
+| ---: | ---: | ---: | ---: | ---: |
+| 31,777 | 1.6 / 3.3 s | 55.9 tok/s | 60.5 tok/s | 116.4 tok/s |
+| 63,554 | 0.8 / 1.7 s | 59.9 tok/s | 67.9 tok/s | 127.8 tok/s |
+| 95,331 | 2.7 / 2.7 s | 64.9 tok/s | 64.3 tok/s | 129.2 tok/s |
+| 127,108 | 1.4 / 1.4 s | 58.7 tok/s | 58.5 tok/s | 117.2 tok/s |
+
+Raw rows: `decode-warm-512.tsv` (`context, stream, arm, batch, idx, ttft_ms,
+total_ms, prompt_tokens, completion_tokens, prompt_tps, decode_tps`).
+
+**What it says.**
+
+- Decode does **not** keep falling as context grows from 32k to 128k; the sum is
+  116-129 tok/s with no trend. QSA attention is sparse, so the attention read
+  per step grows slowly, and the step is dominated by the routed experts.
+- Per-stream is ~56-68 tok/s here, against ~114 tok/s in arm C's short-job
+  batches at ~4k context. That gap is **not** the context length: it is the
+  cold heat engine. A fresh server has not learned which experts this
+  conversation's replies route to, and 5.34 GiB of experts live on the SSD;
+  the background adaptation over 512 tokens is averaged in. When the same
+  128-token probe ran after the preceding sweep had warmed the engine, the sums
+  were 118 / 151 / 147 / 164 tok/s at the same contexts — higher, and still
+  flat with context.
+- The first-touch (cold-prefill) 128-token pass, before that, gave much lower
+  and noisy per-stream numbers (sums 69 / 136 / 92 / 105) because each decode
+  paid for its context's expert misses; it measures first-touch, not decode
+  throughput, and is not used.
+
+**Operational finding.** In an earlier accumulated run (32k first, then 64k
+without a server restart) the 64k warmup pair failed with
+`kv_exhausted` ("the step loop failed with pool or table exhausted") and the
+engine stopped the model. The KV carve is sized for 2 x 131k, but prefix-cache
+blocks and checkpoints from the preceding context were still held; restarting
+the engine cleared it. This did not recur with a fresh server per context, but
+it is a real risk for the 2x128k shape when long prefixes accumulate; restart
+`radiance-qwen4` if a request fails this way.
+
 ## What this measured, and what it did not
 
 - The decision rule was A vs B: adopt 2x64k only if wall time improves by
