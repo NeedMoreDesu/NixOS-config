@@ -1,0 +1,260 @@
+# Qwen4-35B-A3B on Radiance: the batching bench
+
+Raw record of the measurements that [docs/radiance.md](../radiance.md) summarises.
+Three sequence shapes at one configured VRAM budget, eight fixed summarisation
+jobs each, three measured batches per arm plus a discarded warmup and one cold
+long-prompt control. The engine is Radiance 2.8.0 (`ac71a05`) built by
+`pkgs/radiance.nix`, ROCm 7.2.4, RX 9070 XT `gfx1201`, Ryzen 7 9800X3D, 30 GiB
+RAM, no swap.
+
+## Setup
+
+| | |
+| --- | --- |
+| Container | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4`, rev `f661a88`, 39.8 GiB, sha256 `3e7697...f70f5` |
+| Model id | `qwen4-35b-a3b-iq4r`, `tp: 1` |
+| Common model keys | `gpu-memory-mib: 10752`, `host-pool-mib: 10752`, `placement: expert_tiered`, `kv-cache-dtype: i4r`, `state-cache-dtype: f32`, `ngram-placement: disk`, `weights-disk-tier: true`, `max-num-batched-tokens: 4096`, `prefix-cache-mib: 2048`, `checkpoint-slots: 24`, `checkpoint-interval: 2048`, `num-speculative-tokens: 2`, `draft-window: adaptive`, `temp: 0`, `top-p: 1`, `top-k: 0`, `min-p: 0` |
+| Sampler/request | `max_tokens: 800`, `stream: true`, `include_usage: true`, `chat_template_kwargs: {enable_thinking: false}` |
+| Arms | A `max-num-seqs: 1` / `max-model-len: 131072`; B `2` / `65536`; C `2` / `131072` |
+| Each arm | fresh server start, one warmup batch discarded, batches 1-3 measured, then the control |
+| Corpus | Gutenberg #730, ch01-ch08 as markdown: 1,522 / 5,593 / 4,496 / 3,815 / 5,909 / 2,531 / 3,427 / 4,484 tokens (31,777) |
+| Host state | Plasma holds ~3.1-3.3 GiB of the 15.92 GiB card; CPU governor `powersave` / `balance_performance`; no build or `nixos-rebuild` during the runs |
+
+The eight jobs are the eight chapters, one request each, with the prompt
+`"<chapter>\n\nSummarise this chapter in 3-6 paragraphs of markdown. No preamble, no title: start with the summary."`
+Arm A dispatches them sequentially; B and C dispatch pairs 1-2, 3-4, ... and
+wait for the pair before the next.
+
+## Results
+
+### Per-arm medians (batches 1-3)
+
+| | A: 1x128k | B: 2x64k | C: 2x128k |
+| --- | ---: | ---: | ---: |
+| Retained tokens | 131,072 | 131,072 | 262,144 |
+| Wall time, 8 jobs | 35.2 s | **27.8 s** | 30.3 s |
+| Generated tokens | 4,438-4,490 | 4,666-4,922 | 4,557-4,767 |
+| Aggregate (completion tokens / wall) | 126.2 tok/s | **172.2 tok/s** | 155.3 tok/s |
+| Per-stream decode | **146.8 tok/s** | 114.2 tok/s | 104.3 tok/s |
+| Prompt processing, per-request median | **7,298 tok/s** | 2,841 tok/s | 2,979 tok/s |
+| Prompt processing, wall-clock (pair-max) | **6,627 tok/s** | 5,224 tok/s | 4,500 tok/s |
+| Median TTFT on the 8 jobs | 700 ms | 1.70 s | 1.29 s |
+| Expert hit rate | 0.847 | 0.863 | 0.843 |
+| Off-card bytes per generated token | 95.1 MB | **71.9 MB** | 84.9 MB |
+| Cold long control | 127,108 tok, 132.5 s | 63,554 tok, 62.6 s | 127,108 tok, **155.5 s** |
+
+Prompt processing is `prompt_tokens / TTFT` from the client, with the prefix
+cache warm from batch 1 onward: the engine served 2,048 or 4,096 tokens of most
+prompts from cache and only prefilled the remainder, so these are warm-cache
+rates, not cold prefill. The wall-clock figure divides the batch's prompt
+tokens by the time the server was actually prefilling (sum of TTFTs for
+sequential A; sum of per-pair max TTFT for B and C, which is why it is much
+higher than their per-stream rates). The **cold** prefill comparison is the
+control row: it resets the prefix cache and sends one long prompt, giving
+959 tok/s (A, 127k), 1,016 (B, 64k) and 818 (C, 127k). The old
+`sum(tokens) / sum(TTFT)` is not throughput: it is a time-weighted mean and,
+for B/C, double-counts the two concurrent TTFTs.
+
+### Every measured batch
+
+| Arm | Batch | Wall | Tokens | Aggregate | Hit rate | Off-card B/token | run<= | wait<= | KV carve |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 1 | 35.72 s | 4438 | 124.2 tok/s | 0.848 | 95.1 MB | 1 | 0 | 926 MiB |
+| A | 2 | 35.17 s | 4490 | 127.7 tok/s | 0.847 | 95.0 MB | 1 | 0 | 926 MiB |
+| A | 3 | 34.95 s | 4438 | 127.0 tok/s | 0.846 | 96.3 MB | 1 | 0 | 926 MiB |
+| B | 1 | 27.81 s | 4789 | 172.2 tok/s | 0.863 | 71.9 MB | 2 | 1 | 1049 MiB |
+| B | 2 | 27.21 s | 4666 | 171.5 tok/s | 0.860 | 73.2 MB | 2 | 1 | 1049 MiB |
+| B | 3 | 28.41 s | 4922 | 173.3 tok/s | 0.865 | 70.1 MB | 2 | 1 | 1049 MiB |
+| C | 1 | 30.51 s | 4699 | 154.0 tok/s | 0.843 | 84.9 MB | 2 | 1 | 1852 MiB |
+| C | 2 | 29.93 s | 4557 | 152.2 tok/s | 0.846 | 84.0 MB | 2 | 1 | 1852 MiB |
+| C | 3 | 30.26 s | 4767 | 157.5 tok/s | 0.840 | 85.2 MB | 2 | 1 | 1852 MiB |
+
+Warmup batches (not included): A 62.4 s / 4,612 tok, B 44.0 s / 4,866 tok,
+C 62.3 s / 4,768 tok. `run<=`/`wait<=` are the peaks sampled from `/stats`
+every 0.5 s during the batch.
+
+### Engine counters per measured batch
+
+Deltas of the `/stats` counters between the batch's before/after scrapes.
+Host to dev, dev to host and expert stream are accumulated per rank; SSD reads
+are the engine's SSD-tier reads of the container file (PLE gathers included).
+
+| Arm | Batch | Promotions | Demotions | Host to dev | Dev to host | Expert stream | SSD reads | SSD bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 1 | 13875 | 13875 | 75.4 GB | 2.09 GB | 339.4 GB | 12152 | 5.21 GB |
+| A | 2 | 13816 | 13815 | 75.8 GB | 2.17 GB | 344.3 GB | 10168 | 4.36 GB |
+| A | 3 | 13857 | 13857 | 75.8 GB | 2.02 GB | 345.1 GB | 10192 | 4.37 GB |
+| B | 1 | 9287 | 9288 | 73.7 GB | 1.53 GB | 259.0 GB | 24000 | 10.30 GB |
+| B | 2 | 8462 | 8467 | 72.3 GB | 1.38 GB | 257.3 GB | 24076 | 10.33 GB |
+| B | 3 | 8649 | 8645 | 72.3 GB | 1.46 GB | 260.7 GB | 25132 | 10.78 GB |
+| C | 1 | 9495 | 9496 | 71.7 GB | 0.66 GB | 312.9 GB | 31660 | 13.58 GB |
+| C | 2 | 9270 | 9273 | 71.1 GB | 0.55 GB | 298.0 GB | 30916 | 13.27 GB |
+| C | 3 | 9567 | 9564 | 68.6 GB | 0.69 GB | 326.7 GB | 23940 | 10.27 GB |
+
+### Startup ledger per arm
+
+| | A | B | C |
+| --- | ---: | ---: | ---: |
+| Already held (desktop + code objects) | 3.33 GiB | 3.29 GiB | 3.14 GiB |
+| Activation arena | 1.35 GiB | 1.08 GiB | 1.35 GiB |
+| Claimable after fixed costs | 5.48 GiB | 5.78 GiB | 5.67 GiB |
+| Static + expert weights in VRAM | 3.94 GiB | 4.13 GiB | 3.19 GiB |
+| Expert slab (base split) | 1.86 GiB | 2.06 GiB | 1.11 GiB |
+| KV carve, worst case | 925.56 MiB | 1.02 GiB | 1.81 GiB |
+| Weights read from the SSD tier | 4.18 GiB | 3.98 GiB | 4.97 GiB |
+
+All three have the same configured `gpu-memory-mib: 10752`; the split inside
+it differs because B's 64k context needs a smaller activation arena and C's
+doubled KV/state carve comes out of the expert slab. The desktop's "already
+held" also moved by 0.19 GiB across the three starts. Details in
+[docs/radiance.md](../radiance.md#startup-ledger).
+
+### Controls
+
+| Arm | Prompt tokens (client text) | Server prompt tokens | TTFT | Prefill tok/s |
+| --- | ---: | ---: | ---: | ---: |
+| A | 127,108 | 127,156 | 132,480 ms | 959 |
+| B | 63,554 | 63,602 | 62,562 ms | 1,016 |
+| C | 127,108 | 127,156 | 155,482 ms | 818 |
+
+Each control is one cold request (`max_tokens: 8`, prefix cache reset just
+before); TTFT is the first content chunk.
+
+## Per-request detail
+
+TTFT and total are client-side, from the first content chunk and the final
+usage chunk. `Prompt tok/s` is the full prompt divided by TTFT (warm-cache
+caveat above); `Decode tok/s` is completion tokens over (total - TTFT).
+
+#### Arm A
+
+| Batch | Job | Prompt tok | TTFT | Total | Completion tok | Prompt tok/s | Decode tok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1570 | 975 ms | 4596 ms | 527 | 1610 | 145.5 |
+| 1 | 2 | 5641 | 829 ms | 5002 ms | 531 | 6805 | 127.2 |
+| 1 | 3 | 4544 | 378 ms | 5056 ms | 729 | 12021 | 155.8 |
+| 1 | 4 | 3863 | 840 ms | 4167 ms | 464 | 4599 | 139.5 |
+| 1 | 5 | 5957 | 809 ms | 4740 ms | 560 | 7363 | 142.5 |
+| 1 | 6 | 2579 | 360 ms | 3381 ms | 456 | 7164 | 150.9 |
+| 1 | 7 | 3475 | 646 ms | 4742 ms | 636 | 5379 | 155.3 |
+| 1 | 8 | 4532 | 295 ms | 3927 ms | 535 | 15363 | 147.3 |
+| 2 | 1 | 1570 | 851 ms | 4456 ms | 527 | 1845 | 146.2 |
+| 2 | 2 | 5641 | 780 ms | 5025 ms | 583 | 7232 | 137.3 |
+| 2 | 3 | 4544 | 343 ms | 4931 ms | 729 | 13248 | 158.9 |
+| 2 | 4 | 3863 | 784 ms | 4136 ms | 464 | 4927 | 138.4 |
+| 2 | 5 | 5957 | 773 ms | 4682 ms | 560 | 7706 | 143.3 |
+| 2 | 6 | 2579 | 342 ms | 3322 ms | 456 | 7541 | 153.0 |
+| 2 | 7 | 3475 | 620 ms | 4692 ms | 636 | 5605 | 156.2 |
+| 2 | 8 | 4532 | 273 ms | 3815 ms | 535 | 16601 | 151.0 |
+| 3 | 1 | 1570 | 827 ms | 4470 ms | 527 | 1898 | 144.7 |
+| 3 | 2 | 5641 | 754 ms | 4841 ms | 531 | 7481 | 129.9 |
+| 3 | 3 | 4544 | 342 ms | 4911 ms | 729 | 13286 | 159.6 |
+| 3 | 4 | 3863 | 757 ms | 4080 ms | 464 | 5103 | 139.6 |
+| 3 | 5 | 5957 | 760 ms | 4671 ms | 560 | 7838 | 143.2 |
+| 3 | 6 | 2579 | 334 ms | 3324 ms | 456 | 7722 | 152.5 |
+| 3 | 7 | 3475 | 602 ms | 4667 ms | 636 | 5772 | 156.5 |
+| 3 | 8 | 4532 | 281 ms | 3872 ms | 535 | 16128 | 149.0 |
+
+#### Arm B
+
+| Batch | Job | Prompt tok | TTFT | Total | Completion tok | Prompt tok/s | Decode tok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 5641 | 1548 ms | 6786 ms | 559 | 3644 | 106.7 |
+| 1 | 1 | 1570 | 757 ms | 6940 ms | 604 | 2074 | 97.7 |
+| 1 | 4 | 3863 | 1810 ms | 6688 ms | 540 | 2134 | 110.7 |
+| 1 | 3 | 4544 | 1809 ms | 7319 ms | 669 | 2512 | 121.4 |
+| 1 | 6 | 2579 | 1867 ms | 6541 ms | 537 | 1381 | 114.9 |
+| 1 | 5 | 5957 | 1867 ms | 6853 ms | 581 | 3191 | 116.5 |
+| 1 | 8 | 4532 | 783 ms | 5786 ms | 572 | 5788 | 114.3 |
+| 1 | 7 | 3475 | 783 ms | 6641 ms | 727 | 4438 | 124.1 |
+| 2 | 2 | 5641 | 1537 ms | 6687 ms | 559 | 3670 | 108.5 |
+| 2 | 1 | 1570 | 757 ms | 6842 ms | 604 | 2074 | 99.3 |
+| 2 | 4 | 3863 | 1825 ms | 7420 ms | 663 | 2117 | 118.5 |
+| 2 | 3 | 4544 | 1824 ms | 7684 ms | 679 | 2491 | 115.9 |
+| 2 | 6 | 2579 | 1879 ms | 6585 ms | 537 | 1372 | 114.1 |
+| 2 | 5 | 5957 | 1879 ms | 6895 ms | 581 | 3170 | 115.8 |
+| 2 | 8 | 4532 | 1026 ms | 5319 ms | 490 | 4417 | 114.1 |
+| 2 | 7 | 3475 | 650 ms | 5734 ms | 553 | 5346 | 108.8 |
+| 3 | 2 | 5641 | 1595 ms | 6828 ms | 559 | 3537 | 106.8 |
+| 3 | 1 | 1570 | 795 ms | 6985 ms | 604 | 1975 | 97.6 |
+| 3 | 4 | 3863 | 1921 ms | 7508 ms | 663 | 2011 | 118.7 |
+| 3 | 3 | 4544 | 1921 ms | 7775 ms | 679 | 2365 | 116.0 |
+| 3 | 6 | 2579 | 1848 ms | 6587 ms | 537 | 1396 | 113.3 |
+| 3 | 5 | 5957 | 1848 ms | 6897 ms | 581 | 3224 | 115.1 |
+| 3 | 8 | 4532 | 824 ms | 5840 ms | 572 | 5500 | 114.0 |
+| 3 | 7 | 3475 | 824 ms | 6695 ms | 727 | 4217 | 123.8 |
+
+#### Arm C
+
+| Batch | Job | Prompt tok | TTFT | Total | Completion tok | Prompt tok/s | Decode tok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1570 | 1043 ms | 6880 ms | 507 | 1505 | 86.9 |
+| 1 | 2 | 5641 | 2089 ms | 7952 ms | 607 | 2700 | 103.5 |
+| 1 | 3 | 4544 | 2321 ms | 7075 ms | 477 | 1958 | 100.3 |
+| 1 | 4 | 3863 | 2320 ms | 7686 ms | 592 | 1665 | 110.3 |
+| 1 | 6 | 2579 | 548 ms | 6399 ms | 514 | 4706 | 87.8 |
+| 1 | 5 | 5957 | 1631 ms | 7057 ms | 639 | 3652 | 117.8 |
+| 1 | 8 | 4532 | 465 ms | 7476 ms | 649 | 9746 | 92.6 |
+| 1 | 7 | 3475 | 1469 ms | 7755 ms | 714 | 2366 | 113.6 |
+| 2 | 1 | 1570 | 1064 ms | 6771 ms | 507 | 1476 | 88.8 |
+| 2 | 2 | 5641 | 2196 ms | 7830 ms | 607 | 2569 | 107.7 |
+| 2 | 3 | 4544 | 2328 ms | 7182 ms | 510 | 1952 | 105.1 |
+| 2 | 4 | 3863 | 2327 ms | 7885 ms | 640 | 1660 | 115.1 |
+| 2 | 6 | 2579 | 564 ms | 6424 ms | 514 | 4573 | 87.7 |
+| 2 | 5 | 5957 | 1680 ms | 7078 ms | 639 | 3546 | 118.4 |
+| 2 | 8 | 4532 | 1067 ms | 5020 ms | 402 | 4247 | 101.7 |
+| 2 | 7 | 3475 | 1067 ms | 7081 ms | 738 | 3257 | 122.7 |
+| 3 | 1 | 1570 | 1110 ms | 6810 ms | 507 | 1414 | 88.9 |
+| 3 | 2 | 5641 | 2272 ms | 7865 ms | 607 | 2483 | 108.5 |
+| 3 | 3 | 4544 | 537 ms | 7282 ms | 607 | 8462 | 90.0 |
+| 3 | 4 | 3863 | 1713 ms | 8213 ms | 753 | 2255 | 115.8 |
+| 3 | 6 | 2579 | 535 ms | 6433 ms | 514 | 4821 | 87.1 |
+| 3 | 5 | 5957 | 1642 ms | 7090 ms | 639 | 3628 | 117.3 |
+| 3 | 8 | 4532 | 1033 ms | 5007 ms | 402 | 4387 | 101.2 |
+| 3 | 7 | 3475 | 1034 ms | 7039 ms | 738 | 3361 | 122.9 |
+
+
+## What this measured, and what it did not
+
+- The decision rule was A vs B: adopt 2x64k only if wall time improves by
+  >= 1.25x, per-stream decode stays >= 0.60x A, and off-card bytes/generated
+  token do not worsen by > 5 %. B: 1.26x, 0.78x, -24.3 % - all hold.
+- C (2x128k) answers "what does double retained context cost": 1.16x vs A on
+  the short jobs, 0.92x vs B, 0.71x A per-stream decode, +18 % bytes vs B and
+  155.5 s cold 128k TTFT, because 0.88 GiB more KV/state leaves 0.75 GiB less
+  expert slab and ~1 GiB more SSD streaming.
+- Not measured: cold prefill per batch (prefix cache was held constant, as the
+  plan intended); the plan's optional 4x32k arm; runs with the GPU free of the
+  desktop (Plasma held 3.1-3.3 GiB); a second day of repetitions.
+- Generated-token counts differ across arms and batches at `temp: 0` because
+  Radiance is not placement-deterministic; wall time for the same eight prompts
+  is the economic metric, and the aggregate still favours B after the ~7 %
+  extra output.
+
+## Artifacts
+
+Runtime state (not committed) lives in `~/.local/share/radiance-bench/`:
+
+| Path | Content |
+| --- | --- |
+| `corpus/ch01..08.md`, `*.tokenized` | fixed inputs and their token counts |
+| `a.yaml` `b.yaml` `c.yaml`, `*.check`, `check.diff` | generated configs and the three-way validation |
+| `a.log` `b.log` `c.log` | full startup ledgers, requests, prefix-cache resets |
+| `batch-<arm><n>.tsv` | per-request client timings (the tables above) |
+| `batch-<arm><n>.stats-{before,after}.json` | `/stats` scrapes, counters, peaks |
+| `batch-<arm><n>.metrics-after.txt` | raw Prometheus `/metrics` |
+| `batches.tsv` | one row per batch (wall, tokens, hit, bytes/token, peaks) |
+| `control-<arm>.txt`, `control-<arm>.tsv` | long control prompt and its TTFT |
+
+Regenerate with `radiance-bench` (see [docs/radiance.md](../radiance.md)); the
+whole sequence is `radiance-bench corpus configs check`, then for each of `a`,
+`b`, `c`: `start`, `tokens`, `smoke`, `bench 3`, `control`, `stop`, and
+`summary` at the end.
+
+## Deployment note
+
+The plan's rule selected B. The deployed `home/radiance.nix` service now runs
+**C (2x128k)** deliberately, for two concurrent long-context streams: it gives
+up 8 % on these short jobs and 23 s of cold 128k TTFT against the 1x128k arm,
+and streams ~1 GiB more experts from the SSD, in exchange for retaining 262k
+tokens at once.
