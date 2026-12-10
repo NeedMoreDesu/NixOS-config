@@ -346,6 +346,34 @@ the engine warmed from a preceding sweep the same probe summed 118-164 tok/s.
 Neither the context sweep nor the short-job batches isolate a context-length
 effect from expert residency.
 
+### Live prefill under concurrency
+
+The bench never measured **cold prefill with two streams**: the batch pairs
+were warm-cache (the per-request `prompt processing` rows above are
+full-prompt/TTFT and inflated by cache hits), and the cold controls are
+single-stream. A live arm D session (2026-12-10, 2-3 requests in flight) is the
+closest record; `/stats` gives `cached`, `ttft_s` and `prefill_s` per request:
+
+| prompt | cached | uncached | TTFT | prefill | tok/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 37,774 | 34,816 | 2,958 | 6.88 s | 6.86 s | 431 |
+| 41,286 | 36,864 | 4,422 | 10.64 s | 8.15 s | 543 |
+| 27,358 | **0** | 27,358 | 58.93 s | 58.88 s | 464 |
+| 27,585 | 26,624 | 961 | 2.18 s | 2.17 s | 444 |
+
+So a live turn prefills at ~430-540 uncached tok/s against the single-stream
+bench's 818 (127k) / 1,090 (54k): the step loop is shared with the other
+requests (12,277 decode steps against 87 prefill steps, 75 mixed), and a
+decoding stream's steps come out of the prefill's. `pp` in the pi footer is
+the same quantity (uncached tail over TTFT) and therefore reads 400-550 live,
+not the bench's figure; see [packages](packages.md#llm-clis-modulesllm-agentsnix).
+
+The `27,358 / 0 cached` row is a compaction: pi sends a summarisation request
+with its own system prompt (`SUMMARIZATION_SYSTEM_PROMPT`, "You are a context
+summarization assistant"), so its prompt differs from token 0 and can never
+hit the ordinary turn's prefix. Two compactions at once (pi at ~90 % context)
+are two full prefills, and one of them always pays the cold rate.
+
 For a single long prompt, arm A is faster: set `max-num-seqs: 1` and
 `max-model-len: 131072` in `home/radiance.nix` (or start a second config on
 another port). It still needs `weights-disk-tier`.

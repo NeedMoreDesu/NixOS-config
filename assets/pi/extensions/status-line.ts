@@ -1,7 +1,7 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output <pp>pp <tg>tg <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <pp>pp(<pp-all>) <tg>tg <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
  * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
@@ -13,6 +13,18 @@
  *   `tg` = output tokens divided by time from that first token to the end of
  *   the response. Cached prompt tokens are excluded, so a warm
  *   prefix reports the rate of the tokens that were really processed.
+ *
+ *   `pp(N)` in parens is the same span divided the other way: the *whole*
+ *   prompt, cached tokens included, over the same time to first token. It is
+ *   shown only when the response had cache reads and the two differ (a warm
+ *   prefix of 35k plus a 3k tail reads `430pp(5.4k)`), because the pair is
+ *   what tells you the wait was mostly prefix restore plus a short tail
+ *   rather than a slow prefill. Both are closed-loop achieved rates: the
+ *   denominator includes the prefix restore, admission/queueing and any
+ *   step-sharing with other requests the server is running, so they sit
+ *   below a quiet single-stream benchmark. `tg` has no cache term - it is
+ *   every generated token (reasoning included) over first-to-last content
+ *   chunk, so a decode step shared with another request's prefill lowers it.
  *
  *   `pp` is only reported when the model is served from this machine
  *   (localhost base URL). For remote providers the denominator is internet
@@ -80,6 +92,8 @@ function formatCwd(cwd: string): string {
 
 type Rates = {
   prefill?: number;
+  /** The same span with cached prompt tokens counted: whole prompt over TTFT. */
+  prefillAll?: number;
   decode?: number;
 };
 
@@ -136,7 +150,13 @@ function hasProse(message: unknown): boolean {
 }
 
 function formatRates(rates: Rates): string {
-  const pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
+  let pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
+  // Only worth the width when cache reads made the two rates differ; on a cold
+  // prompt they are the same number and the parens would just repeat it.
+  if (pp && rates.prefillAll !== undefined && rates.prefill !== undefined &&
+      rates.prefillAll > rates.prefill) {
+    pp += `(${rates.prefillAll})`;
+  }
   const tg = rates.decode === undefined ? "" : `${rates.decode}tg`;
   return [pp, tg].filter(Boolean).join(" ");
 }
@@ -172,8 +192,11 @@ export default function (pi: ExtensionAPI) {
     // place a prompt-processing rate can be measured. Remote providers are
     // excluded: their "pp" would be network latency and cache-accounting
     // noise, not prefill throughput.
-    rates.prefill = isLocalEndpoint(modelEndpoint(ctx))
-      ? perSecond(promptTokens(usage), firstTokenAt - startedAt)
+    const local = isLocalEndpoint(modelEndpoint(ctx));
+    const ttftMs = firstTokenAt - startedAt;
+    rates.prefill = local ? perSecond(promptTokens(usage), ttftMs) : undefined;
+    rates.prefillAll = local
+      ? perSecond(promptTokens(usage) + (usage?.cacheRead ?? 0), ttftMs)
       : undefined;
 
     // A tool-call-only response arrives as one chunk: its handful of output
