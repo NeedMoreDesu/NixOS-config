@@ -59,9 +59,9 @@ Eight jobs per batch, 24 measured batches in all.
 | Generated tokens | 4,438–4,490 | 4,666–4,922 | 4,557–4,767 |
 | Aggregate | 126.2 tok/s | 172.2 tok/s | 155.3 tok/s |
 | Per-stream decode | 146.8 tok/s | 114.2 tok/s (0.78x vs A) | 104.3 tok/s (0.71x vs A) |
-| Prefill, per-request median (TTFT-based) | 7,298 tok/s | 2,841 tok/s | 2,979 tok/s |
-| Prefill, aggregate over the 24 requests | 6,629 tok/s | 2,823 tok/s | 2,833 tok/s |
-| Median TTFT on the 8 jobs | 700 ms | 1.70 s | 1.29 s |
+| Prompt processing, per-request median (TTFT; prefix warm) | 7,298 tok/s | 2,841 tok/s | 2,979 tok/s |
+| Prompt processing, wall-clock (pair-max; prefix warm) | 6,627 tok/s | 5,224 tok/s | 4,500 tok/s |
+| Median TTFT on the 8 jobs (prefix warm) | 700 ms | 1.70 s | 1.29 s |
 | Expert hit rate | 0.847 | 0.863 | 0.843 |
 | PCIe+SSD bytes per generated token | 95.1 MB | 71.9 MB (−24.3 %) | 84.9 MB (−10.7 % vs A, +18.0 % vs B) |
 | Control TTFT (cold prefix) | 127,108 tok, 132.5 s (959 tok/s) | 63,554 tok, 62.6 s (1,016 tok/s) | 127,108 tok, 155.5 s (818 tok/s) |
@@ -115,13 +115,29 @@ off-card traffic and a 23 s worse cold 128k TTFT (155.5 s vs A's 132.5 s)
 because the larger KV carve takes ~1 GiB from the expert slab. It is a
 long-context option, not a better default; the service stays on B.
 
-Prefill is where A is decisively ahead: one sequence keeps the whole expert
-slab and no second prompt competes for the expert reads, so it processes a
-prompt ~2.5x faster than B or C (7,298 vs 2,841/2,979 tok/s per request). B and
-C still finish the batch sooner because the other stream decodes while one
-prefills; the server showed `waiting` peak 1 exactly there. The cold 128k
-controls show the same at scale: 959 tok/s (A), 1,016 (B at 64k), 818 (C, whose
-smaller slab streams more experts from the SSD).
+Read the prompt-processing rows with their caveat: the measured batches reuse
+the same eight prompts, so from batch 1 on the 2048/4096-token prefix cache
+serves the start of most prompts (the logs show `cache 2048`/`cache 4096`);
+these are warm-cache rates, not cold prefill. With that caveat, A processes a
+request ~2.5x faster than B/C because it has the whole expert slab and no
+second stream. B/C do overlap the two prefills — their wall-clock prompt
+processing is 5,224/4,500 tok/s, far above the per-stream 2,841/2,979 — but it
+stays below A's 6,627 because the slab and PCIe are shared and one prompt waits
+while the other prefills (`waiting` peak 1).
+
+The clean cold-prefill comparison is the control row (prefix cache reset,
+single long prompt): 959 tok/s (A), 1,016 (B at 64k), 818 (C). B is slightly
+faster than A there because its measured slab was 0.2 GiB larger, so do not
+read the warm-cache per-request ratio as a cold-prefill ratio. A proper
+cold-prefill throughput run would reset the prefix cache before every batch and
+count `prompt_tokens_details.cached_tokens`; that was not done here because
+prefix reuse is held constant by design and the decision is on wall time.
+
+The earlier "Σtokens / ΣTTFT" figure (6,629/2,823/2,833) is deliberately not in
+the table: it is a time-weighted mean of the per-stream rates, not a parallel
+throughput, and for B/C it counts the two concurrent TTFTs twice. It is lower
+than the per-request median because requests with the longest TTFT (the larger
+prompts, at the lower rates) carry the most weight.
 
 Generated tokens are not identical across arms (A 4,438–4,490, B 4,666–4,922,
 C 4,557–4,767) because Radiance is not deterministic across placements
