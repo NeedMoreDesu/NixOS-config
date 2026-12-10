@@ -1,10 +1,18 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output CH<hit>% <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <pp>pp <tg>tg <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
- * - no `R` (accumulated cache-read) column; only the latest cache-hit rate
+ * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
+ * - `pp` (prompt processing / prefill) and `tg` (token generation / decode)
+ *   tokens per second for the most recent assistant response, as raw
+ *   integers, using llama.cpp's naming. Pi records no timing, so this
+ *   extension measures it: `pp` = prompt tokens (input + cache-write, i.e.
+ *   tokens actually processed) divided by time to the first streamed token;
+ *   `tg` = output tokens divided by time from that first token to the end of
+ *   the response. Cached prompt tokens are excluded, so a warm
+ *   prefix reports the rate of the tokens that were really processed.
  * - context usage shows used/window tokens, with the percentage in parens
  * - cost moves to the end of the line
  *
@@ -54,13 +62,88 @@ function formatCwd(cwd: string): string {
   return cwd;
 }
 
+type Rates = {
+  prefill?: number;
+  decode?: number;
+};
+
+type Pending = {
+  startedAt: number;
+  firstTokenAt?: number;
+};
+
+function promptTokens(usage: UsageLike | undefined): number {
+  return (usage?.input ?? 0) + (usage?.cacheWrite ?? 0);
+}
+
+function perSecond(tokens: number, ms: number): number | undefined {
+  if (tokens <= 0 || ms <= 0) return undefined;
+  return Math.round(tokens / (ms / 1000));
+}
+
+function formatRates(rates: Rates): string {
+  const pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
+  const tg = rates.decode === undefined ? "" : `${rates.decode}tg`;
+  return [pp, tg].filter(Boolean).join(" ");
+}
+
 export default function (pi: ExtensionAPI) {
+  // Speeds for the most recent assistant response. These are live measurements,
+  // not session entries, so they reset when pi restarts.
+  const rates: Rates = {};
+  let pending: Pending | null = null;
+  let requestRender: (() => void) | undefined;
+
+  pi.on("message_start", async (event) => {
+    if (event.message?.role !== "assistant") return;
+    pending = { startedAt: performance.now() };
+  });
+
+  pi.on("message_update", async (event) => {
+    if (!pending || pending.firstTokenAt !== undefined) return;
+    const streamEvent = event.assistantMessageEvent as { type?: string } | undefined;
+    if (!/^(text|thinking|toolcall)_(start|delta)$/.test(streamEvent?.type ?? "")) return;
+
+    const now = performance.now();
+    pending.firstTokenAt = now;
+
+    const usage = ((event as any).usage ?? event.message?.usage) as UsageLike | undefined;
+    const tokens = promptTokens(usage);
+    const pp = perSecond(tokens, now - pending.startedAt);
+    if (pp !== undefined) {
+      rates.prefill = pp;
+      requestRender?.();
+    }
+  });
+
+  pi.on("message_end", async (event) => {
+    if (event.message?.role !== "assistant" || !pending) return;
+    const usage = event.message.usage as UsageLike | undefined;
+    const firstTokenAt = pending.firstTokenAt;
+    const startedAt = pending.startedAt;
+    pending = null;
+    if (firstTokenAt === undefined) return;
+
+    // Providers that only report usage at the end still give us a prefill rate.
+    if (rates.prefill === undefined) {
+      const pp = perSecond(promptTokens(usage), firstTokenAt - startedAt);
+      if (pp !== undefined) rates.prefill = pp;
+    }
+    const d = perSecond(usage?.output ?? 0, performance.now() - firstTokenAt);
+    if (d !== undefined) rates.decode = d;
+    requestRender?.();
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     ctx.ui.setFooter((tui, theme, footerData) => {
+      requestRender = () => tui.requestRender();
       const unsubscribe = footerData.onBranchChange(() => tui.requestRender());
 
       return {
-        dispose: unsubscribe,
+        dispose() {
+          requestRender = undefined;
+          unsubscribe();
+        },
         invalidate() {},
         render(width: number): string[] {
           const totals: Totals = {
@@ -69,23 +152,9 @@ export default function (pi: ExtensionAPI) {
             cacheRead: 0,
             cost: 0,
           };
-          // Hit rate of the most recent assistant message, like the built-in
-          // footer (it is a per-request figure, not a session average).
-          let latestHitRate: number | undefined;
-
           for (const entry of ctx.sessionManager.getEntries() as any[]) {
             if (entry.type === "message") {
-              const message = entry.message;
-              const usage: UsageLike | undefined = message?.usage;
-              if (!usage) continue;
-              addUsage(totals, usage);
-              if (message.role === "assistant") {
-                const promptTokens =
-                  (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
-                if (promptTokens > 0) {
-                  latestHitRate = ((usage.cacheRead ?? 0) / promptTokens) * 100;
-                }
-              }
+              addUsage(totals, entry.message?.usage);
             } else if (
               entry.type === "usage" ||
               entry.type === "compaction" ||
@@ -98,11 +167,8 @@ export default function (pi: ExtensionAPI) {
           const parts: string[] = [];
           if (totals.input) parts.push(`↑${formatTokens(totals.input)}`);
           if (totals.output) parts.push(`↓${formatTokens(totals.output)}`);
-          // No cache-write column: CH only means something once a request has
-          // actually read from the cache.
-          if (latestHitRate !== undefined && totals.cacheRead > 0) {
-            parts.push(`CH${latestHitRate.toFixed(1)}%`);
-          }
+          const speed = formatRates(rates);
+          if (speed) parts.push(speed);
 
           let contextStr = "";
           const contextUsage = ctx.getContextUsage();
