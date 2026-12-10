@@ -99,6 +99,15 @@ do not blank out, which on local models means ~15 s of empty line). A response
 with no prose (a bare tool call arriving as one chunk) does not overwrite
 `tg`, which would otherwise read as an absurd rate like `8015tg`.
 
+`pp` is only shown for models with a localhost base URL (Radiance, Inkling,
+lfm-vl). On remote providers the measurement is not prefill: the denominator is
+internet RTT plus routing/queueing, and cache accounting is unreliable —
+OpenRouter upstreams (notably DeepSeek) often report `cached_tokens` as 0 or
+256 for prompts that are ~97% cache hits, which turns a 500k-token prompt with
+a sub-second TTFT into hundreds of thousands to millions of `pp`. `tg` is kept
+for every provider; it is an end-to-end decode rate, dominated by the model
+even when the network adds a little.
+
 The pwd/branch line and other extensions'
 `setStatus()` lines are preserved. The prompt box border colour is not
 `border`/`borderAccent` — pi colours it from the thinking-level token

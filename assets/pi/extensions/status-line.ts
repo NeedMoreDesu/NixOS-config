@@ -13,6 +13,15 @@
  *   `tg` = output tokens divided by time from that first token to the end of
  *   the response. Cached prompt tokens are excluded, so a warm
  *   prefix reports the rate of the tokens that were really processed.
+ *
+ *   `pp` is only reported when the model is served from this machine
+ *   (localhost base URL). For remote providers the denominator is internet
+ *   RTT plus routing/queueing rather than prefill, and cache accounting is
+ *   unreliable — OpenRouter upstreams often report `cached_tokens` as 0 for
+ *   prompts that are mostly cache hits, which divides a full 500k-token
+ *   prompt by a sub-second TTFT and prints millions. `tg` stays on for every
+ *   provider: it is an end-to-end decode rate, dominated by the model even
+ *   when the network adds a little.
  *   Providers report usage only at the end of the stream (it is zeros while
  *   tokens arrive), so both rates are computed on `message_end`. The line
  *   keeps the last measured rates while the next response streams; they are
@@ -88,6 +97,36 @@ function perSecond(tokens: number, ms: number): number | undefined {
   return Math.round(tokens / (ms / 1000));
 }
 
+function isLocalEndpoint(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "::1" ||
+      host === "0.0.0.0" ||
+      host.startsWith("127.") ||
+      host.endsWith(".localhost")
+    );
+  } catch {
+    return false;
+  }
+}
+
+// A model's own baseUrl wins; fall back to the provider endpoint for models
+// that only inherit it. A virtual/router model has neither and reports no pp.
+function modelEndpoint(ctx: any): string | undefined {
+  const model = ctx.model;
+  if (typeof model?.baseUrl === "string") return model.baseUrl;
+  try {
+    const provider = ctx.modelRegistry?.getProvider?.(model?.provider);
+    if (typeof provider?.baseUrl === "string") return provider.baseUrl;
+  } catch {
+    // ignore: no provider resolution, treat as remote
+  }
+  return undefined;
+}
+
 function hasProse(message: unknown): boolean {
   const parts = (message as { content?: unknown })?.content;
   if (!Array.isArray(parts)) return false;
@@ -121,7 +160,7 @@ export default function (pi: ExtensionAPI) {
     pending.firstTokenAt = performance.now();
   });
 
-  pi.on("message_end", async (event) => {
+  pi.on("message_end", async (event, ctx) => {
     if (event.message?.role !== "assistant" || !pending) return;
     const usage = event.message.usage as UsageLike | undefined;
     const firstTokenAt = pending.firstTokenAt;
@@ -130,8 +169,12 @@ export default function (pi: ExtensionAPI) {
     if (firstTokenAt === undefined) return;
 
     // Usage is only populated at the end of the stream, so this is the only
-    // place a prompt-processing rate can be measured.
-    rates.prefill = perSecond(promptTokens(usage), firstTokenAt - startedAt);
+    // place a prompt-processing rate can be measured. Remote providers are
+    // excluded: their "pp" would be network latency and cache-accounting
+    // noise, not prefill throughput.
+    rates.prefill = isLocalEndpoint(modelEndpoint(ctx))
+      ? perSecond(promptTokens(usage), firstTokenAt - startedAt)
+      : undefined;
 
     // A tool-call-only response arrives as one chunk: its handful of output
     // tokens over a sub-millisecond span is not a decode rate.
