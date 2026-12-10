@@ -83,12 +83,23 @@ strict: no extra top-level keys (the site's page metadata is stripped).
 a pi extension that replaces the built-in footer with a denser token/cost line:
 
 ```
-↑42k ↓15k CH11.8% 66k/1.0M (6.6%) $0.027
+↑42k ↓15k 70pp 15tg 66k/1.0M (6.6%) $0.027
 ```
 
-It drops the built-in `R` (accumulated cache-read) column and the `(auto)`
-auto-compaction marker, shows context as used/window tokens with the percentage
-in parens, and moves cost to the end. The pwd/branch line and other extensions'
+It drops the built-in `R` (accumulated cache-read) column and the `CH`
+cache-hit rate, shows context as used/window tokens with the percentage in
+parens, and moves cost to the end. `pp`/`tg` are prompt-processing (prefill)
+and token-generation (decode) tokens/s for the most recent assistant response,
+in llama.cpp naming: pi stores no durations, so the extension times the stream
+— prompt tokens (input + cache-write, cache-read excluded) to the first
+token, output tokens from there to the end. Providers report usage only at the
+end of a request, so the rates update when the response completes and the
+previous response's numbers stay on screen while the next one streams (they
+do not blank out, which on local models means ~15 s of empty line). A response
+with no prose (a bare tool call arriving as one chunk) does not overwrite
+`tg`, which would otherwise read as an absurd rate like `8015tg`.
+
+The pwd/branch line and other extensions'
 `setStatus()` lines are preserved. The prompt box border colour is not
 `border`/`borderAccent` — pi colours it from the thinking-level token
 (`thinkingOff`…`thinkingMax`, `bashMode` while in bash mode).
