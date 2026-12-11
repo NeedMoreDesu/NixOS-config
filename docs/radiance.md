@@ -368,6 +368,18 @@ the long turn at full rate and then prefills the short one alone. That is the
 compaction case. Rows and caveats:
 [bench](locallama/radiance_qwen4_bench.md#two-streams-what-the-second-slot-buys-2026-12-11).
 
+**Session resume** (63.5k conversation, a side image session, then the
+conversation again, 3 iterations): the one-slot arm restored 63,488 of 63,583
+tokens in 0.15-0.26 s against 26 s cold - 3/3 - while the two-slot arm
+re-prefilled 3/3 (2,048 reused, 32 s). The cache itself is the 2 GiB host
+prefix tier, not the KV pool, so that part is slot-independent; what broke on
+two slots is the `checkpoint-slots: 24` recurrent-state ladder, which is also
+the same in both configs. What the slot count *does* bound is the live set: a
+63.5k session plus a 95k request overflows the 131,072-token pool on one slot
+and the resume re-prefils from a 32,768-token checkpoint (13.2 s), where 262k
+holds both. See
+[bench](locallama/radiance_qwen4_bench.md#session-resume-does-a-side-session-evict-the-prefix-2026-12-11).
+
 The deployment keeps 2 x 128k because it is the shape that holds two long
 sessions (or a turn plus a cached conversation prefix); the measurement says
 that shape is 12-45 % slower (decode, prefill, cold first token) for the

@@ -548,6 +548,70 @@ streams on the *same* prompt, i.e. two sessions sharing a prefix) is archived
 beside it as `pair-c-sameprompt.tsv`; there the second stream on the one-slot
 arm reuses the first one's prefix, so its wall time flatters serialization.
 
+### Session resume: does a side session evict the prefix? (2026-12-11)
+
+The workload behind the whole page: a pi session grows to ~63.5k, the user
+switches to a new session that reads an image and answers, then comes back. Do
+the 63.5k tokens have to be prefilled again? Probe per arm, three iterations,
+prefix cache reset before each: the 63.5k conversation cold, a 496-token image
+question, the same conversation again. A real resume appends a turn; the
+prefix being reused is the same, so the identical prompt measures it.
+
+| arm | iteration | cold turn | side session | resume: cached / re-prefill | resume TTFT |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| a (1 slot) | 1 | 25.82 s | 0.86 s | 63,488 / 95 | **0.26 s** |
+| a (1 slot) | 2 | 25.87 s | 0.69 s | 63,488 / 95 | **0.17 s** |
+| a (1 slot) | 3 | 26.65 s | 0.63 s | 63,488 / 95 | **0.15 s** |
+| c (2 slots) | 1 | 40.00 s | 1.13 s | 2,048 / 61,535 | 32.17 s |
+| c (2 slots) | 2 | 33.18 s | 1.12 s | 2,048 / 61,535 | 32.06 s |
+| c (2 slots) | 3 | 33.28 s | 1.11 s | 2,048 / 61,535 | 32.17 s |
+
+**On one slot the answer is yes, 3/3** - 63,488 of 63,583 prompt tokens
+restored, 0.15-0.26 s against 26 s cold. On the two-slot arm the same
+conversation re-prefilled 3/3. Three things explain it, and none of them is the
+KV carve:
+
+- **The cache is the host prefix tier, not the KV pool.** After every turn the
+  finished conversation's KV is copied out of VRAM (`kv_dropped.vram_to_host`
+  `reserve` grows by ~63.5k tokens per turn, `kv_tokens_cached` returns to 0),
+  so both arms keep their cache in `prefix-cache-mib: 2048` MiB of pinned host
+  RAM. That is ~4 conversations of this size at i4r (~470 MiB each), with
+  `prefix-cache-ttl: 3600` before an unused entry is dropped.
+- **What broke on two slots is the recurrent-state ladder, not the KV.**
+  `linear_cached_tokens` - how far a usable state snapshot reaches - stayed at
+  2,048 / 4,096 / 6,144 (one block per iteration) with
+  `hit_cuts.resumed_below` growing ~2,608 tokens each time, so the restore had
+  to start below the cached prefix and discard it. The one-slot arm kept
+  `linear_cached_tokens` at 63,488 with `hit_cut_tokens` of 16-48 (block
+  alignment only). The state store is the same `checkpoint-slots: 24` in both
+  configs, so this is not a size trade; it is consistent with the side request
+  taking the second sequence's state slot and the older ladder not surviving it
+  - inferred from the counters, not read from the engine's source.
+- **What the slot count does bound is the live set.** In the first pass (same
+  servers, one iteration each) a 95k request followed the 63.5k session: on one
+  slot 63,583 + 95,360 exceeds the 131,072-token pool, the resume fell back to
+  a 32,768-token checkpoint and re-prefilled ~30k (**13.2 s**), while the
+  two-slot arm's 262,288-token pool held both and the resume was whole again
+  (63,488, 0.32 s).
+
+So: a 70k pi session plus a small side session is nowhere near the one-slot
+pool's 131,072 tokens, and in this test the one-slot arm was also the arm that
+kept the state ladder. The failure mode to expect is the *live set* exceeding
+`max-num-seqs x max-model-len`, which costs a re-prefill from the nearest
+retained state checkpoint (2,048-token granularity) - and, at least once in
+this run, the ladder going before the pool did.
+
+Caveats: three iterations per arm, one side-session shape (499 prompt tokens,
+one image); `checkpoint-slots` was 24 and `prefix-cache-mib` 2048 throughout
+(the deployment's values); the image turn cost 0.63-1.13 s TTFT including
+vision encode.
+
+Driver: `radiance-bench-resume a` / `... c` (script reads the same arms as
+`radiance-bench-1seq configs`; `IMG=` picks the side image). Raw rows and the
+per-iteration `/stats` (the counters quoted above) are in
+`~/temp/radiance-bench/1seq/` as `resume-3iter-<arm>.tsv`,
+`resume3.log` and `<arm>-i*-R3.stats.json`.
+
 ## What this measured, and what it did not
 
 - The decision rule was A vs B: adopt 2x64k only if wall time improves by
