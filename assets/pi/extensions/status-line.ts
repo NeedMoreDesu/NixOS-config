@@ -58,8 +58,9 @@
  *   averages over a recent window — the last few prefill batches, and the
  *   decode steps of the last five seconds — so they track the current speed
  *   rather than the request's average since start, and the seconds stay in
- *   `compute/wait` form the whole way through — `455pp 1.3k/2.6k 2.7/2.9s`
- *   while prefilling (prefill clock so far over total wait so far, the gap
+ *   `compute/wait` form the whole way through — `455pp 1.3kpp(50%) 2.7/2.9s`
+ *   while prefilling (tokens computed so far with progress on the computed
+ *   part of the prompt, then prefill clock so far over total wait so far, the gap
  *   being queueing and admission), `447pp 5.8/5.9s 63tg 1.2s` once decoding
  *   (the engine's pair, frozen, with the decode seconds ticking). While
  *   prefill runs, the previous response's decode numbers stay on screen
@@ -357,7 +358,8 @@ function formatLive(
         ? Math.round(p.computed / (p.timeMs / 1000))
         : undefined);
     if (rate !== undefined) parts.push(`${rate}pp`);
-    parts.push(`${formatTokens(p.computed)}/${formatTokens(compute)}`);
+    const pct = Math.round((p.computed / compute) * 100);
+    parts.push(`${formatTokens(p.computed)}pp(${pct}%)`);
   }
   if (pending) {
     const elapsed = (now - pending.startedAt) / 1000;
