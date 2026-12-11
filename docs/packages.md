@@ -124,18 +124,11 @@ response streams: the extension adds `timings_per_token` (the engine's
 every request, and tags it with the pi session's name or id (`session_id`),
 which the engine echoes per request on `/stats` and shows on its dashboard —
 so the numbers belong to this session even when other sessions share the
-server. The speed segment then updates live (~4 Hz, with elapsed seconds
-ticking between engine chunks): during prefill `455pp 1.3k/2.6k 2.9s` — the
-average of the last few prefill batches (a batch is 4096 tokens, ~9 s cold,
-so a batch count is the honest window here) and the progress on the computed
-part of the prompt. The engine's progress `processed` field counts the cached
-prefix as resolved at admission, so the display subtracts `cached` —
-otherwise the admission chunk alone reads as an absurd rate like `50000pp`.
-Once decoding `447pp 63tg 1.2s`: rates average the last five seconds of
-decode-step deltas (the engine's own per-chunk rates are averages since the
-request started, which lag the current speed), and the seconds count from the
-first token. The previous response's decode numbers stay on screen during a
-chained request's prefill until the new request's first token, then reset.
+server. The speed segment then updates live (~4 Hz), with the seconds in
+`compute/wait` form at every point: during prefill `455pp 1.3k/2.6k
+2.7/2.9s` — the average of the last few prefill batches (a batch is 4096
+tokens, ~9 s cold, so a batch count is the honest window here), the progress
+on the computed part of the prompt, and the engine's prefill clock (interpolated between batch reports) over the total wait since the request started, the gap being queueing and admission. The engine's progress `processed` field counts the cached prefix as resolved at admission, so the display subtracts `cached` — otherwise the admission chunk alone reads as an absurd rate like `50000pp`. Once decoding `447pp 5.8/5.9s 63tg 1.2s`: the engine's pair stays frozen on screen, rates average the last five seconds of decode-step deltas (the engine's own per-chunk rates are averages since the request started, which lag the current speed), and the decode seconds count from the first token. The previous response's decode numbers stay on screen during a chained request's prefill until the new request's first token, then reset.
 On completion the same windowed rates are kept, paired with the engine's
 `prompt_ms`/`ttft_ms`/`predicted_ms`; the client-side measurement above is
 not used on Radiance at all — a response whose engine reported no timings

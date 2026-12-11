@@ -57,16 +57,19 @@
  *   response's own numbers instead of the last response's: rates are
  *   averages over a recent window — the last few prefill batches, and the
  *   decode steps of the last five seconds — so they track the current speed
- *   rather than the request's average since start, and the elapsed seconds
- *   tick up from 0 through prefill and again through decode
- *   (`455pp 1.3k/2.6k 2.9s`, then `447pp 63tg 1.2s`). While prefill runs,
- *   the previous response's decode numbers stay on screen until this
- *   request's first token, so a chained request does not blank them for the
- *   whole wait. On completion the same windowed rates are kept, paired with
- *   the engine's own split of the wait. A Radiance response whose engine
- *   reported no timings at all keeps the last response's rates rather than
- *   inventing client-side ones. Any provider that is not Radiance keeps the
- *   behavior above unchanged: rates appear on `message_end` only.
+ *   rather than the request's average since start, and the seconds stay in
+ *   `compute/wait` form the whole way through — `455pp 1.3k/2.6k 2.7/2.9s`
+ *   while prefilling (prefill clock so far over total wait so far, the gap
+ *   being queueing and admission), `447pp 5.8/5.9s 63tg 1.2s` once decoding
+ *   (the engine's pair, frozen, with the decode seconds ticking). While
+ *   prefill runs, the previous response's decode numbers stay on screen
+ *   until this request's first token, so a chained request does not blank
+ *   them for the whole wait. On completion the same windowed rates are kept,
+ *   paired with the engine's own split of the wait. A Radiance response
+ *   whose engine reported no timings at all keeps the last response's rates
+ *   rather than inventing client-side ones. Any provider that is not
+ *   Radiance keeps the behavior above unchanged: rates appear on
+ *   `message_end` only.
  * - context usage shows used/window tokens, with the percentage in parens
  * - cost moves to the end of the line
  *
@@ -182,8 +185,10 @@ type Live = {
   decodeSamples: { t: number; r: number }[];
   /** Progress on the computed part of the prompt, from the latest chunk.
    *  `computed` is `processed - cached`: the engine counts the cached prefix
-   *  as resolved at admission, so only the difference is work in flight. */
-  progress?: { computed: number; total: number; cached: number; timeMs: number };
+   *  as resolved at admission, so only the difference is work in flight.
+   *  `clientMs` is the client clock at the chunk's receipt, to interpolate
+   *  the engine's clock between the ~9 s batch reports. */
+  progress?: { computed: number; total: number; cached: number; timeMs: number; clientMs: number };
   /** Previous progress sample, for the batch delta. */
   lastProgress?: { computed: number; timeMs: number };
   /** Previous `timings` counts, for the step delta. */
@@ -302,8 +307,10 @@ function formatSeconds(ms: number): string {
  * `total - cached` — the cached prefix is restored, not computed, and a
  * display over the whole prompt would barely move on a warm turn, which is
  * when the wait matters); once the first token has landed, the windowed
- * decode average. The elapsed seconds tick from 0 through the phase, so the
- * wait stays visible even between engine chunks.
+ * decode average, and the seconds in `compute/wait` form at every point: a
+ * prefilling request shows the engine's prefill clock interpolated between
+ * batch reports over the total wait so far, a decoding one the engine's
+ * frozen prefill pair with the decode seconds ticking.
  */
 function formatLive(
   l: Live,
@@ -322,14 +329,24 @@ function formatLive(
       (typeof cum === "number" && cum > 0 ? Math.round(cum) : undefined);
     const parts: string[] = [];
     if (prefillAvg !== undefined) parts.push(`${prefillAvg}pp`);
+    // The engine's pair, frozen once prefill completes: compute seconds over
+    // seconds to first token — the same decomposition the final line keeps.
+    const promptMs = engineTimings?.prompt_ms;
+    const ttft = engineTimings?.ttft_ms;
+    if (typeof promptMs === "number" && typeof ttft === "number") {
+      parts.push(`${formatSeconds(promptMs)}/${formatSeconds(ttft)}s`);
+    }
     if (tg !== undefined) parts.push(`${tg}tg`);
     if (pending?.firstTokenAt !== undefined) {
       parts.push(`${((now - pending.firstTokenAt) / 1000).toFixed(1)}s`);
     }
     return parts.join(" ");
   }
-  // Prefill: the elapsed seconds show even before the first batch completes —
-  // the wait itself is what is being watched.
+  // Prefill: the seconds in the same `compute/wait` form as everywhere else
+  // — the engine's prefill clock (interpolated between batch reports, since
+  // a cold batch takes ~9 s to report) over the total wait since the request
+  // started; the gap is queueing and admission. They show even before the
+  // first batch completes — the wait itself is what is being watched.
   const parts: string[] = [];
   const p = l.progress;
   if (p && p.total > p.cached) {
@@ -342,7 +359,15 @@ function formatLive(
     if (rate !== undefined) parts.push(`${rate}pp`);
     parts.push(`${formatTokens(p.computed)}/${formatTokens(compute)}`);
   }
-  if (pending) parts.push(`${((now - pending.startedAt) / 1000).toFixed(1)}s`);
+  if (pending) {
+    const elapsed = (now - pending.startedAt) / 1000;
+    if (p && p.total > p.cached) {
+      const prefillS = (p.timeMs + (now - p.clientMs)) / 1000;
+      parts.push(`${prefillS.toFixed(1)}/${elapsed.toFixed(1)}s`);
+    } else {
+      parts.push(`${elapsed.toFixed(1)}s`);
+    }
+  }
   // Decode carry-over: until this request decodes, keep the previous
   // response's decode numbers on screen — a chained request would otherwise
   // blank them for the whole prefill.
@@ -447,7 +472,7 @@ export default function (pi: ExtensionAPI) {
           if (live.prefillSamples.length > PREFILL_BATCH_WINDOW) live.prefillSamples.shift();
         }
         live.lastProgress = { computed, timeMs };
-        live.progress = { computed, total: p.total, cached, timeMs };
+        live.progress = { computed, total: p.total, cached, timeMs, clientMs: now };
       }
     }
     // Drop decode samples that fell out of the window.
