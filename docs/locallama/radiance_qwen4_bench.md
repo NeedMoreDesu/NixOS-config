@@ -362,11 +362,14 @@ then 128k without a restart - the sequence that failed once before):
   `weights-from-disk` is optimistic against a cold boot; nothing else held the
   card, the NVMe or the CPU.
 
-**Deployed 2026-12-10.** `home/radiance.nix` runs arm D: `gpu-memory-mib:
-12288` and `max-num-seqs: 3`, everything else as C. Arm D is not written by
-`radiance-bench configs` (which only writes a/b/c); `d.yaml` in the bench
-directory is `c.yaml` with those two keys changed, and `radiance --config
-d.yaml --check` passes.
+**Deployed 2026-12-10, reverted 2026-12-11.** `home/radiance.nix` ran arm D:
+`gpu-memory-mib: 12288` and `max-num-seqs: 3`, everything else as C. Arm D is
+not written by `radiance-bench configs` (which only writes a/b/c); `d.yaml` in
+the bench directory is `c.yaml` with those two keys changed, and `radiance
+--config d.yaml --check` passes. It was replaced on 2026-12-11 by 2 x 128k at a
+13 GiB cap: the third slot's KV/state came out of the expert slab, and on a
+heavy desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve, which
+starved the expert mover (see [radiance.md#gotchas](../radiance.md#gotchas)).
 
 ## What this measured, and what it did not
 

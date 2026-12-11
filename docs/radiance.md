@@ -6,15 +6,19 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 [`scripts/fetch-qwen4.sh`](../scripts/fetch-qwen4.sh). The service is a plain
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
-The deployed service runs **3 sequences of 128k at a 12 GiB budget** (arm D
-below): 393k retained tokens, so three concurrent long sessions. The batch
-measurements show 2 x 64k is 8 % faster on the eight short jobs and 1 x 128k has
-the best cold 128k TTFT, but 2 x 128k (arm C) was the shape that first held two
-long contexts, and the third slot measured *faster* with only two streams
-(+8.5 % against a same-day C) because the bigger budget puts 0.6 GiB more into
-the expert slab. All measurements, including the raw per-batch and per-request
-record, are in [the bench](locallama/radiance_qwen4_bench.md); the summary and
-reasoning are [below](#the-batching-measurements).
+The deployed service runs **2 sequences of 128k at a 13 GiB budget** (arm C's
+shape, with the cap raised): 262k retained tokens, so two long sessions. The
+batch measurements show 2 x 64k is 8 % faster on the eight short jobs and
+1 x 128k has the best cold 128k TTFT, but 2 x 128k is the shape that holds two
+long contexts. The third slot measured *faster* with two streams at 12 GiB
+(+8.5 % against a same-day C), but it is paid at startup whether or not it is
+used, and the deployment serves one agent thread at a time: with a heavy
+desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve and the smaller
+expert slab starved the expert mover on 2026-12-11 (see
+[gotchas](#gotchas)). All measurements, including the raw per-batch and
+per-request record, are in
+[the bench](locallama/radiance_qwen4_bench.md); the summary and reasoning are
+[below](#the-batching-measurements).
 
 ## Model and service
 
@@ -193,10 +197,12 @@ because the larger KV carve takes ~1 GiB from the expert slab.
 of the deployment is several concurrent long-context streams (262k retained
 tokens), and C was the only arm that held them. It costs 8 % on short jobs and
 23 s on a cold 128k first token against the alternatives. The follow-up below
-replaced it with **arm D** (3 x 128k at 12 GiB, 393k retained tokens), which is
-faster with two streams and holds a third. A one-sequence 128k config (arm A)
-remains the fastest way to serve a single long prompt; 2 x 64k (B) remains the
-fastest for the short-job workload.
+measured **arm D** (3 x 128k at 12 GiB, 393k retained tokens), faster with two
+streams and holding a third, and deployed it 2026-12-10. It was reverted on
+2026-12-11 to 2 x 128k at 13 GiB: the third slot's KV/state came out of the
+expert slab, and a heavy desktop left the 12 GiB carve only 71 % backed. A
+one-sequence 128k config (arm A) remains the fastest way to serve a single long
+prompt; 2 x 64k (B) remains the fastest for the short-job workload.
 
 Read the prompt-processing rows with their caveat: the measured batches reuse
 the same eight prompts, so from batch 1 on the 2048/4096-token prefix cache
@@ -327,21 +333,21 @@ client-side vs 893 server-side), so the footer can under-read there.
 
 ## Budgets and placement
 
-The service uses the arm D config (3 x 128k at 12 GiB); arm C's 2 x 128k
-ledger stays in the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)
+The service uses 2 x 128k at a 13 GiB cap; arm C's 2 x 128k and arm D's
+3 x 128k ledgers stay in the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)
 for comparison. The engine's own startup ledger is the source of truth; this is
 its shape on this host:
 
 | Item | Value | Why |
 | --- | --- | --- |
-| `max-num-seqs` | 3 | Sizes the KV carve and the state table: 2.71 GiB / 393k tokens / 3 slots. The third slot costs ~926 MiB of KV, and it is what the 12 GiB budget pays for first. |
-| `gpu-memory-mib` | 12288 | Cap on total card use, engine + desktop; the engine derives headroom (3.92 GiB) and subtracts Plasma's ~3.3 GiB. |
+| `max-num-seqs` | 2 | Sizes the KV carve and the state table: 1.81 GiB / 262k tokens / 2 slots. The deployment serves one agent thread at a time; the third slot cost ~926 MiB and was reverted 2026-12-11. |
+| `gpu-memory-mib` | 13312 | Cap on total card use, engine + desktop; headroom is 2.92 GiB. With a 4.16 GiB desktop the 1.81 GiB carve is backed at 100 % and the slab gets ~2.6 GiB. |
 | `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
-| `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55 GiB on D, 5.18 GiB on a same-day C; the 2 x 64k arm needed 4.0 GiB). |
+| `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55-5.18 GiB in the bench arms; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
 | `kv-cache-dtype` | i4r | Trained 4-bit KV on the 10 QSA layers; i8 at this context would need ~2x the VRAM. |
 | `state-cache-dtype` | f32 | f16 is refused by the qwen4exp plugin. |
-| `checkpoint-slots` / `checkpoint-interval` | 24 / 2048 | Hybrid recurrent snapshots; keep small to avoid KFD queue stalls. |
+| `checkpoint-slots` / `checkpoint-interval` | 24 / 2048 | Hybrid recurrent snapshots, 62.53 MiB a slot (1.47 GiB pinned host); keep small to avoid KFD queue stalls. |
 | `num-speculative-tokens` / `draft-window` | 2 / adaptive | The container ships an MTP drafter; 2 was fastest on the R9700. |
 | `max-num-batched-tokens` | 4096 | Prefill chunk; the activation arena is ~1.35 GiB at 128k (1.08 GiB at 64k). |
 | `thinking-token-budget` | 8192 | Engine default: ends the reasoning block at 8192 tokens and answers, so a client's `max_tokens` is never spent on thinking alone. pi sends its own level-dependent `thinking_budget_tokens` over the top. |
@@ -353,23 +359,28 @@ under it. Do not raise `host-pool-mib` to cover the SSD shortfall; the earlier
 startup attempt failed with "out of memory" doing exactly that.
 
 `gpu-memory-mib` is a cap on *total* card use, not on the engine's own
-allocation: the engine derives `gpu-headroom-mib = card - budget` (3.92 GiB at
-12 GiB) and subtracts the measured already-held memory (Plasma + code objects,
-~3.3 GiB) before splitting, so its pools get 8.6 GiB. The budget is explicit
-rather than `gpu-headroom-mib` because the headroom form would let the engine
-claim memory the desktop is already using. The KV carve is at 100 % of
-`max-num-seqs x max-model-len`; a larger budget can only grow the expert slab,
-and a larger *context* pool needs a shape change, not more VRAM.
+allocation: the engine derives `gpu-headroom-mib = card - budget` (2.92 GiB at
+13 GiB) and subtracts the measured already-held memory (Plasma + code objects)
+before splitting. With 4.16 GiB already held, claimable is ~7.2 GiB: the
+2.08 GiB static set leaves ~5.1 GiB elastic, the 1.81 GiB 2 x 128k carve is
+backed at 100 % and the slab gets ~2.6 GiB. The budget is explicit rather than
+`gpu-headroom-mib` because the headroom form would let the engine claim memory
+the desktop is already using. The KV carve is sized from
+`max-num-seqs x max-model-len`; once that is backed, more budget only grows the
+expert slab, and a larger *context* pool needs a shape change. The 12 GiB
+3 x 128k deployment did not have that property: a 4.16 GiB desktop left it at
+71 % backing (2.02 GiB / 278k tokens) and a 1.0 GiB slab, which is what the
+2026-12-11 revert and the cap raise address.
 
 ### Long context
 
-The deployed 3 x 128k config retains 393k tokens: three 128k sessions, or two
+The deployed 2 x 128k config retains 262k tokens: two 128k sessions, or one
 running plus a cached conversation's prefix. Cold first-token latency at this
 length is minutes, not seconds: 155.5 s for a 127k prompt on C, 132.5 s on the
 1 x 128k arm A (which keeps a larger expert slab). C streams ~1 GiB more experts
-from the SSD than A because its KV carve is 1.81 GiB instead of 925 MiB; D pays
-2.71 GiB of carve for the third slot but a 12 GiB budget leaves it 1.51 GiB of
-slab, more than C's 0.92 GiB (see the
+from the SSD than A because its KV carve is 1.81 GiB instead of 925 MiB; with
+the 13 GiB cap the slab is ~2.6 GiB, against 1.51 GiB for the 3 x 128k arm D at
+12 GiB and 0.92 GiB for a same-day C at 10.75 GiB (see the
 [bench](locallama/radiance_qwen4_bench.md#arm-d-three-slots-at-12-gib-measured-2026-12-10)).
 
 Decode was probed at 32k, 64k, 96k and 128k context with two streams and 512
