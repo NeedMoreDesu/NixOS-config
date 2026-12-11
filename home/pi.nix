@@ -1,7 +1,7 @@
 { ... }:
 {
-  # Pi model catalog for the local Qwen4/Radiance (8092) and Inkling (8089,
-  # 8091) services. assets/pi/models.json is policy; pi's own agent state
+  # Pi model catalog for the local Qwen4/Radiance (8092) service.
+  # assets/pi/models.json is policy; pi's own agent state
   # (auth, sessions, model cache) stays user-local under the same directory.
   # `force` re-links over hand edits.
   home.file.".pi/agent/models.json".source = ../assets/pi/models.json;

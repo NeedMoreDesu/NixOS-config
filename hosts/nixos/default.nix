@@ -24,9 +24,9 @@
 
   networking.hostName = "nixos";
 
-  # The local llama.cpp service mlocks the ~16 GB Inkling model so the desktop
-  # and opencode cannot evict its expert pages. The user manager starts with an
-  # 8 MiB memlock limit, so raise it for all user services.
+  # The local llama.cpp/Radiance services mlock large expert pools so the
+  # desktop and opencode cannot evict their model pages. The user manager
+  # starts with an 8 MiB memlock limit, so raise it for all user services.
   systemd.services."user@".overrideStrategy = "asDropin";
   systemd.services."user@".serviceConfig.LimitMEMLOCK = "infinity";
 

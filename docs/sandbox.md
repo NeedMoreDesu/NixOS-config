@@ -13,8 +13,8 @@ and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`, `nypi`/`nyvibe`,
 `-n|--network` keeps the host network namespace (needed for CDP); without it
 the box gets an egress-only pasta namespace. `-p|--port PORT` (repeatable, or
 comma-separated) adds that host-loopback TCP port to the box. This host sets
-`BOX_DEFAULT_PORTS=8088,8089,8090,8091,8092` in `hosts/nixos/bashrc.sh`, so
-`-p 1234` forwards 8088, 8089, 8090, 8091, 8092 and 1234. Relaxed mode always uses the host network,
+`BOX_DEFAULT_PORTS=8088,8090,8092` in `hosts/nixos/bashrc.sh`, so
+`-p 1234` forwards 8088, 8090, 8092 and 1234. Relaxed mode always uses the host network,
 so ports are inert there.
 
 `-d|--dir PATH` (repeatable) read-write-binds an extra host directory at the
@@ -25,19 +25,18 @@ entry; last one wins. Missing directories are an error.
 
 `nyoc` = `oc -s` with the short_summary prompt appended, so oc's flags work
 here too (`nyoc -l` selects the local Qwen4 model). The host
-`BOX_DEFAULT_PORTS` already forwards 8088/8089/8090/8091/8092, so no explicit
+`BOX_DEFAULT_PORTS` already forwards 8088/8090/8092, so no explicit
 `-p` is needed.
 `nypi` is the pi equivalent: `box -s pi` with the same prompt. It
-takes oc's box flags plus `-l`/`--local` (Qwen4) and `--ink` (Inkling Unbound)
+takes oc's box flags plus `-l`/`--local` (Qwen4)
 from `~/.pi/agent/models.json`.
 `nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -l` selects the local
-Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), `--ink` selects Inkling
-Unbound, and `oc -h` prints `oc`'s help followed by opencode's help.
+Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), and `oc -h` prints `oc`'s
+help followed by opencode's help.
 `p [box flags] [-l] [--] [pi args]` is the same thing for pi (no repo cd, no
-prompt). It takes oc's box flags, `-l` for Qwen4 and `--ink` for Inkling
-Unbound, defaults to
+prompt). It takes oc's box flags and `-l` for Qwen4, defaults to
 `BOX_GUI=${BOX_GUI:-1}` so pi can reach `wl-copy`, and always rw-binds `~/.pi`
 (models, auth, sessions) because project mode's HOME mask would hide it.
 `p -h` prints `p`'s help followed by pi's help. Remember pi's own `-p`
@@ -71,8 +70,7 @@ attaching to the host's dedicated Chromium (see
   unless `BOX_GUI=1`.
 - Network is egress-only pasta; each `BOX_DEFAULT_PORTS`/`-p|--port`
   entry forwards that host-loopback TCP port into the box (this host:
-  8088 llama-embed, 8089 llama-inkling, 8090 llama-vl, 8091
-  llama-inkling-unbound).
+  8088 llama-embed, 8090 llama-vl, 8092 radiance-qwen4).
 - Refuses a `$PWD` that is (or is an ancestor of) a special mount/masked
   path: `$HOME`, `/tmp`, `/dev`, `/dev/shm`, `/proc`, `/sys`,
   `/var/log/journal`, `/run/log/journal`, `/run/user/$UID` — the workspace
@@ -124,8 +122,7 @@ debugging value outweighs that.
   the agent browser. Each `BOX_DEFAULT_PORTS`/`-p|--port` entry replaces
   that port's `-T none` with a single guest→host-loopback TCP hole (repeat
   `-p` or pass a comma-separated list; this host defaults to
-  8088,8089,8090,8091,8092 for llama-embed, llama-inkling, llama-vl,
-  llama-inkling-unbound and radiance-qwen4). `-n` bypasses pasta, so ports
+  8088,8090,8092 for llama-embed, llama-vl and radiance-qwen4). `-n` bypasses pasta, so ports
   have no effect there.
 - Needs the `tun` module (`modules/networking.nix`); udev already ships the
   `/dev/net/tun` 0666 rule.
@@ -209,8 +206,8 @@ journal masked, and an egress-only pasta netns (`--no-map-gw --no-splice`);
 `-n` keeps the host netns for `ab`/CDP. pasta needs the `tun` module
 (`modules/networking.nix`). The deliberate exceptions are `/dev/kfd` for
 ROCm, read-only `~/models`, and the `-p|--port` loopback holes (this host
-defaults `BOX_DEFAULT_PORTS=8088,8089,8090,8091,8092` for llama-embed,
-llama-inkling, llama-vl, llama-inkling-unbound and radiance-qwen4); none expose the
+defaults `BOX_DEFAULT_PORTS=8088,8090,8092` for llama-embed,
+llama-vl and radiance-qwen4); none expose the
 host filesystem, D-Bus or the journal.
 
 Separately, each agent-browser session daemon opened a random loopback

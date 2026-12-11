@@ -14,15 +14,12 @@
     }
   },
   // Local models. Qwen4-35B-A3B is served by the radiance-qwen4 user service
-  // (home/radiance.nix, port 8092); Inkling 2 Mini by llama-inkling (8089)
-  // and its uncensored Unbound v3 variant by llama-inkling-unbound (8091).
-  // No auth: host loopback only. These use opencode's legacy provider entry:
-  // `providers` with package/settings failed to resolve the model on 1.19.6,
-  // while provider/npm works. Inkling vision comes through the mmproj, which
-  // stays in host RAM; image inputs are accepted but slow. `oc -l` and
-  // `ai on -l` select Qwen4; Inkling remains selectable by name. Qwen4's
-  // vision tower stays in host RAM (vision-tower-placement: ram), so images
-  // and short GIFs/video clips are accepted; text remains the fast path.
+  // (home/radiance.nix, port 8092). No auth: host loopback only. These use
+  // opencode's legacy provider entry: `providers` with package/settings
+  // failed to resolve the model on 1.19.6, while provider/npm works.
+  // `oc -l` and `ai on -l` select Qwen4. Qwen4's vision tower stays in host
+  // RAM (vision-tower-placement: ram), so images and short GIFs/video clips
+  // are accepted; text remains the fast path.
   "provider": {
     "radiance-qwen4": {
       "npm": "@ai-sdk/openai-compatible",
@@ -44,54 +41,6 @@
           "limit": {
             "context": 131072,
             "output": 16384
-          }
-        }
-      }
-    },
-    "inkling": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Inkling 2 Mini (original, local)",
-      "options": {
-        "baseURL": "http://127.0.0.1:8089/v1",
-        "apiKey": "local"
-      },
-      "models": {
-        "inkling-2-mini": {
-          "name": "Inkling 2 Mini UD-Q4_K_M (original)",
-          "attachment": true,
-          "modalities": {
-            "input": [ "text", "image" ],
-            "output": [ "text" ]
-          },
-          "tool_call": true,
-          "reasoning": true,
-          "limit": {
-            "context": 262144,
-            "output": 8192
-          }
-        }
-      }
-    },
-    "inkling-unbound": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Inkling 2 Mini Unbound (local)",
-      "options": {
-        "baseURL": "http://127.0.0.1:8091/v1",
-        "apiKey": "local"
-      },
-      "models": {
-        "inkling-2-mini-unbound": {
-          "name": "Inkling 2 Mini Unbound v3 Q4_K_M",
-          "attachment": true,
-          "modalities": {
-            "input": [ "text", "image" ],
-            "output": [ "text" ]
-          },
-          "tool_call": true,
-          "reasoning": true,
-          "limit": {
-            "context": 262144,
-            "output": 8192
           }
         }
       }

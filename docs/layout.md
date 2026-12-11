@@ -8,7 +8,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | --- | --- |
 | `flake.nix` | Inputs and `mkHost` / `nixosConfigurations.<name>`. See [pins](pins.md) and [hosts](hosts.md). |
 | `rebuild.sh` | Flake rebuild one-liner. See [rebuild](rebuild.md). |
-| `patches/` | Local package patches. `keyd-release-on-remove.patch` releases held keys on device removal; `llama-cuda-pool-pinned-only.patch` makes the HIP buffer pool keep only graph-pinned buffers. See [keyboard](keyboard.md) and [inkling](inkling.md). |
+| `patches/` | Local package patches. `keyd-release-on-remove.patch` releases held keys on device removal. See [keyboard](keyboard.md). |
 | `docs/` | This manual. `docs/history/` holds closed/removed setups. |
 
 ## `shell/`
@@ -44,8 +44,6 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | Path | Purpose |
 | --- | --- |
 | `box-tty-watch.c` / `.nix` | In-box TTY resize watcher. See [sandbox](sandbox.md). |
-| `llama-cpp-unsloth.nix` | Unsloth llama.cpp prebuilt for Inkling (rollback fallback). See [inkling](inkling.md). |
-| `llama-cpp-unsloth-src.nix` | Deployed source build of the prebuilt's exact commit and TheRock toolchain, plus the pinned-only pool patch. See [inkling](inkling.md). |
 | `radiance.nix` | Radiance 2.8.0 source build against nixpkgs ROCm 7.2.4, gfx1201 HIP kernels. See [radiance](radiance.md). |
 
 ## `hosts/`
@@ -68,7 +66,7 @@ imports the rest.
 | `home/plasma.nix` | Plasma panel, top bar, shortcuts. See [plasma](plasma.md) and [keyboard](keyboard.md). |
 | `home/seance.nix` | `~/.config/seance/config.toml` → `assets/seance/config.toml`. See [seance](seance.md). |
 | `home/opencode.nix` | opencode config + agent-browser skill copy. See [agent browser](agent-browser.md). |
-| `home/pi.nix` | pi model catalog (`~/.pi/agent/models.json`) + extra themes. See [inkling](inkling.md) and [packages](packages.md). |
+| `home/pi.nix` | pi model catalog (`~/.pi/agent/models.json`) + extra themes. See [packages](packages.md). |
 | `home/emacs.nix` | Clones `~/.emacs.d` from the GitHub Prelude fork on first activation. |
 | `home/kwin-remax.nix` | Login sweep user unit → `assets/kwin-remax/remax.js`. See [plasma](plasma.md). |
 | `home/lock-layout.nix` | Forces the English XKB layout when the session locks. See [keyboard](keyboard.md#lock-screen-english-layout-homelock-layoutnix). |
@@ -86,7 +84,7 @@ Copied payloads, one directory per consuming unit.
 | --- | --- |
 | `assets/seance/config.toml` | Seance keybinds and settings. See [seance](seance.md). |
 | `assets/opencode/opencode.jsonc` | opencode permissions. See [sandbox](sandbox.md). |
-| `assets/pi/models.json` | pi model catalog for the local Inkling services. See [inkling](inkling.md). |
+| `assets/pi/models.json` | pi model catalog for the local Radiance service. See [radiance](radiance.md). |
 | `assets/pi/extensions/` | pi extensions (`status-line.ts`: compact footer), linked by name into `~/.pi/agent/extensions/`. See [packages](packages.md). |
 | `assets/pi/themes/` | Extra pi themes (`chrome-orchid.json`, `amethyst-mist.json`), linked by name into `~/.pi/agent/themes/`. See [packages](packages.md). |
 | `assets/kwin-remax/remax.js` | Login maximize sweep. See [plasma](plasma.md). |

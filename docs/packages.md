@@ -47,10 +47,9 @@ by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgs
 
 Adds the numtide binary cache (substituter) and installs `opencode` and
 `pi` (a terminal-based coding agent with multi-model support) from
-`llm-agents.nix`. Its local model catalog (Qwen4/Radiance on 8092, Inkling on
-8089/8091) is `assets/pi/models.json`, linked by `home/pi.nix`. `oc -l` /
-`nypi -l` select Qwen4; `--ink` selects Inkling Unbound. See [radiance](radiance.md)
-and [inkling](inkling.md).
+`llm-agents.nix`. Its local model catalog (Qwen4/Radiance on 8092) is
+`assets/pi/models.json`, linked by `home/pi.nix`. `oc -l` /
+`nypi -l` select Qwen4. See [radiance](radiance.md).
 
 `opencode` is 2.x, which is a client-server app: a per-user shared
 background server (`opencode service status`, disabled with `opencode
@@ -132,10 +131,10 @@ on the computed part of the prompt, and the engine's prefill clock (interpolated
 On completion the same windowed rates are kept, paired with the engine's
 `prompt_ms`/`ttft_ms`/`predicted_ms`; the client-side measurement above is
 not used on Radiance at all — a response whose engine reported no timings
-keeps the last response's rates. Any other endpoint (Inkling, lfm-vl, remote
+keeps the last response's rates. Any other endpoint (lfm-vl, remote
 providers) keeps the `message_end` behavior above unchanged.
 
-`pp` is only shown for models with a localhost base URL (Radiance, Inkling,
+`pp` is only shown for models with a localhost base URL (Radiance,
 lfm-vl). On remote providers the measurement is not prefill: the denominator is
 internet RTT plus routing/queueing, and cache accounting is unreliable —
 OpenRouter upstreams (notably DeepSeek) often report `cached_tokens` as 0 or

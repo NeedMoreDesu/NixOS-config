@@ -1,6 +1,13 @@
 # Inkling 2 Mini (local, Unsloth source build)
 
-**Status: implemented 2026-11-23; pinned-only HIP pool deployed 2026-11-25,
+**Status: removed 2026-12-11.** Both variants (`llama-inkling`, port 8089,
+and `llama-inkling-unbound`, port 8091) were retired: grossly outperformed by
+the Qwen4/Radiance service (8092) at the same resources. The services,
+fetch scripts, the pinned Unsloth llama.cpp builds and the pool patch are
+gone; the ~34 GB of weights under `~/models/inkling-2-mini*` can be deleted
+by hand. This page and the bench/issue records beside it are kept as history.
+
+**Was: implemented 2026-11-23; pinned-only HIP pool deployed 2026-11-25,
 made capture-safe with deferred frees 2026-11-26; mlock active after the
 2026-11-26 reboot. Uncensored Unbound v3 added 2026-11-28 as the default LLM.**
 Standard deployment is 256k context with working vision (projector kept in host
@@ -202,7 +209,7 @@ f16 attention. Long-context PPL could not be measured.
 The mmproj is not in that VRAM figure: `--no-mmproj-offload` keeps the F16 or
 BF16 projector (~610-640 MB) in host RAM. Text speed and VRAM are unchanged;
 only image requests are affected, and their encoding runs on the CPU (slow).
-Full measurements: [inkling_bench](locallama/inkling_bench.md). Stock
+Full measurements: [inkling_bench](inkling_bench.md). Stock
 llama.cpp's legacy HIP pool retains every freed graph buffer, so VRAM climbed
 during long prefills and stayed at the high-water until restart; it was never
 the context. The deployed source build applies
@@ -218,7 +225,7 @@ decode collapse (3-10 t/s) is gone. Deep-context stalls were a separate
 host-side problem: the 16 GB mmap'd expert set was evicted from page cache.
 `--load-mode mmap+mlock` plus `LimitMEMLOCK=infinity` on `user@.service` fixes
 it once the user manager has restarted. See
-[inkling_vram_cluttering_issue](locallama/inkling_vram_cluttering_issue.md).
+[inkling_vram_cluttering_issue](inkling_vram_cluttering_issue.md).
 
 The host box defaults include **8089** and **8091** (alongside 8088 for
 embeddings, 8090 for LFM2.5-VL and 8092 for Qwen4), so a `box` session can

@@ -70,7 +70,7 @@ let
         # Vision tower (~0.8-1 GiB BF16, 27 layers) stays in host RAM: images
         # and short videos/GIFs decode and encode on the host, nothing joins
         # the 13 GiB card budget, and the expert slab / KV carve are unchanged.
-        # The same pattern Inkling's mmproj uses. Audio is out of scope: this
+        # Audio is out of scope: this
         # model has no audio tower; a clip's audio track is ignored.
         vision-tower-placement: ram
         # PDF (and text) file parts: each page becomes its text and, for this

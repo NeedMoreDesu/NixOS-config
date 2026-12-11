@@ -20,7 +20,7 @@ behind a tmpfs holding only an allowlist: `~/nixos_config` and `~/temp`
 read-write, `~/models` read-only, `~/.pi`, nix/opencode state. Anything else
 under `$HOME` — `~/Documents`, and any `file://` flake input pointing outside
 the allowlist — is not there, and `sudo` is blocked ("no new privileges"). The
-host loopback ports 8088-8092 (the local AI services) are forwarded, so curl
+host loopback AI-service ports (8088, 8090, 8092) are forwarded, so curl
 reaches them even though the rest of the network is egress-only.
 
 **`nyx` (the rebuild) is `sudo bash rebuild.sh`: only the user runs it — you
@@ -67,11 +67,11 @@ live session. See [rebuild](docs/rebuild.md) and
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
-| [inkling](docs/inkling.md) | Local Inkling 2 Mini (26B MoE Q4, vision 256k, CPU projector, Unsloth source build with bounded HIP pool cache), original + Unbound v3 (default `-l`), manual `ai` toggle, opencode providers; no autostart. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
 | [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 2 x 128k / 13 GiB (one agent thread; 2 x 64k is faster on short jobs, 1 x 128k has the largest slab; the 3rd slot was +8.5 % with two streams but cost the slab and was reverted 2026-12-11), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
 
 `docs/history/` holds setups that are no longer present:
+[Inkling](docs/history/inkling.md),
 [Bluetooth paging](docs/history/bluetooth-reconnect.md),
 [Toshy](docs/history/toshy.md), [pasteboard](docs/history/pasteboard.md),
 [Aerion](docs/history/aerion.md).
@@ -105,8 +105,7 @@ Currently: `ideas/disk-encryption.md` (full-disk LUKS, deferred 2026-12-05).
 - XKB options are NixOS-managed (`modules/desktop.nix`) — don't use the
   Keyboard KCM. See [keyboard](docs/keyboard.md#kde-keyboard-kcm-hijacks-xkb-options-2026-11-08).
 - Don't run `agent-browser install`. See [agent browser](docs/agent-browser.md#do-not-run-agent-browser-install).
-- Local AI services (`llama-inkling`, `llama-inkling-unbound`, `llama-embed`,
-  `llama-vl`, `radiance-qwen4`) have **no autostart**; start them by name with
-  `ai on -l` / `ai on lfm` / `ai on qwen4`, stop with `ai off`. See
-  [inkling](docs/inkling.md) and [radiance](docs/radiance.md).
+- Local AI services (`llama-embed`, `llama-vl`, `radiance-qwen4`) have
+  **no autostart**; start them by name with `ai on -l` / `ai on lfm` /
+  `ai on qwen4`, stop with `ai off`. See [radiance](docs/radiance.md).
 - `stateVersion` is pinned in `hosts/nixos/default.nix` — never bump it.

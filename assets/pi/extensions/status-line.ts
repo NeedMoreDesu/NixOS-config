@@ -229,7 +229,7 @@ function windowMean(samples: { t: number; r: number }[], now: number): number | 
  * Radiance specifically: the local engine that accepts `timings_per_token`,
  * `return_progress` and `session_id` in the request body. Identified by its
  * documented port (8092) or a provider key naming it. Everything else — the
- * other local engines (Inkling, LFM-VL), remote providers — keeps the old
+ * other local engines (LFM-VL), remote providers — keeps the old
  * behavior exactly.
  */
 function isRadiance(ctx: any): boolean {

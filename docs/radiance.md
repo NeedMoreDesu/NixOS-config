@@ -94,8 +94,8 @@ The endpoint is wired into the local agent catalogs: `assets/pi/models.json`
 and `assets/opencode/opencode.jsonc` declare
 `radiance-qwen4/qwen4-35b-a3b-iq4r` (text-only, 131072 context, 16384 output).
 `oc -l`, `nyoc -l`, `nypi -l` and `p -l` select it, and `ai on -l` starts the
-unit; Inkling remains available with `--ink` / `ai on unbound`. Port 8092 is
-in the host's `BOX_DEFAULT_PORTS`, so sessions inside `box` reach it.
+unit. Port 8092
+is in the host's `BOX_DEFAULT_PORTS`, so sessions inside `box` reach it.
 
 ## The batching measurements
 

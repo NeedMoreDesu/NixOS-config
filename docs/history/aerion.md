@@ -157,14 +157,16 @@ Practical notes:
 ### Local model endpoints
 
 Summarization wants the chat model; the services have **no autostart**
-([inkling](../inkling.md), [embeddings](../embeddings.md), [lfm-vl](../lfm-vl.md)):
+([radiance](../radiance.md), [embeddings](../embeddings.md), [lfm-vl](../lfm-vl.md)):
 
 | Service | Port | Endpoint | Use |
 | --- | --- | --- | --- |
-| `llama-inkling-unbound` | 8091 | `/v1/chat/completions` | default summarizer (`ai on -l`) |
-| `llama-inkling` | 8089 | `/v1/chat/completions` | original model, same settings |
+| `radiance-qwen4` | 8092 | `/v1/chat/completions` | default summarizer (`ai on -l`) |
 | `llama-embed` | 8088 | `/v1/embeddings` | dedupe/cluster, thread-level semantic search (`ai on -e`) |
 | `llama-vl` | 8090 | `/v1/chat/completions` | scanned/image attachments (`ai on lfm`) |
+
+(The `llama-inkling`/`llama-inkling-unbound` services that used to sit here
+were removed 2026-12-11; see [inkling](inkling.md).)
 
 Only one LLM at a time fits in VRAM (~10 GiB each). A 256k context means a
 whole thread or a day of mail fits in one prompt, so per-mail calls are not
