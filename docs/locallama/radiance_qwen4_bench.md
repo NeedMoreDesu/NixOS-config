@@ -601,6 +601,21 @@ kept the state ladder. The failure mode to expect is the *live set* exceeding
 retained state checkpoint (2,048-token granularity) - and, at least once in
 this run, the ladder going before the pool did.
 
+**The store was never full, so more slots would not be the fix.** In every
+iteration of both arms `ckpt_refused: 0` and both `store_full` counters
+(`ckpt_evictions.store_full`, `snapshots_dropped.store_full`) stayed 0: every
+dropped snapshot was `retention`, i.e. the `checkpoint-policy:
+geometric-backoff` policy discarding it by choice. A 24-slot store already
+holds roughly four geometric ladders (~6 rungs each for a 63.5k session), and
+the two-slot arm ended each iteration with one usable rung (the 1-slot arm with
+a full 63,488). Doubling the slots would not change the shape either: with a
+doubling ladder the worst case is bounded by the space between rungs - up to
+half the context re-prefilled - not by how many sessions fit. Depth knobs that
+spend the same 62.53 MiB a slot differently are `checkpoint-dtype: bf16`
+(halves a slot), `checkpoint-dir:` (sparse file, a 2-slot pinned ring, NVMe on
+restore) and `checkpoint-policy: keep-all` with slots sized for a dense ladder
+(31 for 63.5k, 64 for 128k).
+
 Caveats: three iterations per arm, one side-session shape (499 prompt tokens,
 one image); `checkpoint-slots` was 24 and `prefix-cache-mib` 2048 throughout
 (the deployment's values); the image turn cost 0.63-1.13 s TTFT including
