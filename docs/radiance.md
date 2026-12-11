@@ -51,6 +51,41 @@ level-dependent value — `compat.thinkingTokenBudgetField:
 block that ends in one token (`` here) for the budget to apply, and a
 request's own value wins over this default.
 
+### Sampling
+
+The service runs Qwen4's recommended **thinking-mode** set: `temp: 1.0`,
+`top-p: 0.95`, `top-k: 20`, `min-p: 0.0`, `presence-penalty: 0.0`,
+`repetition-penalty: 1.0`. That is the card's set verbatim (it also lists the
+non-thinking set, `0.7 / 0.80 / 20 / 0` plus `presence_penalty: 1.5`, for
+requests that turn thinking off). Neither `assets/pi/models.json` nor
+`assets/opencode/opencode.jsonc` sends sampling parameters, so this YAML
+decides every local Qwen4 request; pi's `compat` only covers the thinking
+budget.
+
+The container already carries the same three numbers as `generation.*`
+metadata (`temperature 1`, `top_p 0.95`, `top_k 20`, `do_sample 1`), and
+Radiance's resolution order is `generation-config:` → `<model>.generation.json`
+→ the container's metadata → built-in defaults, with the YAML keys overriding
+all of them. They are pinned in `home/radiance.nix` anyway so a container rev
+that drops the metadata cannot silently change the deployed sampler; the
+penalty pair is the card's neutral value, pinned for the same reason.
+
+Until 2026-12-11 the unit ran `temp: 0`, `top-p: 1.0`, `top-k: 0` — the bench's
+determinism setting (see the batching tables, all measured at `temp: 0`),
+inherited by the service when it was created and never a deployment decision.
+Greedy decoding is what Qwen's cards warn against (Qwen3: "DO NOT use greedy
+decoding, as it can lead to performance degradation and endless repetitions"; Qwen4 keeps `do_sample: true`, `temperature 1.0` in its own
+`generation_config.json`).
+
+One Radiance-specific trap: `top-k: 0` is **not** "off" — the engine's flag
+docs call it "the 1024 most likely tokens, the sampler's candidate width". At
+`temp: 0` that did not matter (argmax ignores it); with `temp: 1.0` the
+recommended `top-k: 20` is what keeps the candidate set narrow. `draft-coupling`
+stays at its default (`off`); the flag only has an effect on sampled requests
+("more accepted drafts on sampled requests, the same output law"), so it became a
+candidate to measure alongside `num-speculative-tokens: 2` only now that the
+service samples at all.
+
 The endpoint is wired into the local agent catalogs: `assets/pi/models.json`
 and `assets/opencode/opencode.jsonc` declare
 `radiance-qwen4/qwen4-35b-a3b-iq4r` (text-only, 131072 context, 16384 output).

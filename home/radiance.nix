@@ -63,10 +63,23 @@ let
         checkpoint-interval: 2048
         num-speculative-tokens: 2
         draft-window: adaptive
-        temp: 0
-        top-p: 1.0
-        top-k: 0
+        # Qwen4's card: thinking mode is temp 1.0, top_p 0.95, top_k 20,
+        # min_p 0, presence_penalty 0, repetition_penalty 1. The container's own
+        # generation.* metadata carries the first three (the engine resolves
+        # them when these are unset), but they are pinned here so the deployed
+        # sampler does not depend on the container rev. The old values
+        # (temp 0 / top-p 1.0 / top-k 0) were the bench's determinism setting,
+        # never a deployment decision. Note top-k: 0 in Radiance is *not* off:
+        # it is the 1024 most likely tokens, the sampler's candidate width, which
+        # is why raising temp without top-k 20 would widen the candidate set
+        # rather than sample the recommended one. For non-thinking requests the
+        # card asks 0.7 / 0.80 / 20 / 0 plus presence_penalty 1.5.
+        temp: 1.0
+        top-p: 0.95
+        top-k: 20
         min-p: 0.0
+        presence-penalty: 0.0
+        repetition-penalty: 1.0
         thinking-token-budget: 8192
   '';
 in
