@@ -363,11 +363,15 @@ function formatLive(
   const p = l.progress;
   if (p && p.total > p.cached) {
     const compute = p.total - p.cached;
-    const rate =
+    // While nothing has been computed yet (no finished batch, no progress
+    // past the cached prefix), keep the previous response's pp on screen
+    // instead of printing an absurd `0pp(0%)`.
+    const measured =
       prefillAvg ??
       (p.computed > 0 && p.timeMs > 0
         ? Math.round(p.computed / (p.timeMs / 1000))
         : undefined);
+    const rate = measured ?? rates.prefill;
     const pct = Math.round((p.computed / compute) * 100);
     parts.push(rate !== undefined ? `${rate}pp(${pct}%)` : `${formatTokens(p.computed)}pp(${pct}%)`);
   }
