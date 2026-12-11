@@ -63,6 +63,12 @@ let
         checkpoint-interval: 2048
         num-speculative-tokens: 2
         draft-window: adaptive
+        # Vision tower (~0.8-1 GiB BF16, 27 layers) stays in host RAM: images
+        # and short videos/GIFs decode and encode on the host, nothing joins
+        # the 12 GiB card budget, and the expert slab / KV carve are unchanged.
+        # The same pattern Inkling's mmproj uses. Audio is out of scope: this
+        # model has no audio tower; a clip's audio track is ignored.
+        vision-tower-placement: ram
         # Qwen4's card: thinking mode is temp 1.0, top_p 0.95, top_k 20,
         # min_p 0, presence_penalty 0, repetition_penalty 1. The container's own
         # generation.* metadata carries the first three (the engine resolves

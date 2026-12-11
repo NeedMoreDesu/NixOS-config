@@ -20,7 +20,9 @@
   // `providers` with package/settings failed to resolve the model on 1.19.6,
   // while provider/npm works. Inkling vision comes through the mmproj, which
   // stays in host RAM; image inputs are accepted but slow. `oc -l` and
-  // `ai on -l` select Qwen4; Inkling remains selectable by name.
+  // `ai on -l` select Qwen4; Inkling remains selectable by name. Qwen4's
+  // vision tower stays in host RAM (vision-tower-placement: ram), so images
+  // and short GIFs/video clips are accepted; text remains the fast path.
   "provider": {
     "radiance-qwen4": {
       "npm": "@ai-sdk/openai-compatible",
@@ -32,9 +34,9 @@
       "models": {
         "qwen4-35b-a3b-iq4r": {
           "name": "Qwen4-35B-A3B IQ4R-V4 (3 x 128k)",
-          "attachment": false,
+          "attachment": true,
           "modalities": {
-            "input": [ "text" ],
+            "input": [ "text", "image" ],
             "output": [ "text" ]
           },
           "tool_call": true,

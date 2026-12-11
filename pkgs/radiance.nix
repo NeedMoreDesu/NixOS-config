@@ -6,6 +6,7 @@
   ninja,
   pkg-config,
   rocmPackages,
+  ffmpeg,
 }:
 
 # Radiance 2.8.0, the RDNA4 inference engine Qwen4-35B-A3B ships as .rad containers
@@ -40,6 +41,9 @@ stdenv.mkDerivation (finalAttrs: {
     rocmPackages.rocm-runtime
     rocmPackages.rocm-device-libs
     rocmPackages.hipcc
+    # The libav* dev files CMake's RAD_WITH_FFMPEG pkg-checks against; the
+    # decoded-media path is host-side decode, so no device TU changes.
+    ffmpeg
   ];
 
   # The ROCm binaries carry their own libstdc++/glibc expectations; keep the
@@ -96,8 +100,11 @@ stdenv.mkDerivation (finalAttrs: {
     "-DCMAKE_HIP_COMPILER=${rocmPackages.llvm.rocm-toolchain}/bin/clang++"
     "-DRAD_WITH_HIP=ON"
     "-DRAD_GPU_TARGETS=gfx1201"
-    # Text only: no vision/PDF/media decoding path is part of this deployment.
-    "-DRAD_WITH_FFMPEG=OFF"
+    # Explicit ON, not AUTO: AUTO would let a build silently lose the media
+    # decode path (images/short-video/GIF frames), which is the failure this
+    # deployment already hit once. ON without the libav libs is a hard CMake
+    # error, so ffmpeg in buildInputs makes the flag fail loudly if dropped.
+    "-DRAD_WITH_FFMPEG=ON"
     "-DRAD_BUILD_TESTS=OFF"
   ];
 
