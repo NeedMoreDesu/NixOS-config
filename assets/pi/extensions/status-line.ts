@@ -53,16 +53,20 @@
  *   with the pi session's name or id (`session_id`), which the engine echoes
  *   per request on `/stats` and names on its dashboard — so the numbers are
  *   attributable to this session even with other sessions sharing the
- *   server. While a response is in flight the speed segment then shows live
- *   numbers instead of the last response's: during prefill the computed
- *   tokens/s so far and the progress on the computed part of the prompt
- *   (`455pp 1.3k/2.6k`), once decoding the running engine rates
- *   (`447pp 63tg`). Both come from
- *   the engine's own per-chunk data; nothing is measured client-side while
- *   streaming. Any provider that is not Radiance — and Radiance responses
- *   before their first chunk — keep the behavior above unchanged: rates
- *   appear on `message_end`, from the final `timings` or the client-side
- *   measurement.
+ *   server. While a response is in flight the speed segment then shows this
+ *   response's own numbers instead of the last response's: rates are
+ *   averages over a recent window — the last few prefill batches, and the
+ *   decode steps of the last five seconds — so they track the current speed
+ *   rather than the request's average since start, and the elapsed seconds
+ *   tick up from 0 through prefill and again through decode
+ *   (`455pp 1.3k/2.6k 2.9s`, then `447pp 63tg 1.2s`). While prefill runs,
+ *   the previous response's decode numbers stay on screen until this
+ *   request's first token, so a chained request does not blank them for the
+ *   whole wait. On completion the same windowed rates are kept, paired with
+ *   the engine's own split of the wait. A Radiance response whose engine
+ *   reported no timings at all keeps the last response's rates rather than
+ *   inventing client-side ones. Any provider that is not Radiance keeps the
+ *   behavior above unchanged: rates appear on `message_end` only.
  * - context usage shows used/window tokens, with the percentage in parens
  * - cost moves to the end of the line
  *
@@ -128,6 +132,7 @@ type EngineTimings = {
   cache_n?: number;
   prompt_ms?: number;
   prompt_per_second?: number;
+  predicted_n?: number;
   predicted_ms?: number;
   predicted_per_second?: number;
   ttft_ms?: number;
@@ -162,20 +167,47 @@ type Pending = {
 /**
  * Live data for the response in flight, from Radiance's per-chunk extras:
  * `timings_per_token` puts the engine's `timings` (so far) on every chunk,
- * `return_progress` sends prefill progress chunks. Absent until the engine
- * reports something — a prefill whose first batch has not landed yet, or a
- * non-Radiance endpoint, has neither.
+ * `return_progress` sends prefill progress chunks. Rates are not taken as
+ * the engine reports them — those are averages since the request started —
+ * but sampled from the delta between successive chunks, so a recent window
+ * can be averaged instead: the last few prefill batches, and the decode
+ * steps of the last few seconds. The prefill memory is cleared when a new
+ * request starts; the finished response's decode numbers stay on screen
+ * until the new request's first token (see `formatLive`).
  */
 type Live = {
-  /** Prefill progress: computed tokens so far over the prompt, engine clock. */
-  progress?: { processed: number; total: number; cached: number; timeMs: number };
-  /** Engine `prompt_per_second` / `predicted_per_second` so far. */
-  prefillRate?: number;
-  decodeRate?: number;
+  /** Rate of each finished prefill batch, tokens/s; the last few kept. */
+  prefillSamples: number[];
+  /** Decode-step rates (tokens/s), with the client clock of each sample. */
+  decodeSamples: { t: number; r: number }[];
+  /** Progress on the computed part of the prompt, from the latest chunk.
+   *  `computed` is `processed - cached`: the engine counts the cached prefix
+   *  as resolved at admission, so only the difference is work in flight. */
+  progress?: { computed: number; total: number; cached: number; timeMs: number };
+  /** Previous progress sample, for the batch delta. */
+  lastProgress?: { computed: number; timeMs: number };
+  /** Previous `timings` counts, for the step delta. */
+  lastTimings?: { predictedN: number; predictedMs: number };
 };
 
 /** How often a live re-render may fire; the engine streams token by token. */
 const LIVE_RENDER_INTERVAL_MS = 250;
+/** Prefill batches to average. A cold batch is ~4096 tokens (~9 s on this
+ *  engine), so a batch count is the honest window for prefill; a wall-clock
+ *  one would often hold nothing between batches. */
+const PREFILL_BATCH_WINDOW = 3;
+/** Decode steps to average. A step is a token or two, so here the
+ *  wall-clock window is the honest one. */
+const DECODE_WINDOW_MS = 5000;
+
+function mean(xs: number[]): number | undefined {
+  if (xs.length === 0) return undefined;
+  return Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
+}
+
+function windowMean(samples: { t: number; r: number }[], now: number): number | undefined {
+  return mean(samples.filter((s) => now - s.t <= DECODE_WINDOW_MS).map((s) => s.r));
+}
 
 /**
  * Radiance specifically: the local engine that accepts `timings_per_token`,
@@ -264,30 +296,62 @@ function formatSeconds(ms: number): string {
 }
 
 /**
- * The in-flight speed segment, all from the engine's per-chunk data: during
- * prefill, the computed tokens/s so far (`processed` over the engine's own
- * admission clock) and the progress on the computed part of the prompt
- * (`processed` over `total - cached` — the cached prefix is restored, not
- * computed, and a display over the whole prompt would barely move on a warm
- * turn, which is when the wait matters); once the first token has landed,
- * the running engine rates. Empty until the engine reports anything, so the
- * caller can fall back to the last response's rates.
+ * The in-flight speed segment, all from the engine's per-chunk data and this
+ * response's own samples: during prefill, the recent-batch average and the
+ * progress on the computed part of the prompt (`processed - cached` over
+ * `total - cached` — the cached prefix is restored, not computed, and a
+ * display over the whole prompt would barely move on a warm turn, which is
+ * when the wait matters); once the first token has landed, the windowed
+ * decode average. The elapsed seconds tick from 0 through the phase, so the
+ * wait stays visible even between engine chunks.
  */
-function formatLive(l: Live): string {
-  if (l.decodeRate !== undefined) {
-    const pp = l.prefillRate === undefined ? "" : `${l.prefillRate}pp `;
-    return `${pp}${l.decodeRate}tg`;
+function formatLive(
+  l: Live,
+  pending: Pending | undefined,
+  engineTimings: EngineTimings | undefined,
+  rates: Rates,
+): string {
+  const prefillAvg = mean(l.prefillSamples);
+  const now = performance.now();
+  if (l.lastTimings) {
+    // Decoding: the windowed step average, the engine's cumulative rate
+    // until a window of step deltas exists.
+    const cum = engineTimings?.predicted_per_second;
+    const tg =
+      windowMean(l.decodeSamples, now) ??
+      (typeof cum === "number" && cum > 0 ? Math.round(cum) : undefined);
+    const parts: string[] = [];
+    if (prefillAvg !== undefined) parts.push(`${prefillAvg}pp`);
+    if (tg !== undefined) parts.push(`${tg}tg`);
+    if (pending?.firstTokenAt !== undefined) {
+      parts.push(`${((now - pending.firstTokenAt) / 1000).toFixed(1)}s`);
+    }
+    return parts.join(" ");
   }
+  // Prefill: the elapsed seconds show even before the first batch completes —
+  // the wait itself is what is being watched.
+  const parts: string[] = [];
   const p = l.progress;
-  if (p && p.timeMs > 0) {
-    const compute = Math.max(p.total - p.cached, 0);
-    if (compute === 0) return ""; // fully cached: nothing computed to show
-    const done = Math.min(p.processed, compute);
-    if (done <= 0) return "";
-    const rate = Math.round(done / (p.timeMs / 1000));
-    return `${rate}pp ${formatTokens(done)}/${formatTokens(compute)}`;
+  if (p && p.total > p.cached) {
+    const compute = p.total - p.cached;
+    const rate =
+      prefillAvg ??
+      (p.computed > 0 && p.timeMs > 0
+        ? Math.round(p.computed / (p.timeMs / 1000))
+        : undefined);
+    if (rate !== undefined) parts.push(`${rate}pp`);
+    parts.push(`${formatTokens(p.computed)}/${formatTokens(compute)}`);
   }
-  return "";
+  if (pending) parts.push(`${((now - pending.startedAt) / 1000).toFixed(1)}s`);
+  // Decode carry-over: until this request decodes, keep the previous
+  // response's decode numbers on screen — a chained request would otherwise
+  // blank them for the whole prefill.
+  if (rates.decode !== undefined) {
+    parts.push(
+      `${rates.decode}tg${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`,
+    );
+  }
+  return parts.join(" ");
 }
 
 function formatRates(rates: Rates): string {
@@ -315,6 +379,8 @@ export default function (pi: ExtensionAPI) {
   // Live per-chunk data for the response in flight (Radiance only).
   let live: Live | undefined;
   let lastLiveRender = 0;
+  // Ticks the elapsed-seconds counters between engine chunks (Radiance only).
+  let liveTimer: ReturnType<typeof setInterval> | undefined;
 
   function renderLiveThrottled(): void {
     const now = performance.now();
@@ -341,23 +407,27 @@ export default function (pi: ExtensionAPI) {
   pi.on("provider_stream_event", (event) => {
     const data = (event as { data?: unknown }).data;
     const found = findTimings(data);
+    if (found) engineTimings = found;
+    if (!pending || !live) return;
+    const now = performance.now();
     if (found) {
-      engineTimings = found;
-      // With `timings_per_token` every chunk carries the engine's rates so
-      // far; keep them live for the footer while the response streams.
-      if (pending) {
-        live = live ?? {};
-        if (typeof found.prompt_per_second === "number") {
-          live.prefillRate = Math.round(found.prompt_per_second);
+      const n = found.predicted_n;
+      const ms = found.predicted_ms;
+      if (typeof n === "number" && typeof ms === "number") {
+        const prev = live.lastTimings;
+        // A step's own rate: the delta between this chunk and the previous
+        // one, not the engine's average since the first token.
+        if (prev && n > prev.predictedN && ms > prev.predictedMs) {
+          live.decodeSamples.push({
+            t: now,
+            r: ((n - prev.predictedN) / (ms - prev.predictedMs)) * 1000,
+          });
         }
-        if (typeof found.predicted_per_second === "number" && found.predicted_per_second > 0) {
-          live.decodeRate = Math.round(found.predicted_per_second);
-        }
-        renderLiveThrottled();
+        live.lastTimings = { predictedN: n, predictedMs: ms };
       }
     }
     const progress = (data as { prompt_progress?: unknown } | undefined)?.prompt_progress;
-    if (pending && progress && typeof progress === "object") {
+    if (progress && typeof progress === "object") {
       const p = progress as {
         processed?: unknown;
         total?: unknown;
@@ -365,23 +435,46 @@ export default function (pi: ExtensionAPI) {
         time_ms?: unknown;
       };
       if (typeof p.processed === "number" && typeof p.total === "number") {
-        live = live ?? {};
-        live.progress = {
-          processed: p.processed,
-          total: p.total,
-          cached: typeof p.cache === "number" ? p.cache : 0,
-          timeMs: typeof p.time_ms === "number" ? p.time_ms : 0,
-        };
-        renderLiveThrottled();
+        const cached = typeof p.cache === "number" ? p.cache : 0;
+        const timeMs = typeof p.time_ms === "number" ? p.time_ms : 0;
+        // `processed` includes the cached prefix — the engine counts it as
+        // resolved at admission — so the computed tail is the only thing a
+        // rate or a progress display should be measured over.
+        const computed = Math.max(0, Math.min(p.processed - cached, p.total - cached));
+        const prev = live.lastProgress;
+        if (prev && computed > prev.computed && timeMs > prev.timeMs) {
+          live.prefillSamples.push(((computed - prev.computed) / (timeMs - prev.timeMs)) * 1000);
+          if (live.prefillSamples.length > PREFILL_BATCH_WINDOW) live.prefillSamples.shift();
+        }
+        live.lastProgress = { computed, timeMs };
+        live.progress = { computed, total: p.total, cached, timeMs };
       }
     }
+    // Drop decode samples that fell out of the window.
+    while (live.decodeSamples.length > 0 && now - live.decodeSamples[0].t > DECODE_WINDOW_MS) {
+      live.decodeSamples.shift();
+    }
+    renderLiveThrottled();
   });
 
-  pi.on("message_start", async (event) => {
+  pi.on("message_start", async (event, ctx) => {
     if (event.message?.role !== "assistant") return;
     pending = { startedAt: performance.now() };
     engineTimings = undefined;
-    live = undefined;
+    // Radiance only: a fresh window for this request, and a timer so the
+    // elapsed seconds keep ticking between engine chunks.
+    live = isRadiance(ctx) ? { prefillSamples: [], decodeSamples: [] } : undefined;
+    if (live) {
+      clearInterval(liveTimer);
+      liveTimer = setInterval(() => {
+        if (!pending) {
+          clearInterval(liveTimer);
+          liveTimer = undefined;
+          return;
+        }
+        requestRender?.();
+      }, LIVE_RENDER_INTERVAL_MS);
+    }
   });
 
   pi.on("message_update", async (event) => {
@@ -397,17 +490,61 @@ export default function (pi: ExtensionAPI) {
     const firstTokenAt = pending.firstTokenAt;
     const startedAt = pending.startedAt;
     const timings = engineTimings;
+    const l = live;
     pending = null;
     engineTimings = undefined;
     live = undefined;
+    clearInterval(liveTimer);
+    liveTimer = undefined;
     if (firstTokenAt === undefined) return;
+
+    const ttftMs = firstTokenAt - startedAt;
+
+    if (l && timings) {
+      // Radiance with engine timings: one measurement path, live and final
+      // alike. Speeds are the averages shown while streaming — the last few
+      // prefill batches, the last few seconds of decode steps; the seconds
+      // are the engine's own split of the wait. No client-side measurement:
+      // the engine's numbers are authoritative, and they are what was on
+      // screen while the response streamed.
+      rates.prefill =
+        mean(l.prefillSamples) ??
+        (typeof timings.prompt_per_second === "number"
+          ? Math.round(timings.prompt_per_second)
+          : undefined);
+      rates.computeMs = typeof timings.prompt_ms === "number" ? timings.prompt_ms : undefined;
+      rates.ttftMs = typeof timings.ttft_ms === "number" ? timings.ttft_ms : ttftMs;
+      // A tool-call-only response arrives as one chunk: its handful of output
+      // tokens over a sub-millisecond span is not a decode rate.
+      if (
+        hasProse(event.message) &&
+        typeof timings.predicted_ms === "number" &&
+        timings.predicted_ms >= 50
+      ) {
+        rates.decode =
+          windowMean(l.decodeSamples, performance.now()) ??
+          (typeof timings.predicted_per_second === "number" && timings.predicted_per_second > 0
+            ? Math.round(timings.predicted_per_second)
+            : undefined);
+        rates.decodeMs = timings.predicted_ms;
+      }
+      requestRender?.();
+      return;
+    }
+    if (l) {
+      // Radiance that reported no timings at all (a stream that died before
+      // the first chunk): keep the last response's rates rather than invent
+      // client-side ones — on Radiance the engine's numbers are the only
+      // honest ones.
+      requestRender?.();
+      return;
+    }
 
     // Usage is only populated at the end of the stream, so this is the only
     // place a prompt-processing rate can be measured. Remote providers are
     // excluded: their "pp" would be network latency and cache-accounting
     // noise, not prefill throughput.
     const local = isLocalEndpoint(modelEndpoint(ctx));
-    const ttftMs = firstTokenAt - startedAt;
     const engineRate =
       local && timings && typeof timings.prompt_per_second === "number"
         ? Math.round(timings.prompt_per_second)
@@ -474,10 +611,12 @@ export default function (pi: ExtensionAPI) {
           const parts: string[] = [];
           if (totals.input) parts.push(`↑${formatTokens(totals.input)}`);
           if (totals.output) parts.push(`↓${formatTokens(totals.output)}`);
-          // While a response streams, prefer the live engine numbers (Radiance);
-          // otherwise — and until the engine reports anything — keep showing the
-          // last response's rates.
-          const speed = (pending ? formatLive(live ?? {}) : "") || formatRates(rates);
+          // While a Radiance response streams, show its own live numbers;
+          // otherwise — and until the engine reports anything — keep showing
+          // the last response's rates.
+          const speed =
+            (pending && live ? formatLive(live, pending, engineTimings, rates) : "") ||
+            formatRates(rates);
           if (speed) parts.push(speed);
 
           let contextStr = "";
@@ -563,6 +702,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
+    clearInterval(liveTimer);
+    liveTimer = undefined;
     ctx.ui.setFooter(undefined);
   });
 }

@@ -124,13 +124,23 @@ response streams: the extension adds `timings_per_token` (the engine's
 every request, and tags it with the pi session's name or id (`session_id`),
 which the engine echoes per request on `/stats` and shows on its dashboard —
 so the numbers belong to this session even when other sessions share the
-server. The speed segment then updates live (throttled to ~4 Hz): during
-prefill `455pp 1.3k/2.6k` — computed tokens/s so far, and progress on the
-computed part of the prompt (`processed` over `total - cached`; the cached
-prefix is restored, not computed, and a display over the whole prompt would
-barely move on a warm turn, which is when the wait matters) — and once
-decoding `447pp 63tg`, the running engine rates. Any other endpoint (Inkling,
-lfm-vl, remote providers) keeps the `message_end` behavior above unchanged.
+server. The speed segment then updates live (~4 Hz, with elapsed seconds
+ticking between engine chunks): during prefill `455pp 1.3k/2.6k 2.9s` — the
+average of the last few prefill batches (a batch is 4096 tokens, ~9 s cold,
+so a batch count is the honest window here) and the progress on the computed
+part of the prompt. The engine's progress `processed` field counts the cached
+prefix as resolved at admission, so the display subtracts `cached` —
+otherwise the admission chunk alone reads as an absurd rate like `50000pp`.
+Once decoding `447pp 63tg 1.2s`: rates average the last five seconds of
+decode-step deltas (the engine's own per-chunk rates are averages since the
+request started, which lag the current speed), and the seconds count from the
+first token. The previous response's decode numbers stay on screen during a
+chained request's prefill until the new request's first token, then reset.
+On completion the same windowed rates are kept, paired with the engine's
+`prompt_ms`/`ttft_ms`/`predicted_ms`; the client-side measurement above is
+not used on Radiance at all — a response whose engine reported no timings
+keeps the last response's rates. Any other endpoint (Inkling, lfm-vl, remote
+providers) keeps the `message_end` behavior above unchanged.
 
 `pp` is only shown for models with a localhost base URL (Radiance, Inkling,
 lfm-vl). On remote providers the measurement is not prefill: the denominator is
