@@ -40,9 +40,20 @@ Thinking follows the container's chat template (on by default). The benchmark
 below sent `chat_template_kwargs: {enable_thinking: false}` because it wanted
 summaries, not reasoning traces; the service does not force it.
 
+The config closes a reasoning run at `thinking-token-budget: 8192` for every
+request that does not set its own: at that many reasoning tokens the block is
+ended and the answer follows, so one long reasoning run cannot spend the
+client's whole `max_tokens` and leave nothing (which ends at
+`finish_reason: length` with no answer). pi overrides it per request with a
+level-dependent value — `compat.thinkingTokenBudgetField:
+"thinking_budget_tokens"` in `assets/pi/models.json`, medium = 8192 — and its
+`maxTokens: 16384` leaves room for the answer. Radiance needs a reasoning
+block that ends in one token (`` here) for the budget to apply, and a
+request's own value wins over this default.
+
 The endpoint is wired into the local agent catalogs: `assets/pi/models.json`
 and `assets/opencode/opencode.jsonc` declare
-`radiance-qwen4/qwen4-35b-a3b-iq4r` (text-only, 131072 context, 8192 output).
+`radiance-qwen4/qwen4-35b-a3b-iq4r` (text-only, 131072 context, 16384 output).
 `oc -l`, `nyoc -l`, `nypi -l` and `p -l` select it, and `ai on -l` starts the
 unit; Inkling remains available with `--ink` / `ai on unbound`. Port 8092 is
 in the host's `BOX_DEFAULT_PORTS`, so sessions inside `box` reach it.
@@ -298,6 +309,7 @@ its shape on this host:
 | `checkpoint-slots` / `checkpoint-interval` | 24 / 2048 | Hybrid recurrent snapshots; keep small to avoid KFD queue stalls. |
 | `num-speculative-tokens` / `draft-window` | 2 / adaptive | The container ships an MTP drafter; 2 was fastest on the R9700. |
 | `max-num-batched-tokens` | 4096 | Prefill chunk; the activation arena is ~1.35 GiB at 128k (1.08 GiB at 64k). |
+| `thinking-token-budget` | 8192 | Engine default: ends the reasoning block at 8192 tokens and answers, so a client's `max_tokens` is never spent on thinking alone. pi sends its own level-dependent `thinking_budget_tokens` over the top. |
 
 `ttm.pages_limit` is 3,997,239 pages = **15.25 GiB** here, and it is the real
 limit on pinned memory (the amdgpu formula would allow more). The pinned host

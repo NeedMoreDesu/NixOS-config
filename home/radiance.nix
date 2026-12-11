@@ -30,6 +30,14 @@ let
   # `weights-disk-tier` is required because the 12 GiB VRAM budget + 10.5 GiB
   # host pool do not hold all 16.25 GiB of routed experts on 2.8.0 (4.55 GiB of
   # weights stream from the SSD).
+  #
+  # `thinking-token-budget` is the engine's default for requests that do not
+  # set their own: at N reasoning tokens the reasoning block is closed and the
+  # answer follows, so a client's max_tokens is not spent on thinking alone.
+  # pi sends its own level-dependent `thinking_budget_tokens` (medium = 8192,
+  # compat in assets/pi/models.json), so this value covers opencode, curl and
+  # anything else; without it one long reasoning run exhausts the whole
+  # max_tokens and the reply ends at `finish_reason: length` with no answer.
   radianceConfig = pkgs.writeText "radiance-qwen4.yaml" ''
     server:
       host: 127.0.0.1
@@ -59,6 +67,7 @@ let
         top-p: 1.0
         top-k: 0
         min-p: 0.0
+        thinking-token-budget: 8192
   '';
 in
 {

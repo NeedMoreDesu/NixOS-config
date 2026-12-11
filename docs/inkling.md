@@ -292,7 +292,7 @@ one does. Inkling vision is enabled, so each Inkling entry sets
 `attachment = true` and `modalities.input = [ "text", "image" ]`; image
 requests are accepted but the projector runs on the CPU, so expect them to be
 slow. `tool_call` and `reasoning` stay enabled. Inkling context is **262144**,
-output 8192; Qwen4 is text-only, **131072** context, output 8192. The API key
+output 8192; Qwen4 is text-only, **131072** context, output 16384. The API key
 is a dummy (local servers do not authenticate). `oc -l` / `nyoc -l` select
 Qwen4 (`radiance-qwen4/qwen4-35b-a3b-iq4r`); `--ink` selects Unbound
 (`inkling-unbound/inkling-2-mini-unbound`); the original is
@@ -308,7 +308,7 @@ session after changing capabilities/limits.
 (`radiance-qwen4/qwen4-35b-a3b-iq4r`); `--ink` selects Unbound
 (`inkling-unbound/inkling-2-mini-unbound`); `nypi -- --model
 inkling/inkling-2-mini` selects the original. Inkling context is **262144**,
-Qwen4 **131072**, output 8192. Start the matching service first, as above.
+Qwen4 **131072**, output 16384. Start the matching service first, as above.
 
 ## Verify
 

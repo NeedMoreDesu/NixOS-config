@@ -17,7 +17,10 @@
           "input": [ "text" ],
           "reasoning": true,
           "contextWindow": 131072,
-          "maxTokens": 8192
+          "maxTokens": 16384,
+          "compat": {
+            "thinkingTokenBudgetField": "thinking_budget_tokens"
+          }
         }
       ]
     },
