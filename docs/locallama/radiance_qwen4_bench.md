@@ -270,11 +270,12 @@ total_ms, prompt_tokens, completion_tokens, prompt_tps, decode_tps`).
 **Operational finding.** In an earlier accumulated run (32k first, then 64k
 without a server restart) the 64k warmup pair failed with
 `kv_exhausted` ("the step loop failed with pool or table exhausted") and the
-engine stopped the model. The KV carve is sized for 2 x 131k, but prefix-cache
-blocks and checkpoints from the preceding context were still held; restarting
-the engine cleared it. This did not recur with a fresh server per context, but
-it is a real risk for the 2x128k shape when long prefixes accumulate; restart
-`radiance-qwen4` if a request fails this way.
+engine stopped the model; restarting the engine cleared it. The later
+2026-12-11 journal shows the fatal line comes from the activation arena that
+was lent to the expert slab and could not be recalled (`mover: ... no free slot
+to move to`), not from KV tokens, and it recurs on 3 x 128k too; see
+[gotchas](../radiance.md#gotchas). It is a real risk for long agent sessions;
+restart `radiance-qwen4` if a request fails this way.
 
 ## Arm D: three slots at 12 GiB, measured 2026-12-10
 

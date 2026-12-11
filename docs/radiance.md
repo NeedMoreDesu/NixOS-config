@@ -479,10 +479,28 @@ nix build --impure --expr \
   which the pinned pools need.
 - A failed start writes the whole resolved ledger into the unit log
   (`journalctl --user -u radiance-qwen4`), including the exact reason.
-- With 3 x 128k, long prefixes accumulate in the KV/prefix tiers (the pool
-  holds 393k tokens over 3 state slots). One accumulated run on the 2 x 128k
-  shape (a 32k decode followed by a 64k pair without a restart) failed with
-  `kv_exhausted` and stopped the model; a fresh start cleared it, and it has not
-  recurred since, on either shape. If a request fails `the engine stopped on an
-  error and is not serving (pool or table exhausted)`, the engine reloads itself
-  after its drain and a 15 s retry, or run `ai r qwen4` to skip the wait.
+- **The 2026-12-11 stop was the expert mover, not KV exhaustion.** A single
+  cold 82,092-token prompt died on its first 2048-token prefill step:
+  `E rank 0: taking the arena back from the expert slab for a 2048-token step:
+  pool or table exhausted`, right after `mover: N unit(s) that gave their host
+  copy away found no free slot to move to`. The KV pool was the full 2.71 GiB /
+  393k tokens (100 % of the 3 x 128k carve); the activation arena (1.28 GiB at
+  128k) had been lent to the expert slab while the steps were small, and it
+  could not be recalled because the units holding it had given their host
+  copies away and had no free host-pool or slab slot. The same signature
+  appears 6 times: 2026-12-10 20:59/21:12/21:25 on 2 x 128k and 2026-12-11
+  14:22/17:19/19:23 on 3 x 128k, always a 74k-104k prompt at a ~2048-token
+  step. The engine's own shutdown summary said `file tier: ... Raise
+  --host-pool-mib`; the deployment moved to 2 x 128k at 13 GiB to give the slab
+  room, not to prove a host-pool fix (host RAM is the binding constraint). An
+  earlier note here blamed accumulated KV/prefix tiers; that misread the log.
+- `--vision-tower-placement ram` can refuse startup. The 852 MiB encoder tower
+  is pinned; with the other pinned pools and the 4 GiB `host-headroom-mib` it
+  needs ~18.8 GiB of MemAvailable. On 2026-12-11 with LibreWolf open the unit
+  crash-looped 177 times (`startup stopped: out of memory`, `... cannot be held
+  in host memory ... Use vram`). The check reads `MemAvailable` only, so swap
+  does not raise it; free host RAM, move the tower to `vram`, or lower
+  `host-headroom-mib` only with swap/zram as the cushion.
+- If the engine stops after an in-flight request (`the engine stopped on an
+  error and is not serving`), it reloads itself after its drain and a 15 s
+  retry, or run `ai r qwen4` to skip the wait.
