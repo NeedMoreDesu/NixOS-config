@@ -55,8 +55,9 @@
  *   attributable to this session even with other sessions sharing the
  *   server. While a response is in flight the speed segment then shows this
  *   response's own numbers instead of the last response's: rates are
- *   averages over a recent window — the last few prefill batches, and the
- *   decode steps of the last five seconds — so they track the current speed
+ *   averages over the last five seconds — prefill batches cut by their
+ *   finish time (one that started 9 s ago counts if it just finished), and
+ *   the decode steps of the same window — so they track the current speed
  *   rather than the request's average since start, and the seconds stay in
  *   `compute/wait` form the whole way through — `455pp 1.3kpp(50%) 2.7/2.9s`
  *   while prefilling (tokens computed so far with progress on the computed
@@ -176,14 +177,16 @@ type Pending = {
  * `return_progress` sends prefill progress chunks. Rates are not taken as
  * the engine reports them — those are averages since the request started —
  * but sampled from the delta between successive chunks, so a recent window
- * can be averaged instead: the last few prefill batches, and the decode
- * steps of the last few seconds. The prefill memory is cleared when a new
+ * can be averaged instead: the prefill batches that finished in the last
+ * five seconds, and the decode steps of the last five seconds. The prefill
+ * memory is cleared when a new
  * request starts; the finished response's decode numbers stay on screen
  * until the new request's first token (see `formatLive`).
  */
 type Live = {
-  /** Rate of each finished prefill batch, tokens/s; the last few kept. */
-  prefillSamples: number[];
+  /** Rate of each finished prefill batch (tokens/s), with the client clock
+   *  of its completion — the window cuts by finish time. */
+  prefillSamples: { t: number; r: number }[];
   /** Decode-step rates (tokens/s), with the client clock of each sample. */
   decodeSamples: { t: number; r: number }[];
   /** Progress on the computed part of the prompt, from the latest chunk.
@@ -205,13 +208,13 @@ type Live = {
 
 /** How often a live re-render may fire; the engine streams token by token. */
 const LIVE_RENDER_INTERVAL_MS = 250;
-/** Prefill batches to average. A cold batch is ~4096 tokens (~9 s on this
- *  engine), so a batch count is the honest window for prefill; a wall-clock
- *  one would often hold nothing between batches. */
-const PREFILL_BATCH_WINDOW = 3;
-/** Decode steps to average. A step is a token or two, so here the
- *  wall-clock window is the honest one. */
-const DECODE_WINDOW_MS = 5000;
+/** Wall-clock averaging window for both rates. A prefill batch is sampled
+ *  when it finishes (~9 s for a cold one here), so its finish time is what
+ *  the window cuts by: a batch that started 9 s ago counts if it just
+ *  finished, one that finished 9 s ago does not. Between batch reports the
+ *  window can hold nothing; the display then falls back to the request's own
+ *  average so far. */
+const WINDOW_MS = 5000;
 
 function mean(xs: number[]): number | undefined {
   if (xs.length === 0) return undefined;
@@ -219,7 +222,7 @@ function mean(xs: number[]): number | undefined {
 }
 
 function windowMean(samples: { t: number; r: number }[], now: number): number | undefined {
-  return mean(samples.filter((s) => now - s.t <= DECODE_WINDOW_MS).map((s) => s.r));
+  return mean(samples.filter((s) => now - s.t <= WINDOW_MS).map((s) => s.r));
 }
 
 /**
@@ -310,7 +313,8 @@ function formatSeconds(ms: number): string {
 
 /**
  * The in-flight speed segment, all from the engine's per-chunk data and this
- * response's own samples: during prefill, the recent-batch average and the
+ * response's own samples: during prefill, the recent-batch average (window
+ * cut by batch finish time) and the
  * progress on the computed part of the prompt (`processed - cached` over
  * `total - cached` — the cached prefix is restored, not computed, and a
  * display over the whole prompt would barely move on a warm turn, which is
@@ -326,8 +330,8 @@ function formatLive(
   engineTimings: EngineTimings | undefined,
   rates: Rates,
 ): string {
-  const prefillAvg = mean(l.prefillSamples);
   const now = performance.now();
+  const prefillAvg = windowMean(l.prefillSamples, now);
   if (l.lastTimings) {
     // Decoding: the windowed step average, the engine's cumulative rate
     // until a window of step deltas exists.
@@ -478,17 +482,24 @@ export default function (pi: ExtensionAPI) {
         const computed = Math.max(0, Math.min(p.processed - cached, p.total - cached));
         const prev = live.lastProgress;
         if (prev && computed > prev.computed && timeMs > prev.timeMs) {
-          live.prefillSamples.push(((computed - prev.computed) / (timeMs - prev.timeMs)) * 1000);
-          if (live.prefillSamples.length > PREFILL_BATCH_WINDOW) live.prefillSamples.shift();
+          // Sampled at the batch's completion; the window cuts by that.
+          live.prefillSamples.push({
+            t: now,
+            r: ((computed - prev.computed) / (timeMs - prev.timeMs)) * 1000,
+          });
         }
         if (!live.firstProgress) live.firstProgress = { computed, timeMs };
         live.lastProgress = { computed, timeMs };
         live.progress = { computed, total: p.total, cached, timeMs, clientMs: now };
       }
     }
-    // Drop decode samples that fell out of the window.
-    while (live.decodeSamples.length > 0 && now - live.decodeSamples[0].t > DECODE_WINDOW_MS) {
+    // Drop samples that fell out of the window (prefill by batch finish,
+    // decode by step time).
+    while (live.decodeSamples.length > 0 && now - live.decodeSamples[0].t > WINDOW_MS) {
       live.decodeSamples.shift();
+    }
+    while (live.prefillSamples.length > 0 && now - live.prefillSamples[0].t > WINDOW_MS) {
+      live.prefillSamples.shift();
     }
     renderLiveThrottled();
   });
@@ -540,9 +551,9 @@ export default function (pi: ExtensionAPI) {
       // Radiance with engine timings: one measurement path, live and final
       // alike; the seconds are the engine's own split of the wait. The final
       // rates are whole-request averages — every prefill batch, every decode
-      // step — while the windows (last few batches, last few seconds) are
-      // only what streamed. No client-side invention: everything is
-      // measured off the engine's own counts.
+      // step — while the five-second windows are only what streamed. No
+      // client-side invention: everything is measured off the engine's own
+      // counts.
       // Prefill over the whole request: tokens computed from the first to
       // the last batch report, over the engine's clock across the same span.
       const fp = l.firstProgress;
@@ -553,7 +564,7 @@ export default function (pi: ExtensionAPI) {
           : undefined;
       rates.prefill =
         prefillAll ??
-        mean(l.prefillSamples) ??
+        windowMean(l.prefillSamples, performance.now()) ??
         (typeof timings.prompt_per_second === "number"
           ? Math.round(timings.prompt_per_second)
           : undefined);
