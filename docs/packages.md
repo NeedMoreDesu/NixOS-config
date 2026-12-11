@@ -118,6 +118,20 @@ do not blank out, which on local models means ~15 s of empty line). A response
 with no prose (a bare tool call arriving as one chunk) does not overwrite
 `tg`, which would otherwise read as an absurd rate like `8015tg`.
 
+Against Radiance specifically (port 8092), the wait itself is visible while a
+response streams: the extension adds `timings_per_token` (the engine's
+`timings` on every chunk) and `return_progress` (prefill progress chunks) to
+every request, and tags it with the pi session's name or id (`session_id`),
+which the engine echoes per request on `/stats` and shows on its dashboard —
+so the numbers belong to this session even when other sessions share the
+server. The speed segment then updates live (throttled to ~4 Hz): during
+prefill `455pp 1.3k/2.6k` — computed tokens/s so far, and progress on the
+computed part of the prompt (`processed` over `total - cached`; the cached
+prefix is restored, not computed, and a display over the whole prompt would
+barely move on a warm turn, which is when the wait matters) — and once
+decoding `447pp 63tg`, the running engine rates. Any other endpoint (Inkling,
+lfm-vl, remote providers) keeps the `message_end` behavior above unchanged.
+
 `pp` is only shown for models with a localhost base URL (Radiance, Inkling,
 lfm-vl). On remote providers the measurement is not prefill: the denominator is
 internet RTT plus routing/queueing, and cache accounting is unreliable —
