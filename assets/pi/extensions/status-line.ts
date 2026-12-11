@@ -65,8 +65,10 @@
  *   (the engine's pair, frozen, with the decode seconds ticking). While
  *   prefill runs, the previous response's decode numbers stay on screen
  *   until this request's first token, so a chained request does not blank
- *   them for the whole wait. On completion the same windowed rates are kept,
- *   paired with the engine's own split of the wait. A Radiance response
+ *   them for the whole wait. The windows are what stream: on completion the
+ *   final rates are averages over the whole request instead — every prefill
+ *   batch and every decode step of the response, not just the last window on
+ *   screen — paired with the engine's own split of the wait. A Radiance response
  *   whose engine reported no timings at all keeps the last response's rates
  *   rather than inventing client-side ones. Any provider that is not
  *   Radiance keeps the behavior above unchanged: rates appear on
@@ -194,6 +196,11 @@ type Live = {
   lastProgress?: { computed: number; timeMs: number };
   /** Previous `timings` counts, for the step delta. */
   lastTimings?: { predictedN: number; predictedMs: number };
+  /** First progress sample and first `timings` counts of the request: with
+   *  the last ones, the whole-request average (all prefill batches, all
+   *  decode steps) computed at `message_end`, past the on-screen windows. */
+  firstProgress?: { computed: number; timeMs: number };
+  firstTimings?: { predictedN: number; predictedMs: number };
 };
 
 /** How often a live re-render may fire; the engine streams token by token. */
@@ -450,6 +457,7 @@ export default function (pi: ExtensionAPI) {
             r: ((n - prev.predictedN) / (ms - prev.predictedMs)) * 1000,
           });
         }
+        if (!live.firstTimings) live.firstTimings = { predictedN: n, predictedMs: ms };
         live.lastTimings = { predictedN: n, predictedMs: ms };
       }
     }
@@ -473,6 +481,7 @@ export default function (pi: ExtensionAPI) {
           live.prefillSamples.push(((computed - prev.computed) / (timeMs - prev.timeMs)) * 1000);
           if (live.prefillSamples.length > PREFILL_BATCH_WINDOW) live.prefillSamples.shift();
         }
+        if (!live.firstProgress) live.firstProgress = { computed, timeMs };
         live.lastProgress = { computed, timeMs };
         live.progress = { computed, total: p.total, cached, timeMs, clientMs: now };
       }
@@ -529,12 +538,21 @@ export default function (pi: ExtensionAPI) {
 
     if (l && timings) {
       // Radiance with engine timings: one measurement path, live and final
-      // alike. Speeds are the averages shown while streaming — the last few
-      // prefill batches, the last few seconds of decode steps; the seconds
-      // are the engine's own split of the wait. No client-side measurement:
-      // the engine's numbers are authoritative, and they are what was on
-      // screen while the response streamed.
+      // alike; the seconds are the engine's own split of the wait. The final
+      // rates are whole-request averages — every prefill batch, every decode
+      // step — while the windows (last few batches, last few seconds) are
+      // only what streamed. No client-side invention: everything is
+      // measured off the engine's own counts.
+      // Prefill over the whole request: tokens computed from the first to
+      // the last batch report, over the engine's clock across the same span.
+      const fp = l.firstProgress;
+      const lastP = l.progress;
+      const prefillAll =
+        fp && lastP && lastP.computed > fp.computed && lastP.timeMs > fp.timeMs
+          ? Math.round(((lastP.computed - fp.computed) / (lastP.timeMs - fp.timeMs)) * 1000)
+          : undefined;
       rates.prefill =
+        prefillAll ??
         mean(l.prefillSamples) ??
         (typeof timings.prompt_per_second === "number"
           ? Math.round(timings.prompt_per_second)
@@ -548,7 +566,18 @@ export default function (pi: ExtensionAPI) {
         typeof timings.predicted_ms === "number" &&
         timings.predicted_ms >= 50
       ) {
+        // Decode over the whole request: all predicted tokens between the
+        // first and last chunk's timings, over their time span.
+        const ft = l.firstTimings;
+        const lt = l.lastTimings;
+        const decodeAll =
+          ft && lt && lt.predictedN > ft.predictedN && lt.predictedMs > ft.predictedMs
+            ? Math.round(
+                ((lt.predictedN - ft.predictedN) / (lt.predictedMs - ft.predictedMs)) * 1000,
+              )
+            : undefined;
         rates.decode =
+          decodeAll ??
           windowMean(l.decodeSamples, performance.now()) ??
           (typeof timings.predicted_per_second === "number" && timings.predicted_per_second > 0
             ? Math.round(timings.predicted_per_second)
