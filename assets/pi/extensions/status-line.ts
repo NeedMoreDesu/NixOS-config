@@ -368,9 +368,8 @@ function formatLive(
       (p.computed > 0 && p.timeMs > 0
         ? Math.round(p.computed / (p.timeMs / 1000))
         : undefined);
-    if (rate !== undefined) parts.push(`${rate}pp`);
     const pct = Math.round((p.computed / compute) * 100);
-    parts.push(`${formatTokens(p.computed)}pp(${pct}%)`);
+    parts.push(rate !== undefined ? `${rate}pp(${pct}%)` : `${formatTokens(p.computed)}pp(${pct}%)`);
   }
   if (pending) {
     const elapsed = (now - pending.startedAt) / 1000;
