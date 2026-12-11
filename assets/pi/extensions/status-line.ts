@@ -1,7 +1,7 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg/<decode>s <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg <decode>s <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
  * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
@@ -17,9 +17,9 @@
  *   by time from that first token to the end of the response.
  *
  *   `62/62.6s` is the engine's own decomposition of that wait: seconds of
- *   prefill compute / seconds to first token, and `<tg>/<decode>s` is the
- *   decode rate over the seconds it ran, so a whole turn's time is visible:
- *   `430pp 6.9/6.9s 31tg/104s` spent 6.9 s getting to the first token and
+ *   prefill compute / seconds to first token, and the `<decode>s` after `tg`
+ *   is how long the decode ran, so a whole turn's time is visible:
+ *   `430pp 6.9/6.9s 31tg 104s` spent 6.9 s getting to the first token and
  *   104 s generating. It comes from the `timings`
  *   object llama.cpp and Radiance put on every response (`prompt_ms`,
  *   `ttft_ms`), which is also where `pp` and `tg` come from when it is
@@ -203,7 +203,7 @@ function formatRates(rates: Rates): string {
   const tg =
     rates.decode === undefined
       ? ""
-      : `${rates.decode}tg${rates.decodeMs === undefined ? "" : `/${formatSeconds(rates.decodeMs)}s`}`;
+      : `${rates.decode}tg${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`;
   return [pp, split, tg].filter(Boolean).join(" ");
 }
 
