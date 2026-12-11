@@ -22,6 +22,10 @@ engine's understanding as a tool result inside the session (flow A). An
 experimental second endpoint returns *visuals* (the load-bearing frames or
 pages) as image blocks when the meaning alone is not enough (flow B).
 
+The interesting payloads are **documents (PDF) and media (video/GIF)**; the
+plain-text file path is a freebie the engine gives us and gets no special
+treatment here.
+
 ## Evidence (all gathered 2026-12-11)
 
 - **Video/GIF via the engine works.** `plans/radiance-qwen4-vision.md` smoke
@@ -49,6 +53,20 @@ pages) as image blocks when the meaning alone is not enough (flow B).
   nixpkgs has `pdfium`, `pdfium-binaries`, `pdfium-binaries-v8` (verified via
   `nix-instantiate --eval`). Which one carries `fpdfview.h` + `libpdfium.so`
   in the layout upstream wants is an implementation-time check.
+- **The `file` part serves exactly two families** (read from
+  `core/server/documents.cpp` at the pinned commit): PDF (by `%PDF` magic or
+  declared `application/pdf`) → the rad-pdf path; and **text files** — any
+  `text/*` MIME, plus `application/{json,xml,x-yaml,yaml,x-sh,javascript,sql,
+  toml,x-tex}`, plus a 45-extension whitelist (`txt md markdown rst csv tsv
+  json jsonl xml yaml yml toml ini cfg conf log html htm css tex sql sh py c
+  h cc cpp hpp cu hip rs go java kt js ts tsx jsx rb php pl lua swift m cs
+  r`), and valid UTF-8 is required; a data URL with no declared MIME is
+  accepted as text if its bytes are valid UTF-8. Text becomes one part under
+  a `--- name ---` header, no rendering. Anything else (non-UTF-8 binaries,
+  docx/xlsx/pptx — ZIP containers) is refused: *"a file of type X is not
+  served; send a PDF or a text file"*. **The server does the type
+  adjudication, so the extension only needs to separate media from
+  everything-else.**
 - **PDF semantics are good, per GUIDE.md "Files":** each page becomes a
   header (`--- report.pdf, page 3 of 12 ---`), a page picture drawn to a
   token budget (`document-page-tokens`, default 1568; `detail: low` = 512),
@@ -123,35 +141,38 @@ pages) as image blocks when the meaning alone is not enough (flow B).
   names are lower-risk than pi-doc-reader's same-name replacement; the
   built-in `read` error on a .mp4 already points at trying another tool):
 
-  1. **`omni_read`** (flow A, the workhorse). Params: `path` (required),
-     `prompt` (optional; default "Describe this file's content."),
+  1. **`omni_file_enquire`** (flow A, the workhorse). Params: `path`
+     (required), `prompt` (optional; default "Describe this file's content."),
      `detail` (optional, `auto|low|high`, passed to the file part).
-     Dispatch by sniffed content type (magic bytes first, extension second):
+     Routing is deliberately minimal — the extension separates *media* from
+     *everything else* and lets the engine adjudicate the rest:
      - `video/mp4`, `video/webm`, `video/quicktime`, … → `video_url` part
        with `data:<mime>;base64,…`.
      - `image/gif` → `video_url` part (the animated path — verified; an
        `image_url` part would show only the first frame). Animated WebP:
        try `video_url`, fall back to `image_url` if refused (checklist).
      - `image/png|jpeg|webp|bmp` → `image_url` part.
-     - `%PDF…` → `{"type":"file","file":{"filename":…,"file_data":"data:…"}}`
-       (needs `documents: true`; engine returns per-page text+picture).
-     - plain text by UTF-8 sniff → `file` part as well (engine turns text
-       files into one text part); but if the file is small and clearly code,
-       return an error pointing at `read` instead — the extension is for
-       media/documents, not source code.
-     - anything else (audio, archives, binaries) → error naming what was
-       tried; audio explicitly "this model has no audio tower".
+     - **everything else → `file` part** with the filename and a declared
+       data-URL MIME where we know one. The engine then does the real
+       dispatch (PDF → pages; whitelisted text → text part; anything else →
+       its own "not served" error, which we surface verbatim). No text
+       sniffing, no code-file bounce logic in the extension: source files
+       work through this path but the built-in `read` remains the better
+       tool for them, which the tool description says and no code enforces.
+       Audio gets one exception in the *description* ("this model has no
+       audio tower") since the server's generic refusal wouldn't explain it.
      Prompt wrapper for video/GIF appends: *"If any moment or visual is
      load-bearing for understanding this answer, end your reply with a line
      `KEY: <comma-separated timestamps or page numbers>`."* The extension
      parses and strips that trailer, returns the text, and appends a note:
-     `[Load-bearing visuals at 1.2s, 3.4s — call omni_slides to see them.]`
+     `[Load-bearing visuals at 1.2s, 3.4s — call omni_file_slides to see
+     them.]`
      That is how "must-watch" detection stays model-decided with zero extra
      protocol.
      Body guard: refuse > 400 MiB base64 (512 MiB server body cap) with a
      clear message; PDFs are separately capped by the engine at 50 MiB
      decoded.
-  2. **`omni_slides`** (flow B, experimental). Params: `path`, plus either
+  2. **`omni_file_slides`** (flow B, experimental). Params: `path`, plus either
      `at` (timestamps `1.2,3.4` or pages `2,5` — parsed against the file
      type) or `count` (default 4; evenly sampled). Gates on
      `ctx.model.input.includes("image")`; without it, error text saying the
@@ -191,6 +212,9 @@ pages) as image blocks when the meaning alone is not enough (flow B).
   own office docs. Not decided here.
 - Overriding the built-in `read` tool (pi-doc-reader's approach) — revisit
   only if two-tool discoverability proves annoying in use.
+- Any text-file sniffing or code-file special-casing in the extension: the
+  engine's whitelist covers it; the built-in `read` remains the tool for
+  source code and the tool descriptions say so.
 - Long-video analysis; the engine's frame sampling bounds this by design.
 - Sending anything to a cloud vision API.
 
@@ -207,11 +231,13 @@ pages) as image blocks when the meaning alone is not enough (flow B).
       at hand. Note TTFT/prompt tokens for a ~10-page doc.
 - [ ] `assets/pi/extensions/omni-reader.ts` + generated `omni-bin.ts` +
       `home/pi.nix` wiring (extension link, ffmpeg/poppler in home.packages).
-- [ ] `nyx`; restart pi; `omni_read` smoke: the meme mp4 (expect the marmot
-      description + KEY line handling), the GIF (animated, not first frame),
-      a screenshot PNG, a text file, an .mp3 (expect the no-audio error),
-      a >400 MiB refusal (fake with a sparse file or trust the guard).
-- [ ] `omni_slides` smoke: two timestamps from the mp4's KEY line; a page
+- [ ] `nyx`; restart pi; `omni_file_enquire` smoke: the meme mp4 (expect the
+      marmot description + KEY line handling), the GIF (animated, not first
+      frame), a screenshot PNG, a text file (server text path), a .docx
+      (expect the server's "not served" refusal surfaced verbatim), an .mp3
+      (expect the no-audio explanation), a >400 MiB refusal (fake with a
+      sparse file or trust the guard).
+- [ ] `omni_file_slides` smoke: two timestamps from the mp4's KEY line; a page
       range from a PDF; verify image blocks render in the TUI and the
       text-only-model gate errors cleanly (test with an Inkling session or
       a fake model flag).
@@ -220,7 +246,8 @@ pages) as image blocks when the meaning alone is not enough (flow B).
       per-page cost at default 1568 page tokens, and the frames-vs-video A/B
       numbers from 2026-12-11 as the justification for flow A.
 - [ ] `docs/omni-reader.md` (new page: what it is, tool params, routing
-      table, KEY-trailer protocol, limits, rollback) + link it from the
+      table, the engine's file-type whitelist, KEY-trailer protocol, limits,
+      rollback) + link it from the
       `short_summary.md` docs table; a line in `docs/radiance.md` for
       `documents: true` and the pdfium build flag.
 - [ ] `git add` new files (flake sees only committed/staged), final `nyx`,
