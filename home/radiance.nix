@@ -69,6 +69,15 @@ let
         # The same pattern Inkling's mmproj uses. Audio is out of scope: this
         # model has no audio tower; a clip's audio track is ignored.
         vision-tower-placement: ram
+        # PDF (and text) file parts: each page becomes its text and, for this
+        # image-capable model, a picture drawn to document-page-tokens (default
+        # 1568; detail: low per part = 512). rad-pdf (built via pdfium in
+        # pkgs/radiance.nix) runs sandboxed with memory/CPU/time limits; server
+        # caps are document-max-pages 100, document-max-mib 50, document-timeout
+        # 60 s; page pictures are prefix-cache-keyed by pixels, so re-sending a
+        # file across turns reuses the prefix. Text files (the engine's MIME +
+        # extension whitelist, UTF-8 only) arrive as one text part, no rendering.
+        documents: true
         # Qwen4's card: thinking mode is temp 1.0, top_p 0.95, top_k 20,
         # min_p 0, presence_penalty 0, repetition_penalty 1. The container's own
         # generation.* metadata carries the first three (the engine resolves

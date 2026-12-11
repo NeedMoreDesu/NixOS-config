@@ -7,6 +7,7 @@
   pkg-config,
   rocmPackages,
   ffmpeg,
+  pdfium,
 }:
 
 # Radiance 2.8.0, the RDNA4 inference engine Qwen4-35B-A3B ships as .rad containers
@@ -19,6 +20,31 @@
 #
 # The build is memory-bound, not CPU-bound: hipcc takes 2-3 GB per device
 # translation unit, and this host has 30 GiB. Jobs are capped at 8.
+
+let
+  # RAD_PDFIUM_DIR wants one prefix with include/fpdfview.h and
+  # lib/libpdfium.so; nixpkgs' pdfium splits them across outputs: out carries
+  # lib/libpdfium.so, dev carries the public headers under include/public/.
+  # Flatten both into the prefix shape rad-pdf's CMake checks for. The public
+  # headers include each other by bare name (#include "fpdfview.h"), so a flat
+  # include/ of *.h is all rad_pdf.cpp needs (fpdfview, fpdf_text, fpdf_edit,
+  # fpdf_formfill).
+  pdfiumPrefix = stdenv.mkDerivation {
+    pname = "pdfium-prefix";
+    inherit (pdfium) version;
+
+    dontUnpack = true;
+
+    buildCommand = ''
+      mkdir -p "$out/include" "$out/lib"
+      for h in ${lib.getDev pdfium}/include/public/*.h; do
+        ln -s "$h" "$out/include/"
+      done
+      ln -s ${pdfium}/lib/libpdfium.so "$out/lib/libpdfium.so"
+    '';
+  };
+in
+
 stdenv.mkDerivation (finalAttrs: {
   pname = "radiance";
   version = "2.8.0";
@@ -105,6 +131,9 @@ stdenv.mkDerivation (finalAttrs: {
     # deployment already hit once. ON without the libav libs is a hard CMake
     # error, so ffmpeg in buildInputs makes the flag fail loudly if dropped.
     "-DRAD_WITH_FFMPEG=ON"
+    # Builds tools/rad-pdf, the process the server's `documents: true` model
+    # key runs for PDF file parts; without it PDF parts are refused at the API.
+    "-DRAD_PDFIUM_DIR=${pdfiumPrefix}"
     "-DRAD_BUILD_TESTS=OFF"
   ];
 
