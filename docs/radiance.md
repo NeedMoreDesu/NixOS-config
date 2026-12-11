@@ -356,11 +356,24 @@ rows, ledger and caveats:
 [bench](locallama/radiance_qwen4_bench.md#single-stream-one-slot-vs-two-at-the-deployed-13-gib-2026-12-11),
 driver `scripts/radiance-bench-1seq.sh`.
 
+**When two streams actually run** (different prompts, 512 tokens each, both
+arms at 13 GiB): the pair takes 29.1-29.8 s on 2 x 128k against 35.1-37.7 s
+serialized on 1 x 128k, i.e. **1.2-1.3x**, not 2x. Aggregate decode while both
+are in flight is 147-207 tok/s against 99-131 for one stream on the same arm
+(+48 % to +69 %), while each stream drops to 72-108 tok/s (0.55-0.8x what the
+one-slot arm gives it alone). A long turn with a short one arriving is *worse*
+on two slots (12.9 s against 9.8 s): the short prompt's prefill takes steps out
+of the decoding long stream (154 -> 61 tok/s), where the one-slot arm finishes
+the long turn at full rate and then prefills the short one alone. That is the
+compaction case. Rows and caveats:
+[bench](locallama/radiance_qwen4_bench.md#two-streams-what-the-second-slot-buys-2026-12-11).
+
 The deployment keeps 2 x 128k because it is the shape that holds two long
 sessions (or a turn plus a cached conversation prefix); the measurement says
 that shape is 12-45 % slower (decode, prefill, cold first token) for the
-one-agent-thread workload it usually
-serves. `max-num-seqs: 1` is a one-key change in `home/radiance.nix`.
+one-agent-thread workload it usually serves, and only 1.2-1.3x faster when two
+different contexts have to be served at once. `max-num-seqs: 1` is a one-key
+change in `home/radiance.nix`.
 
 ## Budgets and placement
 

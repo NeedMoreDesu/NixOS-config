@@ -19,13 +19,23 @@ set -euo pipefail
 #   corpus             fetch Gutenberg #730 and write ch01..ch08 (once)
 #   configs            write a.yaml and c.yaml, diff them, radiance --check
 #   stream a|c         start that arm, measure, stop
+#   pair a|c           start that arm, run two concurrent streams at each
+#                      context plus one long + one short, stop
 #   bench              stream c, then stream a, then report
-#   report             the markdown table from the collected TSVs
+#   report             the markdown tables from the collected TSVs
 #
 # Each arm measures, in one warm server: an ~11.6k warmup, the accumulated
 # 32k/64k/96k/128k sweep (one prompt growing by whole chapters, so the prefix
 # cache serves the start), the 64k point twice, a 592-756-token agent turn at
 # ~11.6k, and a cold 128k first token (prefix cache reset) last.
+#
+# `pair` is the concurrency half: two streams in flight that share no prefix -
+# the same chapters in forward order for one and reverse order for the other,
+# so the token count matches and neither can hit the other's cache - 512
+# tokens each at 32k/64k/96k/128k; then one 128k prompt (512 tokens)
+# and one ~11.6k prompt (256 tokens) started 1 s behind it. On the two-slot arm the pair
+# really runs together; on the one-slot arm the second request waits
+# (`waiting` peak 1), which is the thing `max-num-seqs: 1` costs.
 #
 # Environment: RADIANCE, RADIANCE_MODEL, RADIANCE_BENCH_DIR, PORT, CONTEXTS,
 # SWEEP_TOKENS, SHORT_TOKENS. Run it with the card otherwise idle: the desktop
@@ -174,11 +184,11 @@ tokenize_file() {
 # cache serves the shared start. Cached in $STATE so both arms send the same
 # bytes and the cache ratio is comparable.
 build_prompt() {
-  local f=$1 target=$2 round i next t
+  local f=$1 target=$2 order=${3:-"01 02 03 04 05 06 07 08"} round i next t
   [[ -s $f ]] && { tokenize_file "$f"; return; }
   : >"$f"
   for round in 1 2 3 4 5 6; do
-    for i in 01 02 03 04 05 06 07 08; do
+    for i in $order; do
       next=$STATE/.prompt.next
       cp "$f" "$next"
       cat "$CORPUS/ch$i.md" >>"$next"
@@ -204,7 +214,7 @@ is_content() {
 # arm label ttft_ms total_ms prompt_tok cached_tok completion_tok pp_tps tg_tps
 run_one() {
   local arm=$1 label=$2 prompt_file=$3 max_tokens=$4
-  local out=$STATE/stream-$arm.tsv
+  local out=${5:-$STATE/stream-$arm.tsv}
   local body bodyfile fifo t0 line data first="" last="" usage=""
   body=$(jq -n --rawfile text "$prompt_file" --arg model "$MODEL_ID" \
     --arg instr "$INSTRUCTION" --argjson mt "$max_tokens" '{
@@ -340,6 +350,97 @@ stream() {
   stop
 }
 
+# --------------------------------------------------------------- concurrency
+
+# /stats samples while a pair runs, for the peak `running`/`waiting` counts:
+# the evidence that the two streams overlapped (or that one queued).
+sample_stats() {
+  local out=$1 stop_at=$2
+  : >"$out"
+  while (($(now_ns) < stop_at)); do
+    curl -fsS "$BASE/stats" 2>/dev/null >>"$out" || true
+    sleep 0.5
+  done
+}
+
+peak_of() { grep -o "\"$1\":[0-9]*" "$2" | cut -d: -f2 | sort -n | tail -1; }
+
+aggregate_row() {
+  local arm=$1 label=$2 wall_ms=$3
+  local tok
+  # rows carry <label>-a/-b (or mixed-long/-short): match the group by prefix
+  tok=$(awk -F'\t' -v a="$arm" -v l="$label" \
+    '$1 == a && index($2, l) == 1 { s += $7 } END { print s + 0 }' \
+    "$STATE/pair-$arm.tsv")
+  printf '%s\t%s\t%s\t%s\n' "$arm" "$label" "$wall_ms" "$tok" >>"$STATE/pair-agg-$arm.tsv"
+  printf 'pair %s %s: wall %6.2f s, %4d tok, aggregate %6.1f tok/s\n' \
+    "$arm" "$label" "$(awk -v w="$wall_ms" 'BEGIN { print w / 1000 }')" "$tok" \
+    "$(awk -v w="$wall_ms" -v t="$tok" 'BEGIN { printf "%.1f", t / (w / 1000) }')"
+}
+
+pair() {
+  local arm=$1 ctx f t0 t1 stop spid p1 p2 pt
+  need jq curl awk
+  mkdir -p "$STATE"
+  [[ -f $STATE/$arm.yaml ]] || die "missing $STATE/$arm.yaml (run configs)"
+  corpus >/dev/null
+  : >"$STATE/pair-$arm.tsv"
+  : >"$STATE/pair-agg-$arm.tsv"
+
+  start "$arm"
+  # Both prompt files are already tokenized from `stream`; build if missing.
+  build_prompt "$STATE/prompt-11611.txt" 11611 >/dev/null
+  for ctx in $CONTEXTS; do build_prompt "$STATE/prompt-$ctx.txt" "$ctx" >/dev/null; done
+
+  for ctx in $CONTEXTS; do
+    f=$STATE/prompt-$ctx.txt
+    build_prompt "$STATE/prompt-$ctx-rev.txt" "$ctx" "08 07 06 05 04 03 02 01" >/dev/null
+    log "arm $arm: pair at $(tokenize_file "$f") / $(tokenize_file "$STATE/prompt-$ctx-rev.txt") tok, $SWEEP_TOKENS tok each"
+    stop=$(( $(now_ns) + 1800 * 1000000000 ))
+    sample_stats "$STATE/pair-$arm-$ctx.stats" "$stop" &
+    spid=$!
+    t0=$(now_ns)
+    run_one "$arm" "pair-$ctx-a" "$f" "$SWEEP_TOKENS" "$STATE/pair-$arm.tsv" &
+    p1=$!
+    run_one "$arm" "pair-$ctx-b" "$STATE/prompt-$ctx-rev.txt" "$SWEEP_TOKENS" "$STATE/pair-$arm.tsv" &
+    p2=$!
+    wait "$p1"
+    wait "$p2"
+    t1=$(now_ns)
+    kill "$spid" 2>/dev/null || true
+    wait "$spid" 2>/dev/null || true
+    aggregate_row "$arm" "pair-$ctx" "$(ms_since "$t0" "$t1")"
+    printf '    running peak %s, waiting peak %s\n' \
+      "$(peak_of running "$STATE/pair-$arm-$ctx.stats")" \
+      "$(peak_of waiting "$STATE/pair-$arm-$ctx.stats")"
+    curl -fsS "$BASE/stats" >"$STATE/pair-$arm-$ctx.stats-after.json" || true
+  done
+
+  # A long turn already decoding when a short one arrives: the deployed mix.
+  log "arm $arm: long 128k (512 tok) + short 11.6k (256 tok), short sent 1 s later"
+  stop=$(( $(now_ns) + 1800 * 1000000000 ))
+  sample_stats "$STATE/pair-$arm-mixed.stats" "$stop" &
+  spid=$!
+  t0=$(now_ns)
+  run_one "$arm" mixed-long "$STATE/prompt-127108.txt" 512 "$STATE/pair-$arm.tsv" &
+  p1=$!
+  sleep 1
+  run_one "$arm" mixed-short "$STATE/prompt-11611.txt" 256 "$STATE/pair-$arm.tsv" &
+  p2=$!
+  wait "$p1"
+  wait "$p2"
+  t1=$(now_ns)
+  kill "$spid" 2>/dev/null || true
+  wait "$spid" 2>/dev/null || true
+  aggregate_row "$arm" mixed "$(ms_since "$t0" "$t1")"
+  printf '    running peak %s, waiting peak %s\n' \
+    "$(peak_of running "$STATE/pair-$arm-mixed.stats")" \
+    "$(peak_of waiting "$STATE/pair-$arm-mixed.stats")"
+
+  curl -fsS "$BASE/stats" >"$STATE/$arm.stats-pair-end.json" || true
+  stop
+}
+
 report() {
   local sum=$STATE/summary.md arm
   {
@@ -355,6 +456,24 @@ report() {
         printf "| %s | %s | %d | %d | %d | %.2f s | %.1f | %.0f |\n",
                a, $2, $5, $6, $7, $3/1000, $9, $8 }' "$STATE/stream-$arm.tsv"
     done
+    for arm in c a; do
+      [[ -s $STATE/pair-$arm.tsv ]] || continue
+      echo
+      echo "## concurrency, arm $arm"
+      echo
+      echo '| label | prompt tok | cached | out tok | TTFT | tg tok/s |'
+      echo '| --- | ---: | ---: | ---: | ---: | ---: |'
+      awk -F'\t' '{
+        printf "| %s | %d | %d | %d | %.2f s | %.1f |\n", $2, $5, $6, $7, $3/1000, $9
+      }' "$STATE/pair-$arm.tsv"
+      [[ -s $STATE/pair-agg-$arm.tsv ]] || continue
+      echo
+      echo '| group | wall | tokens | aggregate tok/s |'
+      echo '| --- | ---: | ---: | ---: |'
+      awk -F'\t' '{
+        printf "| %s | %.2f s | %d | %.1f |\n", $2, $3/1000, $4, $4 / ($3/1000)
+      }' "$STATE/pair-agg-$arm.tsv"
+    done
   } >"$sum"
   cat "$sum"
 }
@@ -363,6 +482,7 @@ case "${1:-}" in
   corpus) corpus ;;
   configs) configs ;;
   stream) shift; stream "${1:?arm a|c}" ;;
+  pair) shift; pair "${1:?arm a|c}" ;;
   bench)
     configs
     stream c

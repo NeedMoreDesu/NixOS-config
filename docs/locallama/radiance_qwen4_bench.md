@@ -458,8 +458,8 @@ which is what the prefill and decode rows above are.
   visible.
 - The price is exactly what the row "retained tokens" was bought for: with
   `max-num-seqs: 1` a second in-flight request waits (`waiting`), so two agent
-  threads, or an agent turn overlapping a compaction, serialize. This run did
-  not measure that queue - it measured only the one-stream case.
+  threads, or an agent turn overlapping a compaction, serialize. That case is
+  the [next section](#two-streams-what-the-second-slot-buys-2026-12-11).
 - The prefix-cache column is **not** comparable across arms: `cached` at 96k is
   2,048 in c and 63,488 in a, and the 64k repeat flips the other way
   (32,768 in c, 2,048 in a). Retention runs against a paged pool that is 262k
@@ -486,7 +486,67 @@ Reproduce with `radiance-bench-1seq bench` (script in `scripts/`; it writes
 `configs`, `stream c`, `stream a` and the table into
 `~/.local/share/radiance-bench/1seq/`). This run's raw data - both logs with
 the full startup ledgers, the per-request TSVs and the `/stats` scrapes - is in
-`~/temp/qwen4-1seq/` (`bench.log`, `c.*`, `a.*`).
+`~/temp/qwen4-1seq/` (`bench.log`, `c.*`, `a.*`); the two-stream follow-up is
+in `~/temp/radiance-bench/1seq/` (`pair3.log`, `pair-<arm>.tsv`,
+`pair-agg-<arm>.tsv`, `pair-<arm>-<ctx>.stats`).
+
+### Two streams: what the second slot buys (2026-12-11)
+
+Same two servers, same 13 GiB, deployed sampler. Each context runs **two
+streams at once** (512 tokens each): the accumulated prompt for stream a and
+the *same chapters in reverse order* for stream b, so the two prompts tokenize
+to the same length but share no prefix and neither can hit the other's cache.
+Then a mixed case: a 128k prompt (512 tokens) already decoding when an 11.6k
+prompt (256 tokens) arrives 1 s later. One sample per point.
+
+| | 2 slots (c) | | | 1 slot (a) | | |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| context | per-stream tg | sum tg | wall, both | per-stream tg | sum tg | wall, both |
+| 31,825 | 71.8 + 74.8 | 146.6 | **29.08 s** | 120.1 + 135.9 (queued) | 256.0* | 36.00 s |
+| 63,602 | 99.3 + 91.8 | 191.1 | **28.08 s** | 141.1 + 142.0 | 283.1* | 35.09 s |
+| 95,379 | 108.4 + 95.6 | 204.0 | **28.10 s** | 121.4 + 129.0 | 250.4* | 35.23 s |
+| 127,156 | 107.1 + 99.6 | 206.7 | **29.80 s** | 144.0 + 141.8 | 285.8* | 37.66 s |
+| mixed: 128k + 11.6k | 61.0 + 122.0 | 183.0 | 12.91 s | 154.2 + 134.9 | 289.1* | **9.81 s** |
+
+`*` on the one-slot arm the two rates are consecutive, not simultaneous: the
+second request waits (`running` peak 1, `waiting` peak 1), so its sum is a
+trickle, not a throughput. Wall is the honest column and includes prefill in
+both arms. Generated tokens differ slightly (some streams stopped early:
+931/975 at 32k, 897/846 at 64k, 1,024/800 at 96k) because decoding is sampled.
+
+- **Two different conversations: the second slot pays, 1.2-1.3x** on wall time
+  (29.1-29.8 s against 35.1-37.7 s for the same pair). Aggregate decode while
+  both are in flight is **147-207 tok/s against 99-131 for one stream on the
+  same arm** (+48 % to +69 %), but only **1.0-1.5x the 136-146 tok/s that the
+  one-slot arm runs a single stream at** - the card is shared, not doubled.
+- **Per stream it is a halving**: 72-108 tok/s with two in flight against
+  120-146 alone - 0.55-0.8x of what the one-slot arm gives it. Two streams
+  also split the prefill, so TTFT is 22-25 s where the one-slot arm prefills
+  alone in 14-15 s.
+- **The mixed long + short case is better on one slot** (9.81 s against
+  12.91 s): on two slots the short prompt's prefill takes steps out of the
+  still-decoding 128k stream and drops it from 154 to 61 tok/s, while on one
+  slot the long turn finishes at full rate and the short one then prefills
+  alone (its TTFT is 6.9 s against 9.8 s on the two-slot arm). An agent that
+  compacts while another turn decodes is this case.
+
+So the deployment's 2 x 128k earns its cost only when two *different* contexts
+must be served at once, and then it buys ~1.25x wall, not 2x. For one context
+at a time the same slot costs 12-45 % on every request ([above](#single-stream-one-slot-vs-two-at-the-deployed-13-gib-2026-12-11));
+for one long plus one short the one-slot arm wins outright.
+
+Caveats: one sample per point, sampled decoding so output lengths differ; the
+prefix cache held 0 tokens at 32k and 30k-94k from 64k up in *both* arms (the
+sweep prompts from the single-stream run), so prefill is not cold; the second
+stream starts in the same step window, which is why its TTFT matches the
+first's to the millisecond on the two-slot arm.
+
+Driver: `radiance-bench-1seq pair c` / `pair a`; raw rows, per-point `/stats`
+peaks and both logs in `~/temp/radiance-bench/1seq/` (`pair3.log`,
+`pair-<arm>.tsv`, `pair-agg-<arm>.tsv`). The same prompts-pair run (both
+streams on the *same* prompt, i.e. two sessions sharing a prefix) is archived
+beside it as `pair-c-sameprompt.tsv`; there the second stream on the one-slot
+arm reuses the first one's prefix, so its wall time flatters serialization.
 
 ## What this measured, and what it did not
 
@@ -521,6 +581,7 @@ Runtime state (not committed) lives in `~/.local/share/radiance-bench/`:
 | `batch-<arm><n>.metrics-after.txt` | raw Prometheus `/metrics` |
 | `batches.tsv` | one row per batch (wall, tokens, hit, bytes/token, peaks) |
 | `control-<arm>.txt`, `control-<arm>.tsv` | long control prompt and its TTFT |
+| `1seq/` | the 2026-12-11 one-slot follow-up: `a.yaml`/`c.yaml`, both logs, `stream-<arm>.tsv` (one stream), `pair-<arm>.tsv` + `pair-agg-<arm>.tsv` (two streams), `pair-<arm>-<ctx>.stats` |
 
 Regenerate with `radiance-bench` (see [docs/radiance.md](../radiance.md)); the
 whole sequence is `radiance-bench corpus configs check`, then for each of `a`,
