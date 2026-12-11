@@ -106,29 +106,33 @@ separately (Qwen3-ASR plugin or embeddings sidecar) and hand the text over.
 
 - [x] `pkgs/radiance.nix`: ffmpeg in `buildInputs`, `RAD_WITH_FFMPEG=ON`,
       comment updated.
-- [ ] Rebuild (`nyx`); confirm the CMake status line "media decoding via
+- [x] Rebuild (`nyx`); confirm the CMake status line "media decoding via
       libavformat <version>" appears in the build log, and the build does not
       regress the 8-job memory cap (device TUs unchanged; ffmpeg libs are
-      host-side only).
-- [ ] `home/radiance.nix`: `vision-tower-placement: ram` **done (committed)**;
-      still pending: rebuild, `ai r qwen4`, read the startup ledger in
+      host-side only). — Done: `/v1/models` now reports `image: true,
+      video: true, audio: false`.
+- [x] `home/radiance.nix`: `vision-tower-placement: ram` **done (committed)**;
+      rebuild done; startup survived (service serving requests), images and
+      video both work. Read the startup ledger in
       `journalctl --user -u radiance-qwen4` for the tower's placement and
-      size.
-- [ ] **Pinned-pages check (the one real risk)**: `ttm.pages_limit` is 15.25
-      GiB and the pool (10.5) + embedding (0.97) + checkpoints already consume
-      most of it; an earlier start failed with "out of memory" doing exactly
-      this kind of addition. If the ledger shows the tower pinned and the start
-      fails, fall back to leaving `vision-tower-placement` at `auto` and
-      measuring what `auto` actually does with a 12 GiB cap — or lower
-      `host-pool-mib` within the slab-vs-pages tradeoff the bench documented.
-      Record the outcome in the plan before deleting it.
-- [ ] Smoke test images: one `data:` URL screenshot through
-      `/v1/chat/completions` (model `qwen4-35b-a3b-iq4r`); confirm a correct
-      description, and note TTFT cost (expect a few seconds: encode + ~1–3k
-      prefill tokens at the measured ~430–540 tok/s live rate).
-- [ ] Smoke test short video + GIF: a 2–4 s clip and an animated GIF as
-      `data:` URLs; confirm frame-sampled understanding and record token counts
-      from the usage block; bump `max-body-mib` only if a body is refused.
+      size to record the exact figures here.
+- [x] **Pinned-pages check**: no failure — service started and serves image
+      and video requests; the `ram` placement was accepted. Still worth
+      reading the ledger once for the record (previous checkbox).
+- [x] Smoke test images: works through pi `read` (user-confirmed, "works
+      great") and through the API.
+- [x] Smoke test short video + GIF (2026-12-11, direct API, `~/temp/giphy.*`,
+      marmot meme clip): content part `{"type":"video_url","video_url":{"url":
+      "data:video/mp4;base64,..."}}` — correct multi-frame description
+      (screaming marmot, "Mods!" text), 797 prompt tokens total, TTFT 1.61 s
+      (first reasoning token), 2.63 s first answer token, ~3 s total. GIF via
+      the same `video_url` shape with `data:image/gif` — animated content
+      understood, 805 prompt tokens. **`max-body-mib` stays at the 512 default**
+      (924 KiB mp4 and 3.5 MiB gif both accepted with headroom). Note: pi's
+      `read` on a GIF shows only the first frame (image path, single-frame
+      decode); the animated path is `video_url` only. pi itself cannot send
+      video at all (schema `input` enum is text|image); see the extension
+      research note below before expecting in-agent video.
 - [ ] Confirm the text path is untouched: one plain chat request, footer rates
       unchanged in shape, sampler still the thinking-mode set.
 - [ ] Agent catalogs: pi `input` + opencode `attachment`/`modalities`
@@ -147,3 +151,28 @@ separately (Qwen3-ASR plugin or embeddings sidecar) and hand the text over.
 Revert `RAD_WITH_FFMPEG=OFF` and drop the two config lines; rebuild. Nothing
 in the container, the fetch script, or the service shape changes, so rollback
 is a pure rebuild with no data movement.
+
+## In-agent video: extension research (2026-12-11)
+
+pi cannot send video natively: the models schema `input` enum is
+`["text", "image"]`, `read` accepts jpg/png/gif/webp/bmp (GIF arrives as a
+single first frame), and tool results carry image blocks only. No existing
+package bridges video to a *local* OpenAI-compatible engine:
+
+- `pi-web-access` 0.48.0 — "local video analysis" means uploading the file
+  to Gemini's Files API (cloud, 50 MB cap, needs `GEMINI_API_KEY` or browser
+  cookies); YouTube likewise. Its ffmpeg frame extraction (1–12 frames as
+  images) does work locally, so frames would reach qwen4 as images.
+- `@yuechou/omp-video-understanding` 1.0.0 — video analysis via the MIMO
+  2.5 cloud API; shape is right (tool POSTs the video itself) but the
+  backend is not local.
+- `@getpipher/vision` 0.5.3 — images only (delegates to a vision model when
+  the primary is text-only; passes through for multimodal).
+- `pi-lens`, `@amaster.ai/pi-video-gen` — unrelated (LSP feedback; video
+  generation).
+
+Conclusion: a small custom extension is the way — `pi.registerTool()` a
+`video_understand` tool that takes a file path, base64s it, POSTs
+`video_url` + prompt to `http://127.0.0.1:8092/v1/chat/completions`, and
+returns the text answer (the omp-video-understanding pattern, pointed at
+Radiance). Uses the engine's native video path, which is now verified.
