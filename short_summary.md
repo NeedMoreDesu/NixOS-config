@@ -11,6 +11,25 @@ be asked. This repo is often worked on in parallel, on tangentially different
 areas, by several different AIs: commit carefully and stage only what you
 wrote.
 
+## You are in a box (and `nyx` is the user's)
+
+This repo is normally worked on through `nyvibe` (pi) or `nyoc` (opencode);
+both launch `box -s` (system mode) with this file as the prompt — see
+[sandbox](docs/sandbox.md). In the box `/` is read-only and HOME is masked
+behind a tmpfs holding only an allowlist: `~/nixos_config` and `~/temp`
+read-write, `~/models` read-only, `~/.pi`, nix/opencode state. Anything else
+under `$HOME` — `~/Documents`, and any `file://` flake input pointing outside
+the allowlist — is not there, and `sudo` is blocked ("no new privileges"). The
+host loopback ports 8088-8092 (the local AI services) are forwarded, so curl
+reaches them even though the rest of the network is egress-only.
+
+**`nyx` (the rebuild) is `sudo bash rebuild.sh`: only the user runs it — you
+suggest it, never run it** (it fails in the box), and likewise anything needing
+root or a masked path. A `file://` flake input outside the allowlist (e.g.
+seance's `~/Documents/code/opensource/seance`) fails to *evaluate* in the box
+yet builds fine on the host — an environment artifact, not your change; tell
+the user to run `nyx`.
+
 ## What this system is
 
 NixOS unstable (`nixpkgs#nixos-unstable`), one configured host `nixos` (the
