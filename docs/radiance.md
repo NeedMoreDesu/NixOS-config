@@ -378,8 +378,9 @@ bench's 818 (127k) / 1,090 (54k): the step loop is shared with the other
 requests (12,277 decode steps against 87 prefill steps, 75 mixed), and a
 decoding stream's steps come out of the prefill's. The pi footer reads these
 straight from the engine's `timings` object: `pp` is `prompt_per_second` for
-that request and `X/Ys` is `prompt_ms / ttft_ms`, so the footer shows both the
-compute rate and how much of the wait was not compute; see
+that request, `X/Ys` is `prompt_ms / ttft_ms` and `Ntg/Ns` is the decode over
+`predicted_ms`, so the footer shows the compute rate, how much of the wait was
+not compute, and how long generation took; see
 [packages](packages.md#llm-clis-modulesllm-agentsnix).
 
 The `27,358 / 0 cached` row is a compaction: pi sends a summarisation request

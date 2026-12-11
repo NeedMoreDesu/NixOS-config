@@ -83,7 +83,7 @@ strict: no extra top-level keys (the site's page metadata is stripped).
 a pi extension that replaces the built-in footer with a denser token/cost line:
 
 ```
-↑3k ↓3193 458pp 6.9/6.9s 31tg 45k/128k (35%) $0.00
+↑3k ↓3193 458pp 6.9/6.9s 31tg/104s 45k/128k (35%) $0.00
 ```
 
 It drops the built-in `R` (accumulated cache-read) column and the `CH`
@@ -106,10 +106,12 @@ compute / seconds to first token**, from `prompt_ms` and `ttft_ms`. The gap
 between the two is everything that was not prefill — prefix-cache restore,
 admission queueing behind another request, step-sharing with it. A cold
 compaction reads `59/59s` (all compute); a turn queued behind one reads
-`8.2/10.6s` (2.4 s of wait). That also makes `pp` a real compute rate rather
-than a tokens-per-second-of-wait figure, so it stays comparable with the
-single-stream bench (818-1,090 tok/s on Radiance) instead of collapsing to
-400-550 when other requests are in flight. Providers report usage only at the
+`8.2/10.6s` (2.4 s of wait). `31tg/104s` is the decode rate over the seconds
+it ran (`predicted_per_second`, `predicted_ms`), so the whole turn's time is
+on the line: 6.9 s to the first token, then 104 s generating. That also makes
+`pp` a real compute rate rather than a tokens-per-second-of-wait figure, so it
+stays comparable with the single-stream bench (818-1,090 tok/s on Radiance)
+instead of collapsing to 400-550 when other requests are in flight. Providers report usage only at the
 end of a request, so the rates update when the response completes and the
 previous response's numbers stay on screen while the next one streams (they
 do not blank out, which on local models means ~15 s of empty line). A response

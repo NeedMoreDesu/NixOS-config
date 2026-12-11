@@ -1,7 +1,7 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg/<decode>s <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
  * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
@@ -17,7 +17,10 @@
  *   by time from that first token to the end of the response.
  *
  *   `62/62.6s` is the engine's own decomposition of that wait: seconds of
- *   prefill compute / seconds to first token. It comes from the `timings`
+ *   prefill compute / seconds to first token, and `<tg>/<decode>s` is the
+ *   decode rate over the seconds it ran, so a whole turn's time is visible:
+ *   `430pp 6.9/6.9s 31tg/104s` spent 6.9 s getting to the first token and
+ *   104 s generating. It comes from the `timings`
  *   object llama.cpp and Radiance put on every response (`prompt_ms`,
  *   `ttft_ms`), which is also where `pp` and `tg` come from when it is
  *   present (`prompt_per_second`, `predicted_per_second`) - the true compute
@@ -97,6 +100,8 @@ type Rates = {
   /** Engine-reported: prefill compute, and time to first token, in ms. */
   computeMs?: number;
   ttftMs?: number;
+  /** How long the decode ran, in ms, for the same rate. */
+  decodeMs?: number;
 };
 
 /** The `timings` object llama.cpp and Radiance attach to a response. */
@@ -195,7 +200,10 @@ function formatRates(rates: Rates): string {
     rates.computeMs === undefined || rates.ttftMs === undefined
       ? ""
       : `${formatSeconds(rates.computeMs)}/${formatSeconds(rates.ttftMs)}s`;
-  const tg = rates.decode === undefined ? "" : `${rates.decode}tg`;
+  const tg =
+    rates.decode === undefined
+      ? ""
+      : `${rates.decode}tg${rates.decodeMs === undefined ? "" : `/${formatSeconds(rates.decodeMs)}s`}`;
   return [pp, split, tg].filter(Boolean).join(" ");
 }
 
@@ -264,6 +272,14 @@ export default function (pi: ExtensionAPI) {
           ? Math.round(timings.predicted_per_second)
           : undefined;
       rates.decode = engineDecode ?? perSecond(usage?.output ?? 0, decodeMs);
+      // Same span the rate was computed over, engine-preferred, so the footer
+      // says where the turn's time went: prefill seconds, TTFT, decode seconds.
+      const engineDecodeMs =
+        engineDecode !== undefined && typeof timings?.predicted_ms === "number" &&
+        timings.predicted_ms > 0
+          ? timings.predicted_ms
+          : undefined;
+      rates.decodeMs = engineDecodeMs ?? decodeMs;
     }
     requestRender?.();
   });
