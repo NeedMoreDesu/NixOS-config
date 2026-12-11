@@ -10,7 +10,10 @@ The deployed service runs **2 sequences of 128k at a 13 GiB budget** (arm C's
 shape, with the cap raised): 262k retained tokens, so two long sessions. The
 batch measurements show 2 x 64k is 8 % faster on the eight short jobs and
 1 x 128k has the best cold 128k TTFT, but 2 x 128k is the shape that holds two
-long contexts. The third slot measured *faster* with two streams at 12 GiB
+long contexts. One stream at a time pays for the second slot: at this cap
+1 x 128k is 41 % faster at prefill and ~11 % at decode, 63.9 s against 92.9 s
+for a cold 128k first token ([measured 2026-12-11](#one-slot-vs-two-for-one-stream-2026-12-11)).
+The third slot measured *faster* with two streams at 12 GiB
 (+8.5 % against a same-day C), but it is paid at startup whether or not it is
 used, and the deployment serves one agent thread at a time: with a heavy
 desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve and the smaller
@@ -331,6 +334,34 @@ concurrency caveat: with two streams on the same prefix, one stream's reported
 `cached_tokens` disagreed with what the engine actually prefilled (469 pp
 client-side vs 893 server-side), so the footer can under-read there.
 
+### One slot vs two, for one stream (2026-12-11)
+
+At the *deployed* 13 GiB cap and the deployment's own sampler, the same
+single-stream protocol on `max-num-seqs: 1` against `2` (both
+`max-model-len: 131072`, the arms diffed to differ in that key only):
+
+| | 2 slots (deployed) | 1 slot | 1 vs 2 |
+| --- | ---: | ---: | ---: |
+| Uncached prefill, 32k-128k sweep | 1,376 tok/s | 1,938 tok/s | +41 % |
+| Cold 128k TTFT (prefix cache reset) | 92.93 s | 63.87 s | 0.69x |
+| Decode, warm, median of 64k/96k/128k/turn | 124.9 / 130.8 / 122.7 / 129.1 | 139.9 / 131.4 / 136.5 / 146.2 | +11 % median |
+| Agent turn, ~11.6k prompt | 129.1 tok/s | 146.2 tok/s | +13 % |
+
+Halving the KV carve (1,851 -> 925 MiB) puts ~1 GiB of weights on the card
+(4.68 -> 5.67 GiB VRAM, 3.19 -> 2.19 GiB from the SSD tier), takes the slab
+from 1,792 to 2,465 slots and cuts SSD-tier reads over the session from 479 to
+206 GiB. The second slot is a cost on every single request, not the price of a
+spare: it is only bought back when two requests are actually in flight. Full
+rows, ledger and caveats:
+[bench](locallama/radiance_qwen4_bench.md#single-stream-one-slot-vs-two-at-the-deployed-13-gib-2026-12-11),
+driver `scripts/radiance-bench-1seq.sh`.
+
+The deployment keeps 2 x 128k because it is the shape that holds two long
+sessions (or a turn plus a cached conversation prefix); the measurement says
+that shape is 12-45 % slower (decode, prefill, cold first token) for the
+one-agent-thread workload it usually
+serves. `max-num-seqs: 1` is a one-key change in `home/radiance.nix`.
+
 ## Budgets and placement
 
 The service uses 2 x 128k at a 13 GiB cap; arm C's 2 x 128k and arm D's
@@ -437,7 +468,9 @@ are two full prefills, and one of them always pays the cold rate.
 
 For a single long prompt, arm A is faster: set `max-num-seqs: 1` and
 `max-model-len: 131072` in `home/radiance.nix` (or start a second config on
-another port). It still needs `weights-disk-tier`.
+another port). It still needs `weights-disk-tier`. At the deployed 13 GiB cap
+that is a 63.9 s cold 128k first token against 92.9 s for 2 x 128k
+([bench](locallama/radiance_qwen4_bench.md#single-stream-one-slot-vs-two-at-the-deployed-13-gib-2026-12-11)).
 
 ## Building the engine
 

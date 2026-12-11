@@ -372,6 +372,122 @@ the bench directory is `c.yaml` with those two keys changed, and `radiance
 heavy desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve, which
 starved the expert mover (see [radiance.md#gotchas](../radiance.md#gotchas)).
 
+## Single stream: one slot vs two, at the deployed 13 GiB (2026-12-11)
+
+The arms above price *concurrency*. The deployed workload is one agent thread
+at a time, so this run asks the other question: what does the second slot cost
+a **single** stream? Both arms are `home/radiance.nix` verbatim -
+`gpu-memory-mib: 13312`, `max-num-seqs` 2 (arm **c**, deployed) vs 1 (arm
+**a**), `max-model-len: 131072` in both - so the cap is the deployed one, not
+10.75 GiB, and the sampler is the deployed one (the card's sampled set,
+`temp 1.0` / `top-p 0.95` / `top-k 20`), not the bench's greedy `temp: 0`. The arms were diffed
+and `radiance --check`ed: `max-num-seqs` is the only differing key. Driven by
+[`radiance-bench-1seq.sh`](../../scripts/radiance-bench-1seq.sh).
+
+Protocol, one long-lived server per arm: ~11.6k-token warmup (16 tokens); the
+accumulated sweep 32k -> 64k -> 96k -> 128k, where each prompt is the previous
+one plus whole chapters, so the prefix cache serves the shared start (512
+tokens out each); the 64k point once more; an agent-shaped turn (11.6k prompt,
+756 asked, 592-636 produced); then, last, a cold 128k first token with the
+prefix cache reset (8 tokens out). One stream in flight throughout, thinking
+off per request.
+
+| arm | label | prompt tok | cached | out tok | TTFT | tg tok/s | uncached pp tok/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| c | warmup | 11,659 | 0 | 16 | 8.98 s | 57.1 | 1,299 |
+| c | sweep 32k | 31,825 | 10,240 | 512 | 15.61 s | 99.0 | 1,383 |
+| c | sweep 64k | 63,602 | 30,720 | 512 | 24.35 s | 124.9 | 1,351 |
+| c | sweep 96k | 95,379 | 2,048 | 512 | 68.17 s | 130.8 | 1,369 |
+| c | sweep 128k | 127,156 | 2,048 | 512 | 90.16 s | 122.7 | 1,388 |
+| c | sweep 64k, again | 63,602 | 32,768 | 512 | 22.53 s | 135.3 | 1,369 |
+| c | agent turn | 11,659 | 2,048 | 592 | 6.51 s | 129.1 | 1,476 |
+| c | cold 128k | 127,156 | 0 | 8 | **92.93 s** | - | 1,368 |
+| a | warmup | 11,659 | 0 | 16 | 6.19 s | 69.0 | 1,884 |
+| a | sweep 32k | 31,825 | 10,240 | 512 | 11.03 s | 133.3 | 1,958 |
+| a | sweep 64k | 63,602 | 30,720 | 486 | 16.96 s | 139.9 | 1,939 |
+| a | sweep 96k | 95,379 | 63,488 | 493 | 16.47 s | 131.4 | 1,937 |
+| a | sweep 128k | 127,156 | 94,208 | 512 | 17.30 s | 136.5 | 1,905 |
+| a | sweep 64k, again | 63,602 | 2,048 | 512 | 32.13 s | 134.0 | 1,916 |
+| a | agent turn | 11,659 | 2,048 | 636 | 4.70 s | 146.2 | 2,044 |
+| a | cold 128k | 127,156 | 0 | 8 | **63.87 s** | - | 1,991 |
+
+| | 2 slots (c) | 1 slot (a) | a vs c |
+| --- | ---: | ---: | ---: |
+| Uncached prefill (median of the six warm rows: sweep, 64k repeat, turn) | 1,376 tok/s | 1,938 tok/s | **+41 %** |
+| Cold 128k first token (prefix cache reset, `cached 0` in both) | 92.93 s | 63.87 s | **0.69x**, 1.45x faster |
+| Cold 128k prefill rate | 1,368 tok/s | 1,991 tok/s | +45.5 % |
+| Decode at 64k | 124.9 tok/s | 139.9 tok/s | +12 % |
+| Decode at 96k | 130.8 | 131.4 | +0.5 % |
+| Decode at 128k | 122.7 | 136.5 | +11 % |
+| Decode at 64k, second sample | 135.3 | 134.0 | -1 % |
+| Agent turn, ~11.6k prompt | 129.1 | 146.2 | +13 % |
+| Decode at 32k (cold heat engine, first sweep point) | 99.0 | 133.3 | +35 % |
+
+Median of the five warm decode pairs: **+11 %**. The 32k row is not steady
+state - both arms had only a 16-token warmup before it - but it shows the
+shape of the difference: the one-slot engine is *warm* at 32k already, the
+two-slot engine is still filling its smaller slab.
+
+### Why: the second slot's KV carve comes out of the expert slab
+
+| | c: 2 x 128k | a: 1 x 128k |
+| --- | ---: | ---: |
+| KV carve | 1,851 MiB | 925 MiB |
+| Activation arena | 1.94 GiB | 1.90 GiB |
+| Claimable after fixed costs | 7.29 GiB | 7.29 GiB |
+| Expert slab slots | 1,792 | 2,465 (+37.6 %) |
+| Weights in VRAM | 4.68 GiB | 5.67 GiB (+0.99) |
+| Weights in the pinned host pool | 11.50 GiB | 11.50 GiB |
+| Weights on the container/SSD tier | 3.19 GiB | 2.19 GiB (-1.00) |
+| Device allocations, total | 6.83 GiB | 7.73 GiB |
+| Expert hit rate over the session | 0.585 | 0.658 |
+| SSD-tier bytes read over the session | 479 GiB | 206 GiB (-56 %) |
+
+Same 13 GiB, same desktop hold (~3.96 GiB "already held"), same 3,176-ish
+generated and 532k prompted tokens: halving the KV carve is worth ~1 GiB of
+VRAM weights, +38 % of slab slots, and 2.3x fewer reads from the SSD tier -
+which is what the prefill and decode rows above are.
+
+### Reading it
+
+- **For one stream at a time, the second slot is pure cost**: +41 % prefill,
+  1.45x cold-128k TTFT, +11 % decode, and it is paid in every request. The
+  earlier A-vs-C statement ("1 x 128k is the fastest way to serve a single
+  long prompt") holds at the deployed cap too, and by more than the 10.75 GiB
+  bench showed, because the 13 GiB cap is what makes the slab difference
+  visible.
+- The price is exactly what the row "retained tokens" was bought for: with
+  `max-num-seqs: 1` a second in-flight request waits (`waiting`), so two agent
+  threads, or an agent turn overlapping a compaction, serialize. This run did
+  not measure that queue - it measured only the one-stream case.
+- The prefix-cache column is **not** comparable across arms: `cached` at 96k is
+  2,048 in c and 63,488 in a, and the 64k repeat flips the other way
+  (32,768 in c, 2,048 in a). Retention runs against a paged pool that is 262k
+  tokens in c and 131k in a, so the two arms evict different checkpoints; read
+  the sweep TTFTs as descriptive and use the uncached `pp` column and the
+  cold control (0 cached in both) for the comparison.
+
+### Caveats
+
+- One sample per point except the 64k repeat (that pair brackets the warm-decode
+  spread at -1 % / +12 % around the median, i.e. the +/-10 % the earlier arms
+  showed too).
+- Arm order: c ran first, a second. Both reached `/health` in 5 s, so the
+  container was in the page cache for both and the SSD-tier difference is the
+  engine's own tiering, not a cache warm-up asymmetry; a cold-boot run would
+  move the absolute numbers down on both arms.
+- Sampled decoding (`temp 1.0`, `top-k 20`) is the deployment, so generated
+  token counts differ between arms (64k: 512 vs 486); `tg` is per generated
+  token and unaffected in kind.
+- The desktop held ~3.96 GiB throughout, as in the arms above; nothing else
+  used the card, the NVMe or the CPU during the runs.
+
+Reproduce with `radiance-bench-1seq bench` (script in `scripts/`; it writes
+`configs`, `stream c`, `stream a` and the table into
+`~/.local/share/radiance-bench/1seq/`). This run's raw data - both logs with
+the full startup ledgers, the per-request TSVs and the `/stats` scrapes - is in
+`~/temp/qwen4-1seq/` (`bench.log`, `c.*`, `a.*`).
+
 ## What this measured, and what it did not
 
 - The decision rule was A vs B: adopt 2x64k only if wall time improves by
