@@ -1,8 +1,12 @@
 # Qwen4 image/short-video vision on Radiance, tower out of VRAM
 
-Status: **not implemented** (2026-12-11). This file is transient work state:
-when it lands, move the durable behavior into `docs/radiance.md` and delete
-this file. Do not treat it as documentation.
+Status: **implemented, rebuild + smoke tests pending** (2026-12-11, commit
+213a8a7). All four file edits are done and committed; what remains is
+rebuild, startup-ledger check, the smoke tests, and the docs step — none of
+which can run from inside the box sandbox (read-only store, no user bus). Run
+from a normal shell: `nyx`, then work the checklist. This file is transient
+work state: when it lands, move the durable behavior into `docs/radiance.md`
+and delete this file. Do not treat it as documentation.
 
 ## Problem
 
@@ -100,15 +104,16 @@ separately (Qwen3-ASR plugin or embeddings sidecar) and hand the text over.
 
 ## Implementation checklist
 
-- [ ] `pkgs/radiance.nix`: ffmpeg in `buildInputs`, `RAD_WITH_FFMPEG=ON`,
+- [x] `pkgs/radiance.nix`: ffmpeg in `buildInputs`, `RAD_WITH_FFMPEG=ON`,
       comment updated.
 - [ ] Rebuild (`nyx`); confirm the CMake status line "media decoding via
       libavformat <version>" appears in the build log, and the build does not
       regress the 8-job memory cap (device TUs unchanged; ffmpeg libs are
       host-side only).
-- [ ] `home/radiance.nix`: `vision-tower-placement: ram`; `ai r qwen4`; read
-      the startup ledger in `journalctl --user -u radiance-qwen4` for the
-      tower's placement and size.
+- [ ] `home/radiance.nix`: `vision-tower-placement: ram` **done (committed)**;
+      still pending: rebuild, `ai r qwen4`, read the startup ledger in
+      `journalctl --user -u radiance-qwen4` for the tower's placement and
+      size.
 - [ ] **Pinned-pages check (the one real risk)**: `ttm.pages_limit` is 15.25
       GiB and the pool (10.5) + embedding (0.97) + checkpoints already consume
       most of it; an earlier start failed with "out of memory" doing exactly
@@ -126,8 +131,9 @@ separately (Qwen3-ASR plugin or embeddings sidecar) and hand the text over.
       from the usage block; bump `max-body-mib` only if a body is refused.
 - [ ] Confirm the text path is untouched: one plain chat request, footer rates
       unchanged in shape, sampler still the thinking-mode set.
-- [ ] Agent catalogs: pi `input` + opencode `attachment`/`modalities`; `nyx`;
-      `p -l` / `oc -l` still list the model; send an image through each agent.
+- [ ] Agent catalogs: pi `input` + opencode `attachment`/`modalities`
+      **done (committed)**; still pending: `nyx`; `p -l` / `oc -l` still list
+      the model; send an image through each agent.
 - [ ] `docs/radiance.md`: new "Vision" section (what shipped, tower placement,
       measured token/TTFT numbers, the audio-is-frames-only fact, the
       `max-body-mib` decision); remove the "build is text-only" line from the
