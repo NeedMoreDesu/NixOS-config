@@ -63,7 +63,10 @@
  *   while prefilling (tokens computed so far with progress on the computed
  *   part of the prompt, then prefill clock so far over total wait so far, the gap
  *   being queueing and admission), `447pp 5.8/5.9s 63tg 1.2s` once decoding
- *   (the engine's pair, frozen, with the decode seconds ticking). While
+ *   (the engine's pair, frozen, with the decode seconds ticking). `pp` is kept
+ *   through the whole decode: a prefill batch that finished more than a window
+ *   ago leaves the window, and the request's own average prefill rate takes over
+ *   rather than dropping the number. While
  *   prefill runs, the previous response's decode numbers stay on screen
  *   until this request's first token, so a chained request does not blank
  *   them for the whole wait. The windows are what stream: on completion the
@@ -226,6 +229,21 @@ function windowMean(samples: { t: number; r: number }[], now: number): number | 
 }
 
 /**
+ * The response's own prefill average, from the engine's first and last
+ * progress reports: every prefill batch of the request, over the engine's
+ * clock across the same span. This is what the final line reports, and what
+ * the live line falls back to once a prefill batch has fallen out of the
+ * window — during a long decode the window holds no prefill samples at all,
+ * and dropping `pp` there would hide a rate that is still this response's.
+ */
+function wholeRequestPrefill(l: Live): number | undefined {
+  const fp = l.firstProgress;
+  const lastP = l.progress;
+  if (!fp || !lastP || lastP.computed <= fp.computed || lastP.timeMs <= fp.timeMs) return undefined;
+  return Math.round(((lastP.computed - fp.computed) / (lastP.timeMs - fp.timeMs)) * 1000);
+}
+
+/**
  * Radiance specifically: the local engine that accepts `timings_per_token`,
  * `return_progress` and `session_id` in the request body. Identified by its
  * documented port (8092) or a provider key naming it. Everything else — the
@@ -331,7 +349,15 @@ function formatLive(
   rates: Rates,
 ): string {
   const now = performance.now();
-  const prefillAvg = windowMean(l.prefillSamples, now);
+  // A prefill batch that finished more than a window ago has left the window;
+  // fall back to this response's own average prefill rate, and the engine's
+  // last resort, so `pp` stays on screen through the whole decode.
+  const prefillAvg =
+    windowMean(l.prefillSamples, now) ??
+    wholeRequestPrefill(l) ??
+    (typeof engineTimings?.prompt_per_second === "number" && engineTimings.prompt_per_second > 0
+      ? Math.round(engineTimings.prompt_per_second)
+      : undefined);
   if (l.lastTimings) {
     // Decoding: the windowed step average, the engine's cumulative rate
     // until a window of step deltas exists.
@@ -559,12 +585,7 @@ export default function (pi: ExtensionAPI) {
       // counts.
       // Prefill over the whole request: tokens computed from the first to
       // the last batch report, over the engine's clock across the same span.
-      const fp = l.firstProgress;
-      const lastP = l.progress;
-      const prefillAll =
-        fp && lastP && lastP.computed > fp.computed && lastP.timeMs > fp.timeMs
-          ? Math.round(((lastP.computed - fp.computed) / (lastP.timeMs - fp.timeMs)) * 1000)
-          : undefined;
+      const prefillAll = wholeRequestPrefill(l);
       rates.prefill =
         prefillAll ??
         windowMean(l.prefillSamples, performance.now()) ??
