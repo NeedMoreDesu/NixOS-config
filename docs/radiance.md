@@ -20,6 +20,23 @@ different sessions really in flight the second slot wins 1.2-1.3x on wall time
 ([two streams](#two-streams-what-the-second-slot-buys-2026-12-11)); with one,
 a second request queues.
 
+**What a turn costs now** (2026-12-12, deployed config, cold prefill and
+resume measured separately at 16k steps to the cap; full tables in
+[the bench](locallama/radiance_qwen4_bench.md#deployed-config-16k-steps-to-the-cap-2026-12-12)):
+
+- Prefill is flat at **~4,380 tok/s** from 16k to 130k: 3.8 s for 16k, 22.6 s
+  for 98k, **30.4 s for a 130k prompt** (+512 out = 33.8 s total). The
+  63.9/92.9 s cold-128k numbers above are pre-fix history; the 12.5 GiB host
+  pool bought ~2.3x prefill.
+- Decode is **~135-162 tok/s (median ~152) with no decay over context** - the
+  long-context cost is the prefill, paid once.
+- A resume from a held checkpoint is the difference between 4.3 s and 25.5 s
+  prefill at 115k: the deep rung makes long sessions cheap, its eviction makes
+  the turn cost a cold prefill.
+- Under bench-style churn (cold 100k prefills and two cache resets per point)
+  the engine can still hit the host-pool starvation wall: see
+  [the abort](locallama/radiance_qwen4_bench.md#the-second-rep-aborted-at-114688-normal).
+
 The third slot (3 x 128k) measured *faster* with two streams at 12 GiB
 (+8.5 % against a same-day C), but it is paid at startup whether or not it is
 used, and the deployment serves one agent thread at a time: with a heavy

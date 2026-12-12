@@ -627,6 +627,148 @@ per-iteration `/stats` (the counters quoted above) are in
 `~/temp/radiance-bench/1seq/` as `resume-3iter-<arm>.tsv`,
 `resume3.log` and `<arm>-i*-R3.stats.json`.
 
+## Deployed config, 16k steps to the cap (2026-12-12)
+
+The 2026-12-11 runs priced *shapes* (1 vs 2 slots, batches). This one measures
+the deployment as it now stands - one 128k slot, 13 GiB, the raised 12.5 GiB
+host pool and the 72-slot disk checkpoint store - and answers a simpler
+question: at 16k context steps, what do prefill, decode and total time cost?
+The client attaches to the running service; nothing is reconfigured, so the
+numbers are the deployed config rather than a reconstruction. Live unit was
+`dw9dgj1qajp497zmn2d54wqwdzy00xb6-radiance-qwen4.yaml` (`max-num-seqs: 1`,
+`host-pool-mib: 12800`, `prefix-cache-mib: 2048`, `checkpoint-slots: 72`).
+
+Protocol: Oliver Twist (Gutenberg #730) cut at paragraph granularity and cycled
+to each target, 16k to 130k in eight points; 16-token warmup at 16k on the cold
+engine; then, per point and in this order, a **normal** request (no reset, so
+the prefix cache holds the previous point - the growing session a real agent
+has) and a **cold** request (prefix cache reset first, `cached 0`, pure
+prefill). 512 tokens out, thinking off. Two reps; the second aborted at the
+114688 normal point (see [the abort](#the-second-rep-aborted-at-114688-normal)).
+Prefill and decode are the engine's own `timings`
+(`prompt_n`/`prompt_ms`, `predicted_per_second`); `wall` is the client clock,
+which here includes the sandbox's forwarded port.
+
+### normal (resume from the prefix cache)
+
+| context (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16384 | 1 | 16420 | 16384 | 36 | 0.10 | 367.6 | 142.9 | 3.68 | 3.68 | 46.6 % |
+| 32768 | 1 | 32799 | 16384 | 16415 | 3.84 | 4277.4 | 167.7 | 5.97 | 5.97 | 61.2 % |
+| 49152 | 1 | 49159 | 30720 | 18439 | 4.27 | 4319.4 | 157.5 | 7.52 | 7.53 | 50.8 % |
+| 65536 | 1 | 64793 | 4096 | 60697 | 13.88 | 4373.5 | 153.2 | 17.23 | 17.24 | 51.4 % |
+| 81920 | 1 | 81874 | 63488 | 18386 | 4.27 | 4309.6 | 156.3 | 7.55 | 7.56 | 52.6 % |
+| 98304 | 1 | 98310 | 4096 | 94214 | 21.58 | 4365.8 | 152.1 | 24.96 | 24.98 | 54.1 % |
+| 114688 | 1 | 114706 | 4096 | 110610 | 25.51 | 4335.8 | 152.9 | 28.87 | 28.89 | 56.5 % |
+| 130000 | 1 | 130039 | 112640 | 17399 | 4.30 | 4051.0 | 153.2 | 7.48 | 7.50 | 54.1 % |
+| 16384 | 2 | 16420 | 16384 | 36 | 0.10 | 371.4 | 151.7 | 2.38 | 2.39 | 51.2 % |
+| 32768 | 2 | 32799 | 16384 | 16415 | 3.81 | 4306.4 | 156.0 | 6.23 | 6.23 | 47.4 % |
+| 49152 | 2 | 49159 | 30720 | 18439 | 4.28 | 4311.7 | 157.6 | 7.52 | 7.53 | 47.1 % |
+| 65536 | 2 | 64793 | 4096 | 60697 | 13.90 | 4367.3 | 141.2 | 14.90 | 14.91 | 51.4 % |
+| 81920 | 2 | 81874 | 4096 | 77778 | 17.67 | 4401.6 | 147.2 | 21.15 | 21.16 | 48.5 % |
+| 98304 | 2 | 98310 | 79872 | 18438 | 4.32 | 4269.9 | 162.0 | 7.48 | 7.50 | 53.9 % |
+
+### cold (prefix cache reset, pure prefill)
+
+| context (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16384 | 1 | 16420 | 0 | 16420 | 3.83 | 4282.7 | 156.8 | 6.90 | 6.91 | 48.6 % |
+| 32768 | 1 | 32799 | 0 | 32799 | 7.48 | 4385.4 | 161.5 | 9.94 | 9.95 | 53.9 % |
+| 49152 | 1 | 49159 | 0 | 49159 | 11.20 | 4390.2 | 161.4 | 14.36 | 14.37 | 53.9 % |
+| 65536 | 1 | 64793 | 0 | 64793 | 14.73 | 4399.0 | 152.6 | 18.08 | 18.09 | 51.4 % |
+| 81920 | 1 | 81874 | 0 | 81874 | 18.70 | 4379.1 | 150.2 | 22.10 | 22.11 | 50.6 % |
+| 98304 | 1 | 98310 | 0 | 98310 | 22.54 | 4361.3 | 151.9 | 25.91 | 25.92 | 53.8 % |
+| 114688 | 1 | 114706 | 0 | 114706 | 26.72 | 4292.8 | 143.3 | 30.29 | 30.30 | 48.6 % |
+| 130000 | 1 | 130039 | 0 | 130039 | 30.41 | 4275.8 | 149.1 | 33.84 | 33.86 | 54.7 % |
+| 16384 | 2 | 16420 | 0 | 16420 | 3.79 | 4328.9 | 158.3 | 6.72 | 6.72 | 48.5 % |
+| 32768 | 2 | 32799 | 0 | 32799 | 7.45 | 4402.2 | 154.8 | 10.75 | 10.76 | 47.3 % |
+| 49152 | 2 | 49159 | 0 | 49159 | 11.17 | 4402.2 | 157.6 | 14.41 | 14.42 | 51.8 % |
+| 65536 | 2 | 64793 | 0 | 64793 | 14.73 | 4399.8 | 135.4 | 16.83 | 16.84 | 45.6 % |
+| 81920 | 2 | 81874 | 0 | 81874 | 18.64 | 4391.6 | 144.3 | 22.19 | 22.20 | 46.6 % |
+| 98304 | 2 | 98310 | 0 | 98310 | 22.59 | 4352.2 | 146.0 | 26.09 | 26.11 | 48.8 % |
+
+Warmup (16k prompt, 16 tokens out, cold engine): 3.91 / 3.95 s prefill,
+4201 / 4158 tok/s.
+
+### Reading it
+
+- **Prefill throughput is flat across the whole range: ~4,275-4,400 tok/s**
+  (median of the cold rows: 4,380). Context buys time, not a slower rate:
+  0.234 s per 1k prompt tokens, 3.8 s at 16k, 30.4 s at 130k, ~7.9x.
+- **Decode does not decay with context.** 135-162 tok/s over 16k-130k, median
+  ~152, spread dominated by sampling and by how many of the 512 tokens the
+  answer actually used (early EOS rows decode slower). At 130k the decode is
+  the same as at 16k: the cost of a long context is the prefill, paid once.
+- **The cap is reachable.** The top point is 130,039 prompt tokens + 512 out
+  against `kv_tokens_total: 131140`; prefill 30.4 s, total 33.8 s - the
+  historical "cold 128k 63.9 s / 92.9 s" numbers are gone.
+- **Resume is what makes long sessions cheap, and it is all-or-nothing.** When
+  the checkpoint ladder holds a deep rung (`cached` = prompt - 4k), prefill is
+  4.3 s even at 130k; when it has been evicted (`cached: 4096`), the normal row
+  costs what the cold row costs (21.6 s at 98k, 25.5 s at 115k). The `cached`
+  column swings between reps (65k: 4096/4096, 82k: 63488/4096, 98k: 4096/79872)
+  because the 2,048 MiB prefix tier and the 72-slot store evict different
+  rungs - so each normal row is only meaningful with its own `cached`.
+- **Wall equals engine total to within ~20 ms** on every row, so the
+  forwarded-port/sandbox overhead is unmeasurable at these sizes; the client
+  clock is only useful as a sanity check.
+- Drafter accept 45-61 % (`num-speculative-tokens: 2`), no trend with context.
+
+### Against the 2026-12-11 one-slot arm (same 13 GiB)
+
+| | 2026-12-11 (arm a) | 2026-12-12 (deployed) | |
+| --- | ---: | ---: | --- |
+| Uncached prefill | 1,938 tok/s | ~4,380 tok/s | **2.3x** |
+| Cold 128k first token | 63.87 s | 30.4 s (130k) | **2.1x** |
+| Decode at 64k-128k | 131-140 tok/s | 135-162 tok/s | ~ +5-15 % |
+
+The jump is the `host-pool-mib: 10752 -> 12800` fix, measured here from the
+other side: same card, same 13 GiB budget, same one-slot shape.
+
+### The second rep aborted at 114688-normal
+
+The sweep's second rep died at the 114688 normal point (a deep resume: 98k
+cached) with
+
+```
+the engine failed this request: cache capacity unavailable on an idle engine (pool or table exhausted)
+```
+
+and afterwards even the 130k point with 8 tokens out was refused (`the KV pool
+cannot hold it (pool or table exhausted)`), while 98k and 115k cold requests
+still served. `/stats` at that moment: `experts.starved_pool 9902`,
+`starved_slab 6302`, `refused 7923`, `kv_dropped.vram_to_host.reserve 2,031,188`,
+`hit_cut_tokens 8140`, `prefix_evictions 415k`, `checkpoints_written 1019`. That
+is the host-pool starvation family from
+[prefix-collapse](../radiance/prefix-collapse-root-cause.md#symptom), on the
+12.8 GiB pool: the sweep is a much harsher pattern than agent use (a cold
+100k+ prefill at every size, two cache resets per point, ~1,000 checkpoints in
+an hour), so this says the fix is not a guarantee under churn, not that normal
+sessions regress - the 95k->115k revival that motivated the fix still ran on
+these same numbers (resume rows at 98k/115k in rep 1). Rep 1 itself completed
+every point including the cap on a freshly started engine.
+
+### Caveats
+
+- Two samples, one engine start; rep 2 covers 16k-96k only. Prefill repeats
+  within ~1 % (16k: 3.83/3.79 s, 98k: 22.54/22.59 s); decode repeats within
+  ~10 %, which is the sampled-decoder spread (deployed sampler: `temp 1.0`,
+  `top-p 0.95`, `top-k 20`).
+- Generated-token counts below 512 happen when the answer ends early; decode
+  rate is per generated token, so it is comparable, but early-EOS rows read a
+  few tok/s low.
+- The desktop's VRAM hold is not visible from the sandbox; it was the usual
+  ~4 GiB and nothing else used the card.
+- The top point is a 130,039-token prompt, not 131,072: 512 tokens out have to
+  fit under `max-model-len`.
+
+### Artifacts and driver
+
+`scripts/radiance-bench-sweep.sh` (attach-only; `sweep`, `report`, `prompts`,
+`check`). Raw data in `~/temp/radiance-bench/`: `sweep/sweep.tsv` (one row per
+request, client and engine columns), `sweep/summary.md` (these tables),
+`sweep/stats-<ctx>-<rep>.json` (`/stats` after each point), `sweep.log`.
+
 ## What this measured, and what it did not
 
 - The decision rule was A vs B: adopt 2x64k only if wall time improves by
