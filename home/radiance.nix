@@ -26,11 +26,28 @@ let
   # The trade: one 128k context at a time. A second request queues (`waiting`)
   # until the first finishes, and the paged pool holds 131,072 tokens, so a
   # second 70k session cannot stay live beside the first; the prefix cache
-  # (`prefix-cache-mib: 2048` of host RAM) parks finished conversations and
-  # restores them. Restoring measured better on this shape than on 2 x 128k
-  # (63,488 of 63,583 tokens back in 0.15-0.26 s after a side session, 3/3,
-  # against a full re-prefill on two slots). Put `max-num-seqs` back to 2 (and
-  # `checkpoint-slots` up) if two long sessions must run at once.
+  # (`prefix-cache-mib: 4096` of host RAM) parks finished conversations and
+  # restores them. The 2048 -> 4096 doubling (2026-12-12) pays for itself out
+  # of the checkpoint move below: slots left pinned RAM for a disk store,
+  # freeing ~1.35 GiB, so the tier grows by up to 2.0 GiB only when it fills —
+  # net ~+0.65 GiB of host RAM. Restoring measured better on this shape than
+  # on 2 x 128k (63,488 of 63,583 tokens back in 0.15-0.26 s after a side
+  # session, 3/3, against a full re-prefill on two slots). Put `max-num-seqs`
+  # back to 2 if two long sessions must run at once.
+  #
+  # Checkpoints (linear-state snapshots, 62.53 MiB each) go to a sparse file
+  # via `checkpoint-dir`, not pinned RAM: the pool is 72 slots (~4.4 GiB
+  # sparse, ~1-3 GiB physical against 396 GB free) and the pinned cost is the
+  # fixed 2-slot staging ring (~0.12 GiB); stale per-pid files are swept at
+  # startup. Why 72: geometric-backoff retention caps useful depth per session
+  # at ~8-16 slots no matter the pool size, so the point is the store never
+  # fills — a store-full LRU eviction picks an idle conversation's tip, and
+  # the next resume drops to the 2048-token shared-head snapshot and
+  # re-prefills everything after it (~60 s mean, 192 s worst; 12.3 % of
+  # requests were full re-prefills, journal Dec 10-12). A hit restore reads
+  # ~62.5 MiB O_DIRECT (~10-30 ms, noise against a 60 s miss); a full
+  # re-prefill rewrites ~3 GiB (~1 s), a cost that lands on the event this
+  # makes rare.
   #
   # The 13 GiB cap (not 12) leaves the 925 MiB carve fully backed with a heavy
   # desktop and still gives the slab ~3.6 GiB: at 12 GiB with 3 x 128k a
@@ -76,8 +93,11 @@ let
         ngram-placement: disk
         weights-disk-tier: true
         max-num-batched-tokens: 4096
-        prefix-cache-mib: 2048
-        checkpoint-slots: 24
+        prefix-cache-mib: 4096
+        # Disk checkpoint store: sparse file, 2-slot pinned staging ring,
+        # stale per-pid files swept at startup; rationale in the comment above.
+        checkpoint-slots: 72
+        checkpoint-dir: ${config.home.homeDirectory}/.cache/radiance/ckpt
         checkpoint-interval: 2048
         num-speculative-tokens: 2
         draft-window: adaptive
@@ -134,6 +154,10 @@ in
     };
 
     Service = {
+      # CheckpointStore::open_disk does not create the directory, and
+      # ~/.cache/radiance does not exist yet: make the ckpt dir before start.
+      ExecStartPre =
+        "${pkgs.coreutils}/bin/mkdir -p ${config.home.homeDirectory}/.cache/radiance/ckpt";
       ExecStart = "${radiance}/bin/radiance --config ${radianceConfig}";
       Restart = "on-failure";
       RestartSec = 5;

@@ -1,6 +1,6 @@
 # Radiance: checkpoints to SSD, prefix cache to 4 GiB
 
-Status: **proposed, not implemented** (2026-12-12). Three knobs in
+Status: **implemented, awaiting `nyx` + verification** (2026-12-12). Three knobs in
 `home/radiance.nix`: `checkpoint-dir` (linear-state snapshots off pinned RAM,
 onto a sparse file), `checkpoint-slots` 24 -> 72 (same change, bigger pool —
 now RAM-free), and `prefix-cache-mib` 2048 -> 4096 (the host tier that parks
@@ -118,8 +118,8 @@ when the plan lands.
 
 ## Checklist
 
-- [ ] Edit `home/radiance.nix` (yaml keys + ExecStartPre + comments)
-- [ ] Commit (this plan + the config change; stage only these files)
+- [x] Edit `home/radiance.nix` (yaml keys + ExecStartPre + comments)
+- [x] Commit (this plan + the config change; stage only these files)
 - [ ] User runs `nyx`
 - [ ] User restarts between sessions: `ai off qwen4 && ai on qwen4` (config is
       baked into ExecStart; restart drops the in-flight request and the RAM
