@@ -70,7 +70,7 @@ let
   # engine claim memory the desktop is using. The KV carve is sized from
   # max-num-seqs x max-model-len (925 MiB here); once that is backed, more
   # budget only grows the expert slab.
-  # `weights-disk-tier` is required because the 13 GiB VRAM budget + 10.5 GiB
+  # `weights-disk-tier` is required because the 13 GiB VRAM budget + 12.5 GiB
   # host pool do not hold all 16.25 GiB of routed experts on 2.8.0 (most of the
   # weights stream from the SSD).
   #
@@ -94,7 +94,13 @@ let
         tp: 1
         max-num-seqs: 1
         max-model-len: 131072
-        host-pool-mib: 10752
+        # 10752 -> 12800 (2026-12-12), funded by the prefix-cache revert above:
+        # the expert mover's "no free slot to move to" loan-freeze is what collapses
+        # large-context turns (~/temp/radiance-prefix-collapse-root-cause.md). VRAM
+        # expert slab (~4 GiB) + 12.5 GiB pool ~= 16.5 GiB now nearly covers the
+        # 16.65 GiB routed-expert working set, cutting eviction (starved_pool) and
+        # the slot pressure that freezes the loan reclaim.
+        host-pool-mib: 12800
         placement: expert_tiered
         kv-cache-dtype: i4r
         state-cache-dtype: f32
