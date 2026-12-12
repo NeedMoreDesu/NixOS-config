@@ -345,7 +345,7 @@ table() {
   local mode=$1
   echo "### $mode"
   echo
-  echo '| context (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |'
+  echo '| target (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |'
   echo '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
   awk -F'\t' -v mode="-$mode" '
     length($1) > length(mode) && substr($1, length($1) - length(mode) + 1) == mode {

@@ -653,7 +653,7 @@ which here includes the sandbox's forwarded port.
 
 ### normal (resume from the prefix cache)
 
-| context (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |
+| target (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 16384 | 1 | 16420 | 16384 | 36 | 0.10 | 367.6 | 142.9 | 3.68 | 3.68 | 46.6 % |
 | 32768 | 1 | 32799 | 16384 | 16415 | 3.84 | 4277.4 | 167.7 | 5.97 | 5.97 | 61.2 % |
@@ -672,7 +672,12 @@ which here includes the sandbox's forwarded port.
 
 ### cold (prefix cache reset, pure prefill)
 
-| context (tok) | rep | prompt tok | cached | out tok | prefill tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |
+`target` is the length the prompt builder aimed for (a 16k step), `prompt tok`
+is what the request actually carried: the built text plus ~48 tokens of chat
+template and instruction. The gap is template, not cache - `cached` is 0 in
+every row here.
+
+| target (tok) | rep | prompt tok | cached | out tok | prefill tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 16384 | 1 | 16420 | 0 | 482 | 16420 | 3.83 | 4283 | 3.07 | 157 | 6.90 | 49 % |
 | 32768 | 1 | 32799 | 0 | 398 | 32799 | 7.48 | 4385 | 2.46 | 162 | 9.94 | 54 % |
@@ -783,7 +788,10 @@ the 114688 normal point. Client in the box, engine `timings`, 512 out.
 
 ### cold, both ladders
 
-| context (tok) | rep | prompt tok | cached | out tok | prefill tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |
+`target` is the ladder step, `prompt tok` the actual request (target plus ~48
+tokens of template and instruction); `cached` is 0 throughout.
+
+| target (tok) | rep | prompt tok | cached | out tok | prefill tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 16384 | 1 | 16420 | 0 | 512 | 16420 | 3.19 | 5147 | 2.43 | 210 | 5.62 | 54 % |
 | 32768 | 1 | 32799 | 0 | 298 | 32799 | 6.36 | 5161 | 1.47 | 202 | 7.82 | 50 % |
