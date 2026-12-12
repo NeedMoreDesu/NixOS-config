@@ -1,5 +1,7 @@
 # Agent session launchers. Shared across hosts.
 
+NIX_VIBE_PROMPT="read short_summary.md - don't need to explain what you've seen there, just answer a single 'Ready' after you've read."
+
 # System-mode opencode in the repo with the short_summary prompt.
 # Goes through oc, so its flags work here too (e.g. `nyoc -l` selects the
 # local Qwen4 model); anything after the first unrecognised arg is passed to
@@ -7,7 +9,7 @@
 # Host default ports already include 8088 (llama-embed), 8090 (llama-vl)
 # and 8092 (radiance-qwen4).
 nyoc() {
-  ( cd "$NYX_REPO" && oc -s "$@" --prompt "read short_summary.md" )
+  ( cd "$NYX_REPO" && oc -s "$@" --prompt "$NIX_VIBE_PROMPT" )
 }
 
 # Deprecated alias for nypi (formerly the opencode/nyoc launcher).
@@ -45,7 +47,7 @@ nypi() {
       *) break ;;
     esac
   done
-  ( cd "$NYX_REPO" && BOX_GUI=1 box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "read short_summary.md" )
+  ( cd "$NYX_REPO" && BOX_GUI=1 box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "$NIX_VIBE_PROMPT" )
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
