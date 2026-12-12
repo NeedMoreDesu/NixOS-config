@@ -31,6 +31,9 @@
   # temporarily replace this with an out-of-store symlink to a local clone.
   home.file.".pi/agent/extensions/vision-reader.ts".source =
     "${pi-radiance-vision}/extensions/vision-reader.ts";
+  # force: replaces hand-made runtime symlinks (e.g. the out-of-store dev
+  # link) during the switch back to the store path.
+  home.file.".pi/agent/extensions/vision-reader.ts".force = true;
 
   # Binary paths for vision-reader's frame/page extraction, generated with
   # store paths interpolated (ffmpeg/pdftoppm are not on the pi session's
@@ -46,6 +49,9 @@
       pdftoppm: "${pkgs.poppler-utils}/bin/pdftoppm",
     };
   '';
+  # force: a hand-created vision-bin.ts (made during the rename bridge)
+  # would otherwise trip the clobber guard.
+  home.file.".pi/agent/vision-bin.ts".force = true;
 
   home.packages = [
     pkgs.ffmpeg
