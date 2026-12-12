@@ -82,21 +82,22 @@ strict: no extra top-level keys (the site's page metadata is stripped).
 a pi extension that replaces the built-in footer with a denser token/cost line:
 
 ```
-↑3k ↓3193 458pp 6.9/6.9s 31tg 104s 45k/128k (35%) $0.00
+↑3k ↓3193 458p 6.9/6.9s 31d 104s 45k/128k (35%) $0.00
 ```
 
 It drops the built-in `R` (accumulated cache-read) column and the `CH`
 cache-hit rate, shows context as used/window tokens with the percentage in
-parens, and moves cost to the end. `pp`/`tg` are prompt-processing (prefill)
-and token-generation (decode) tokens/s for the most recent assistant response,
-in llama.cpp naming: pi stores no durations, so the extension times the stream
+parens, and moves cost to the end. `p`/`d` are prefill and decode tokens/s for
+the most recent assistant response — llama.cpp's `pp` (prompt processing) and
+`tg` (token generation) cut to one letter each, since the line is dense; this
+doc and the bench tables keep the engine's longer names. pi stores no durations, so the extension times the stream
 — prompt tokens (input + cache-write, cache-read excluded) to the first
 token, output tokens from there to the end.
 
 A local llama.cpp/Radiance server reports both rates itself in the `timings`
-object on every response, and that is preferred: `pp` becomes
+object on every response, and that is preferred: `p` becomes
 `prompt_per_second` (tokens computed over compute time, cache hits excluded),
-`tg` becomes `predicted_per_second`. The extension reads `timings` off the
+`d` becomes `predicted_per_second`. The extension reads `timings` off the
 provider stream (`provider_stream_event`) and falls back to its own
 measurement when the transport does not expose it.
 
@@ -105,17 +106,17 @@ compute / seconds to first token**, from `prompt_ms` and `ttft_ms`. The gap
 between the two is everything that was not prefill — prefix-cache restore,
 admission queueing behind another request, step-sharing with it. A cold
 compaction reads `59/59s` (all compute); a turn queued behind one reads
-`8.2/10.6s` (2.4 s of wait). `31tg 104s` is the decode rate and the seconds
+`8.2/10.6s` (2.4 s of wait). `31d 104s` is the decode rate and the seconds
 it ran (`predicted_per_second`, `predicted_ms`), so the whole turn's time is
 on the line: 6.9 s to the first token, then 104 s generating. That also makes
-`pp` a real compute rate rather than a tokens-per-second-of-wait figure, so it
+`p` a real compute rate rather than a tokens-per-second-of-wait figure, so it
 stays comparable with the single-stream bench (818-1,090 tok/s on Radiance)
 instead of collapsing to 400-550 when other requests are in flight. Providers report usage only at the
 end of a request, so the rates update when the response completes and the
 previous response's numbers stay on screen while the next one streams (they
 do not blank out, which on local models means ~15 s of empty line). A response
 with no prose (a bare tool call arriving as one chunk) does not overwrite
-`tg`, which would otherwise read as an absurd rate like `8015tg`.
+`d`, which would otherwise read as an absurd rate like `8015d`.
 
 Against Radiance specifically (port 8092), the wait itself is visible while a
 response streams: the extension adds `timings_per_token` (the engine's
@@ -124,22 +125,22 @@ every request, and tags it with the pi session's name or id (`session_id`),
 which the engine echoes per request on `/stats` and shows on its dashboard —
 so the numbers belong to this session even when other sessions share the
 server. The speed segment then updates live (~4 Hz), with the seconds in
-`compute/wait` form at every point: during prefill `455pp 1.3k/2.6k
+`compute/wait` form at every point: during prefill `455p 1.3k/2.6k
 2.7/2.9s` — the average of the last few prefill batches (a batch is 4096
 tokens, ~9 s cold, so a batch count is the honest window here), the progress
-on the computed part of the prompt, and the engine's prefill clock (interpolated between batch reports) over the total wait since the request started, the gap being queueing and admission. The engine's progress `processed` field counts the cached prefix as resolved at admission, so the display subtracts `cached` — otherwise the admission chunk alone reads as an absurd rate like `50000pp`. Once decoding `447pp 5.8/5.9s 63tg 1.2s`: the engine's pair stays frozen on screen, rates average the last five seconds of decode-step deltas (the engine's own per-chunk rates are averages since the request started, which lag the current speed), and the decode seconds count from the first token. The previous response's decode numbers stay on screen during a chained request's prefill until the new request's first token, then reset.
+on the computed part of the prompt, and the engine's prefill clock (interpolated between batch reports) over the total wait since the request started, the gap being queueing and admission. The engine's progress `processed` field counts the cached prefix as resolved at admission, so the display subtracts `cached` — otherwise the admission chunk alone reads as an absurd rate like `50000p`. Once decoding `447p 5.8/5.9s 63d 1.2s`: the engine's pair stays frozen on screen, rates average the last five seconds of decode-step deltas (the engine's own per-chunk rates are averages since the request started, which lag the current speed), and the decode seconds count from the first token. The previous response's decode numbers stay on screen during a chained request's prefill until the new request's first token, then reset.
 On completion the same windowed rates are kept, paired with the engine's
 `prompt_ms`/`ttft_ms`/`predicted_ms`; the client-side measurement above is
 not used on Radiance at all — a response whose engine reported no timings
 keeps the last response's rates. Any other endpoint (lfm-vl, remote
 providers) keeps the `message_end` behavior above unchanged.
 
-`pp` is only shown for models with a localhost base URL (Radiance,
+`p` is only shown for models with a localhost base URL (Radiance,
 lfm-vl). On remote providers the measurement is not prefill: the denominator is
 internet RTT plus routing/queueing, and cache accounting is unreliable —
 OpenRouter upstreams (notably DeepSeek) often report `cached_tokens` as 0 or
 256 for prompts that are ~97% cache hits, which turns a 500k-token prompt with
-a sub-second TTFT into hundreds of thousands to millions of `pp`. `tg` is kept
+a sub-second TTFT into hundreds of thousands to millions of `p`. `d` is kept
 for every provider; it is an end-to-end decode rate, dominated by the model
 even when the network adds a little.
 

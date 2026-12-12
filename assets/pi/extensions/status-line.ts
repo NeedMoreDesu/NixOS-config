@@ -1,41 +1,45 @@
 /**
  * Compact footer — replaces pi's built-in footer stats line with:
  *
- *   ↑input ↓output <pp>pp <compute>/<ttft>s <tg>tg <decode>s <tokens>/<window> (<pct>%) $cost
+ *   ↑input ↓output <p>p <compute>/<ttft>s <d>d <decode>s <tokens>/<window> (<pct>%) $cost
  *
  * Differences from the built-in footer:
  * - no `R` (accumulated cache-read) column and no `CH` cache-hit rate
- * - `pp` (prompt processing / prefill) and `tg` (token generation / decode)
- *   tokens per second for the most recent assistant response, as raw
- *   integers, using llama.cpp's naming. A local llama.cpp/Radiance server
+ * - `p` (prefill) and `d` (decode) tokens per second for the most recent
+ *   assistant response, as raw integers. These are llama.cpp's `pp`
+ *   (prompt processing) and `tg` (token generation) shortened to one letter
+ *   each: the footer is the densest line on the screen and the two rates sit
+ *   next to the token totals, so the letters earn their keep over the words;
+ *   the prose and the docs keep the long names. The unit suffixes are the
+ *   `PP`/`TG` constants below. A local llama.cpp/Radiance server
  *   reports both itself in a `timings` object (`prompt_per_second`,
  *   `predicted_per_second`) and that is preferred: it is compute over compute
  *   time, with cached prompt tokens excluded from the numerator. When a
  *   transport does not expose `timings`, the extension measures instead:
- *   `pp` = prompt tokens (input + cache-write, i.e. tokens actually processed)
- *   divided by time to the first streamed token; `tg` = output tokens divided
+ *   `p` = prompt tokens (input + cache-write, i.e. tokens actually processed)
+ *   divided by time to the first streamed token; `d` = output tokens divided
  *   by time from that first token to the end of the response.
  *
  *   `62/62.6s` is the engine's own decomposition of that wait: seconds of
- *   prefill compute / seconds to first token, and the `<decode>s` after `tg`
+ *   prefill compute / seconds to first token, and the `<decode>s` after `d`
  *   is how long the decode ran, so a whole turn's time is visible:
- *   `430pp 6.9/6.9s 31tg 104s` spent 6.9 s getting to the first token and
+ *   `430p 6.9/6.9s 31d 104s` spent 6.9 s getting to the first token and
  *   104 s generating. It comes from the `timings`
  *   object llama.cpp and Radiance put on every response (`prompt_ms`,
- *   `ttft_ms`), which is also where `pp` and `tg` come from when it is
+ *   `ttft_ms`), which is also where `p` and `d` come from when it is
  *   present (`prompt_per_second`, `predicted_per_second`) - the true compute
  *   rate, not tokens-per-second-of-wait. When the two differ, the gap is
  *   everything that was not prefill: prefix-cache restore, admission
  *   queueing behind another request, step-sharing. Without `timings` (remote
- *   providers) `pp` falls back to tokens-actually-processed over the measured
+ *   providers) `p` falls back to tokens-actually-processed over the measured
  *   time to first token and no pair is shown.
  *
- *   `pp` is only reported when the model is served from this machine
+ *   `p` is only reported when the model is served from this machine
  *   (localhost base URL). For remote providers the denominator is internet
  *   RTT plus routing/queueing rather than prefill, and cache accounting is
  *   unreliable — OpenRouter upstreams often report `cached_tokens` as 0 for
  *   prompts that are mostly cache hits, which divides a full 500k-token
- *   prompt by a sub-second TTFT and prints millions. `tg` stays on for every
+ *   prompt by a sub-second TTFT and prints millions. `d` stays on for every
  *   provider: it is an end-to-end decode rate, dominated by the model even
  *   when the network adds a little.
  *   Providers report usage only at the end of the stream (it is zeros while
@@ -44,7 +48,7 @@
  *   not cleared when a request starts, because clearing would blank them for
  *   the whole request and restore them only in the gap between responses.
  *   A response with no prose (a bare tool call, often one chunk in ~0 ms)
- *   does not overwrite `tg`, which would otherwise read as an absurd rate.
+ *   does not overwrite `d`, which would otherwise read as an absurd rate.
  *
  *   Against Radiance specifically (the local engine on port 8092), the wait
  *   itself is made visible while a response streams: the extension asks the
@@ -59,11 +63,11 @@
  *   finish time (one that started 9 s ago counts if it just finished), and
  *   the decode steps of the same window — so they track the current speed
  *   rather than the request's average since start, and the seconds stay in
- *   `compute/wait` form the whole way through — `455pp 1.3kpp(50%) 2.7/2.9s`
+ *   `compute/wait` form the whole way through — `455p 1.3kp(50%) 2.7/2.9s`
  *   while prefilling (tokens computed so far with progress on the computed
  *   part of the prompt, then prefill clock so far over total wait so far, the gap
- *   being queueing and admission), `447pp 5.8/5.9s 63tg 1.2s` once decoding
- *   (the engine's pair, frozen, with the decode seconds ticking). `pp` is kept
+ *   being queueing and admission), `447p 5.8/5.9s 63d 1.2s` once decoding
+ *   (the engine's pair, frozen, with the decode seconds ticking). `p` is kept
  *   through the whole decode: a prefill batch that finished more than a window
  *   ago leaves the window, and the request's own average prefill rate takes over
  *   rather than dropping the number. While
@@ -209,6 +213,16 @@ type Live = {
   firstTimings?: { predictedN: number; predictedMs: number };
 };
 
+/**
+ * Unit suffixes for the two rates: `p` for prefill, `d` for decode. They are
+ * llama.cpp's `pp` (prompt processing) and `tg` (token generation) cut to one
+ * letter each — the footer is dense and `pp`/`tg` read as opaque next to the
+ * token totals, so the short forms won; prose, docs and bench tables keep the
+ * engine's names. Change them here and nothing else moves.
+ */
+const PP = "p";
+const TG = "d";
+
 /** How often a live re-render may fire; the engine streams token by token. */
 const LIVE_RENDER_INTERVAL_MS = 250;
 /** Wall-clock averaging window for both rates. A prefill batch is sampled
@@ -234,7 +248,7 @@ function windowMean(samples: { t: number; r: number }[], now: number): number | 
  * clock across the same span. This is what the final line reports, and what
  * the live line falls back to once a prefill batch has fallen out of the
  * window — during a long decode the window holds no prefill samples at all,
- * and dropping `pp` there would hide a rate that is still this response's.
+ * and dropping `p` there would hide a rate that is still this response's.
  */
 function wholeRequestPrefill(l: Live): number | undefined {
   const fp = l.firstProgress;
@@ -351,7 +365,7 @@ function formatLive(
   const now = performance.now();
   // A prefill batch that finished more than a window ago has left the window;
   // fall back to this response's own average prefill rate, and the engine's
-  // last resort, so `pp` stays on screen through the whole decode.
+  // last resort, so `p` stays on screen through the whole decode.
   const prefillAvg =
     windowMean(l.prefillSamples, now) ??
     wholeRequestPrefill(l) ??
@@ -366,7 +380,7 @@ function formatLive(
       windowMean(l.decodeSamples, now) ??
       (typeof cum === "number" && cum > 0 ? Math.round(cum) : undefined);
     const parts: string[] = [];
-    if (prefillAvg !== undefined) parts.push(`${prefillAvg}pp`);
+    if (prefillAvg !== undefined) parts.push(`${prefillAvg}${PP}`);
     // The engine's pair, frozen once prefill completes: compute seconds over
     // seconds to first token — the same decomposition the final line keeps.
     const promptMs = engineTimings?.prompt_ms;
@@ -374,7 +388,7 @@ function formatLive(
     if (typeof promptMs === "number" && typeof ttft === "number") {
       parts.push(`${formatSeconds(promptMs)}/${formatSeconds(ttft)}s`);
     }
-    if (tg !== undefined) parts.push(`${tg}tg`);
+    if (tg !== undefined) parts.push(`${tg}${TG}`);
     if (pending?.firstTokenAt !== undefined) {
       parts.push(`${((now - pending.firstTokenAt) / 1000).toFixed(1)}s`);
     }
@@ -390,8 +404,8 @@ function formatLive(
   if (p && p.total > p.cached) {
     const compute = p.total - p.cached;
     // While nothing has been computed yet (no finished batch, no progress
-    // past the cached prefix), keep the previous response's pp on screen
-    // instead of printing an absurd `0pp(0%)`.
+    // past the cached prefix), keep the previous response's p on screen
+    // instead of printing an absurd `0p(0%)`.
     const measured =
       prefillAvg ??
       (p.computed > 0 && p.timeMs > 0
@@ -399,7 +413,11 @@ function formatLive(
         : undefined);
     const rate = measured ?? rates.prefill;
     const pct = Math.round((p.computed / compute) * 100);
-    parts.push(rate !== undefined ? `${rate}pp(${pct}%)` : `${formatTokens(p.computed)}pp(${pct}%)`);
+    parts.push(
+      rate !== undefined
+        ? `${rate}${PP}(${pct}%)`
+        : `${formatTokens(p.computed)}${PP}(${pct}%)`,
+    );
   }
   if (pending) {
     const elapsed = (now - pending.startedAt) / 1000;
@@ -415,14 +433,14 @@ function formatLive(
   // blank them for the whole prefill.
   if (rates.decode !== undefined) {
     parts.push(
-      `${rates.decode}tg${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`,
+      `${rates.decode}${TG}${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`,
     );
   }
   return parts.join(" ");
 }
 
 function formatRates(rates: Rates): string {
-  const pp = rates.prefill === undefined ? "" : `${rates.prefill}pp`;
+  const pp = rates.prefill === undefined ? "" : `${rates.prefill}${PP}`;
   const split =
     rates.computeMs === undefined || rates.ttftMs === undefined
       ? ""
@@ -430,7 +448,7 @@ function formatRates(rates: Rates): string {
   const tg =
     rates.decode === undefined
       ? ""
-      : `${rates.decode}tg${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`;
+      : `${rates.decode}${TG}${rates.decodeMs === undefined ? "" : ` ${formatSeconds(rates.decodeMs)}s`}`;
   return [pp, split, tg].filter(Boolean).join(" ");
 }
 
