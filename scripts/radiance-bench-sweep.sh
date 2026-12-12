@@ -345,16 +345,31 @@ table() {
   local mode=$1
   echo "### $mode"
   echo
-  echo '| target (tok) | rep | prompt tok | cached | prefill tok | prefill s | prefill tok/s | decode tok/s | total s | wall s | draft accept |'
-  echo '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
-  awk -F'\t' -v mode="-$mode" '
-    length($1) > length(mode) && substr($1, length($1) - length(mode) + 1) == mode {
-      ctx = substr($1, 1, length($1) - length(mode))
-      rep[ctx]++
-      printf "| %s | %d | %d | %d | %d | %.2f | %.1f | %.1f | %.2f | %.2f | %s |\n",
-             ctx, rep[ctx], $2, $3, $8, $9 / 1000, $14, $15, $13 / 1000, $6 / 1000,
-             ($16 > 0 ? sprintf("%.1f %%", 100 * $17 / $16) : "-")
-    }' "$TSV"
+  if [[ $mode == cold ]]; then
+    # cached is 0 by construction, so prompt and prefill are the same number and
+    # one column named for what it is: the prefill of the whole prompt.
+    echo '| target (tok) | rep | cold prefill tok | out tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |'
+    echo '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    awk -F'\t' -v mode="-$mode" '
+      length($1) > length(mode) && substr($1, length($1) - length(mode) + 1) == mode {
+        ctx = substr($1, 1, length($1) - length(mode))
+        rep[ctx]++
+        printf "| %s | %d | %d | %d | %.2f | %.0f | %.2f | %.0f | %.2f | %s |\n",
+               ctx, rep[ctx], $8, $4, $9 / 1000, $14, $11 / 1000, $15, $13 / 1000,
+               ($16 > 0 ? sprintf("%.0f %%", 100 * $17 / $16) : "-")
+      }' "$TSV"
+  else
+    echo '| target (tok) | rep | prompt tok | cached | prefill tok | out tok | prefill s | prefill tok/s | decode s | decode tok/s | total s | draft acc |'
+    echo '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    awk -F'\t' -v mode="-$mode" '
+      length($1) > length(mode) && substr($1, length($1) - length(mode) + 1) == mode {
+        ctx = substr($1, 1, length($1) - length(mode))
+        rep[ctx]++
+        printf "| %s | %d | %d | %d | %d | %d | %.2f | %.0f | %.2f | %.0f | %.2f | %s |\n",
+               ctx, rep[ctx], $2, $3, $8, $4, $9 / 1000, $14, $11 / 1000, $15, $13 / 1000,
+               ($16 > 0 ? sprintf("%.0f %%", 100 * $17 / $16) : "-")
+      }' "$TSV"
+  fi
   echo
 }
 
