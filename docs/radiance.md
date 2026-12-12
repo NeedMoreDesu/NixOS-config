@@ -102,10 +102,69 @@ service samples at all.
 
 The endpoint is wired into the local agent catalogs: `assets/pi/models.json`
 and `assets/opencode/opencode.jsonc` declare
-`radiance-qwen4/qwen4-35b-a3b-iq4r` (text-only, 131072 context, 16384 output).
+`radiance-qwen4/qwen4-35b-a3b-iq4r` (text+image input, 131072 context,
+16384 output).
 `oc -l`, `nyoc -l`, `nypi -l` and `p -l` select it, and `ai on -l` starts the
 unit. Port 8092
 is in the host's `BOX_DEFAULT_PORTS`, so sessions inside `box` reach it.
+
+## Vision: images, short video/GIF, documents
+
+Deployed 2026-12-11. Qwen4-35B-A3B is natively multimodal — the IQ4R-V4
+container carried all 333 vision tensors from the start (852 MiB BF16 encoder
+tower, 27 layers, `vision_config` depth 27) — the gate was the engine build.
+`pkgs/radiance.nix` now builds with `-DRAD_WITH_FFMPEG=ON` (explicit, not
+AUTO: ffmpeg is in `buildInputs`, so a dropped flag fails the CMake pkg-check
+loudly instead of silently losing the media path), and the model config sets
+`vision-tower-placement: ram` and `documents: true`. `/v1/models` reports
+`image: true, video: true, audio: false`.
+
+The tower stays in host RAM: nothing joins the 13 GiB card budget, and the
+expert slab and KV carve are unchanged. The cost moves to the host side — see
+the gotcha below about `ram` placement refusing startup when MemAvailable is
+low.
+
+Token economics (from the model's processor configs): patch 16 px,
+`temporal_patch_size: 2` (frame pairs merged), `merge_size: 2` — roughly
+200-450 vision tokens per frame at 720p, so a 3-5 s clip lands in the ~1-5k
+token range, trivial against the 131k window. GIFs decode through the same
+ffmpeg frame-sampling path (a GIF is a video stream to libav).
+
+Measured 2026-12-11 against the deployed service (direct API, base64 data
+URLs):
+
+| Input | Size | Prompt tokens | Result |
+| --- | ---: | ---: | --- |
+| mp4 clip (screaming-marmot meme) | 924 KiB | 797 | correct multi-frame description; TTFT 1.61 s (first reasoning token), 2.63 s first answer token, ~3 s total |
+| animated GIF (marmot) | 3.5 MiB | 805 | animated content understood |
+
+Both fit under the default `max-body-mib: 512` with headroom, so the body cap
+stays at the default. The client shape for video/animation is a content part
+`{"type":"video_url","video_url":{"url":"data:video/mp4;base64,..."}}`;
+GIFs go through the same `video_url` shape with `data:image/gif` (pi's `read`
+on a GIF shows only the first frame — its image path is single-frame decode).
+
+**Audio is out of scope and impossible**: Qwen4-35B-A3B has no audio tower
+(the model config carries `vision_config` + `image_token_id`/`video_token_id`,
+zero audio keys), so a clip's audio track is ignored. If audio ever matters,
+transpose it separately (Qwen3-ASR plugin or the embeddings sidecar) and hand
+the text over.
+
+**pi cannot send video itself**: the models schema's `input` enum is
+`text|image` and tool results carry image blocks only, and no existing package
+bridges video to a *local* OpenAI-compatible engine (`pi-web-access` uploads
+to Gemini's cloud, `@yuechou/omp-video-understanding` uses the MIMO cloud
+API, `@getpipher/vision` is images only). In-agent video would be a small
+custom extension: a tool that base64s the file, POSTs `video_url` + prompt to
+`http://127.0.0.1:8092/v1/chat/completions`, and returns the text answer.
+Image inputs already work through pi's `read`.
+
+**Documents** (`documents: true`): each PDF page arrives as its text plus a
+page picture (`document-page-tokens` default 1568; `detail: low` per part =
+512), rendered by sandboxed `rad-pdf` (server caps: 100 pages, 50 MiB, 60 s
+timeout); page pictures are prefix-cache-keyed by pixels, so re-sending a file
+across turns reuses the prefix. Plain text files (the engine's MIME +
+extension whitelist, UTF-8) arrive as one text part, no rendering.
 
 ## The batching measurements
 
@@ -299,8 +358,6 @@ Everything below was forced by 2.8.0 or measured, and is identical in every arm:
 - `state-cache-dtype: f32`, not f16: `qwen4exp_fp8` declares its recurrent
   state at f32 only. It costs ~246 MiB/seq of the KV carve (measured: 245.10
   MiB per sequence on B and C, 122.55 MiB on A with one sequence).
-- `vision-tower-placement` is omitted: the build is text-only
-  (`RAD_WITH_FFMPEG=OFF`), so there is no encoder tower to place.
 - `weights-disk-tier: true`: the planned VRAM + host budgets do not hold all
   16.25 GiB of routed experts (the base slabs are 1.86–2.06 GiB against 10.48
   GiB pinned in A/B, and 1.11 GiB in C). 3.98–4.97 GiB park on the SSD tier
