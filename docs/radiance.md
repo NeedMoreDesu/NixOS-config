@@ -639,7 +639,7 @@ nix build --impure --expr \
   0, decode ~100-160 -> ~150-204 tok/s, cold prefill ~3.3k -> ~4.6k tok/s, and
   100k+ turns resume in 0.3-1.2 s instead of collapsing. Net pinned RAM is
   unchanged (~16.5 GiB VmLck). Diagnosis and measurements:
-  `~/temp/radiance-prefix-collapse-root-cause.md`.
+  [prefix-collapse root cause](radiance/prefix-collapse-root-cause.md).
 - `--vision-tower-placement ram` can refuse startup. The 852 MiB encoder tower
   is pinned; with the other pinned pools and the 4 GiB `host-headroom-mib` it
   needs ~18.8 GiB of MemAvailable. On 2026-12-11 with LibreWolf open the unit

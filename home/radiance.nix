@@ -39,7 +39,7 @@ let
   # already took host.dead 132k -> 0 and store_full 19 -> 0, while prefix_evictions
   # reads 0 even at 4096, so the extra 2 GiB bought no reuse and only tightened
   # the host-RAM ceiling that starves the mover (starved_pool ~44k; see
-  # ~/temp/radiance-prefix-collapse-root-cause.md). At max-num-seqs 1 a full
+  # docs/radiance/prefix-collapse-root-cause.md). At max-num-seqs 1 a full
   # 131k conversation's KV is well under 1 GiB, so 2048 parks it with room to
   # spare; the durable fix (the checkpoint disk store) is untouched.
   #
@@ -96,7 +96,7 @@ let
         max-model-len: 131072
         # 10752 -> 12800 (2026-12-12), funded by the prefix-cache revert above:
         # the expert mover's "no free slot to move to" loan-freeze is what collapses
-        # large-context turns (~/temp/radiance-prefix-collapse-root-cause.md). VRAM
+        # large-context turns (docs/radiance/prefix-collapse-root-cause.md). VRAM
         # expert slab (~4 GiB) + 12.5 GiB pool ~= 16.5 GiB now nearly covers the
         # 16.65 GiB routed-expert working set, cutting eviction (starved_pool) and
         # the slot pressure that freezes the loan reclaim.
