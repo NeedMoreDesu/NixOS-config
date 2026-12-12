@@ -6,8 +6,9 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 [`scripts/fetch-qwen4.sh`](../scripts/fetch-qwen4.sh). The service is a plain
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
-The deployed service runs **one 128k sequence at a 13 GiB budget** (since
-2026-12-11; arm A's shape at the raised cap): 131k retained tokens, so one
+The deployed service runs **one 128k sequence at a 13.5 GiB budget** (since
+2026-12-12, raised from 13 GiB the day before; arm A's shape at the raised
+cap): 131k retained tokens, so one
 128k conversation live at a time, with finished ones parked in the host prefix
 cache. The batch
 measurements show 2 x 64k is 8 % faster on the eight short jobs and 2 x 128k is
@@ -20,7 +21,7 @@ different sessions really in flight the second slot wins 1.2-1.3x on wall time
 ([two streams](#two-streams-what-the-second-slot-buys-2026-12-11)); with one,
 a second request queues.
 
-**What a turn costs now** (2026-12-12, deployed config, cold prefill and
+**What a turn costs now** (2026-12-12, deployed config at the 13 GiB cap, cold prefill and
 resume measured separately at 16k steps to the cap; full tables in
 [the bench](locallama/radiance_qwen4_bench.md#deployed-config-16k-steps-to-the-cap-2026-12-12)):
 
@@ -136,8 +137,8 @@ loudly instead of silently losing the media path), and the model config sets
 `vision-tower-placement: ram` and `documents: true`. `/v1/models` reports
 `image: true, video: true, audio: false`.
 
-The tower stays in host RAM: nothing joins the 13 GiB card budget, and the
-expert slab and KV carve are unchanged. The cost moves to the host side — see
+The tower stays in host RAM: nothing joins the card budget (13.5 GiB), and
+the expert slab and KV carve are unchanged. The cost moves to the host side — see
 the gotcha below about `ram` placement refusing startup when MemAvailable is
 low.
 
@@ -474,15 +475,15 @@ side. Revert to 2 if that turns out to matter (and see the resume note below on
 
 ## Budgets and placement
 
-The service uses 1 x 128k at a 13 GiB cap; arm C's 2 x 128k and arm D's
-3 x 128k ledgers stay in the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)
-for comparison. The engine's own startup ledger is the source of truth; this is
+The service uses 1 x 128k at a 13.5 GiB cap (13 GiB until 2026-12-12); arm C's
+2 x 128k and arm D's 3 x 128k ledgers stay in the
+[bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm) for comparison. The engine's own startup ledger is the source of truth; this is
 its shape on this host:
 
 | Item | Value | Why |
 | --- | --- | --- |
 | `max-num-seqs` | 1 | Sizes the KV carve and the state table: 925 MiB / 131,072 tokens / 1 slot. The deployment serves one agent thread at a time and a second slot costs 12-45 % per request; 2 x 128k (1.81 GiB / 262k tokens) only pays with two different sessions in flight, 3 x 128k was reverted 2026-12-11. |
-| `gpu-memory-mib` | 13312 | Cap on total card use, engine + desktop; headroom is 2.92 GiB. With a 4.16 GiB desktop the 1.81 GiB carve is backed at 100 % and the slab gets ~2.6 GiB. |
+| `gpu-memory-mib` | 13824 | Cap on total card use, engine + desktop; headroom is 2.40 GiB. Raised 13312 -> 13824 on 2026-12-12: the 1 x 128k carve (925 MiB) is already backed, so the 0.5 GiB lands in the expert slab, which cuts demotions into the host pool - not the pool slot shortage itself. The 0.5 GiB comes out of the desktop's safety margin. At 13312 with a 4.16 GiB desktop the 1.81 GiB 2 x 128k carve was backed at 100 % and the slab got ~2.6 GiB. |
 | `host-pool-mib` | 12800 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. Raised from 10752 on 2026-12-12 (funded by the `prefix-cache-mib` 4096 -> 2048 revert, which had zero evictions): at 10.5 GiB the pool could not hold the active expert working set, so the expert mover had no slot to evacuate units into during a large-context loan reclaim and the turn collapsed to a full re-prefill. 12.5 GiB + the ~4 GiB VRAM slab now covers the 16.65 GiB routed-expert set: `starved_pool` 43,995 -> 0, decode ~100-160 -> ~150-204 tok/s. See the mover gotcha below. |
 | `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55-5.18 GiB in the bench arms; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
@@ -507,11 +508,12 @@ memory", before the snapshots moved off pinned RAM.
 `gpu-memory-mib` is a cap on *total* card use, not on the engine's own
 allocation: the engine derives `gpu-headroom-mib = card - budget` (2.92 GiB at
 13 GiB) and subtracts the measured already-held memory (Plasma + code objects)
-before splitting. With 4.16 GiB already held, claimable is ~7.2 GiB: the
+before splitting. With 4.16 GiB already held, claimable is ~7.2 GiB at 13 GiB: the
 2.08 GiB static set leaves ~5.1 GiB elastic, the 925 MiB 1 x 128k carve is
-backed at 100 % and the slab gets ~3.6 GiB (measured: 5.67 GiB of weights in
-VRAM, 2,465 slab slots, 2.19 GiB still read from the SSD tier). The budget is explicit rather than
-`gpu-headroom-mib` because the headroom form would let the engine claim memory
+backed at 100 % and the slab gets ~3.6 GiB (measured at 13312: 5.67 GiB of
+weights in VRAM, 2,465 slab slots, 2.19 GiB still read from the SSD tier; the
+13824 cap adds 0.5 GiB to that elastic share). The budget is explicit rather than
+`gpu-headroom-mib` (2.40 GiB at 13.5 GiB) because the headroom form would let the engine claim memory
 the desktop is already using. The KV carve is sized from
 `max-num-seqs x max-model-len`; once that is backed, more budget only grows the
 expert slab, and a larger *context* pool needs a shape change. The 12 GiB

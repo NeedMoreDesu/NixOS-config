@@ -643,7 +643,9 @@ to each target, 16k to 130k in eight points; 16-token warmup at 16k on the cold
 engine; then, per point and in this order, a **normal** request (no reset, so
 the prefix cache holds the previous point - the growing session a real agent
 has) and a **cold** request (prefix cache reset first, `cached 0`, pure
-prefill). 512 tokens out, thinking off. Two reps; the second aborted at the
+prefill). 512 tokens out, thinking off. The card cap was **13312**
+throughout; `gpu-memory-mib` was raised to 13824 after this run, so these
+numbers describe the 13 GiB cap. Two reps; the second aborted at the
 114688 normal point (see [the abort](#the-second-rep-aborted-at-114688-normal)).
 Prefill and decode are the engine's own `timings`
 (`prompt_n`/`prompt_ms`, `predicted_per_second`); `wall` is the client clock,

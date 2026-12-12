@@ -68,7 +68,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
-| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 1 x 128k / 13 GiB since 2026-12-11 (cold prefill ~4,380 tok/s flat to the cap, 30.4 s for a 130k prompt, decode ~150 tok/s; one agent thread; 2 x 128k is 12-45 % slower per request and only 1.2-1.3x faster with two different sessions in flight, 2 x 64k is fastest on eight short jobs), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
+| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 1 x 128k / 13.5 GiB since 2026-12-12 (13 GiB before;cold prefill ~4,380 tok/s flat to the cap, 30.4 s for a 130k prompt, decode ~150 tok/s; one agent thread; 2 x 128k is 12-45 % slower per request and only 1.2-1.3x faster with two different sessions in flight, 2 x 64k is fastest on eight short jobs), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
 
 `docs/history/` holds setups that are no longer present:
 [Inkling](docs/history/inkling.md),

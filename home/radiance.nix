@@ -87,7 +87,18 @@ let
       port: 8092
       log: info
     memory:
-      gpu-memory-mib: 13312
+      # 13312 -> 13824 (2026-12-12, +0.5 GiB). This is a cap on *total* card
+      # use: headroom card-minus-budget drops 2.92 -> 2.40 GiB, and claimable
+      # (budget minus already-held) grows by 0.5 GiB. The 1 x 128k KV carve
+      # (925 MiB) is already backed at 100 %, so the extra lands in the expert
+      # slab: more resident units, fewer demotions into the host pool. That is
+      # an indirect fix for the mover starvation measured under the 16k sweep
+      # (docs/locallama/radiance_qwen4_bench.md#the-second-rep-aborted-at-114688-normal)
+      # - the refusal there is a *host-pool* slot shortage, which this does not
+      # enlarge; it only reduces the churn that feeds it. The 0.5 GiB comes out
+      # of the desktop's safety margin, so watch MemAvailable-free VRAM with a
+      # heavy Plasma session before trusting it.
+      gpu-memory-mib: 13824
     models:
       qwen4-35b-a3b-iq4r:
         model: ${model}
