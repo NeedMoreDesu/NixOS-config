@@ -6,14 +6,21 @@ MTP drafter, 19 GiB PLE n-gram table) on the RX 9070 XT. The engine is built by
 [`scripts/fetch-qwen4.sh`](../scripts/fetch-qwen4.sh). The service is a plain
 user unit, **not autostarted**: `ai on qwen4`, `ai off`.
 
-The deployed service runs **2 sequences of 128k at a 13 GiB budget** (arm C's
-shape, with the cap raised): 262k retained tokens, so two long sessions. The
-batch measurements show 2 x 64k is 8 % faster on the eight short jobs and
-1 x 128k has the best cold 128k TTFT, but 2 x 128k is the shape that holds two
-long contexts. One stream at a time pays for the second slot: at this cap
-1 x 128k is 41 % faster at prefill and ~11 % at decode, 63.9 s against 92.9 s
-for a cold 128k first token ([measured 2026-12-11](#one-slot-vs-two-for-one-stream-2026-12-11)).
-The third slot measured *faster* with two streams at 12 GiB
+The deployed service runs **one 128k sequence at a 13 GiB budget** (since
+2026-12-11; arm A's shape at the raised cap): 131k retained tokens, so one
+128k conversation live at a time, with finished ones parked in the host prefix
+cache. The batch
+measurements show 2 x 64k is 8 % faster on the eight short jobs and 2 x 128k is
+the only shape that holds two long contexts, but the workload is one agent
+thread at a time and a second slot is a cost on every request: at this cap
+1 x 128k measures 41 % more prefill and ~11 % more decode, 63.9 s against
+92.9 s for a cold 128k first token
+([measured 2026-12-11](#one-slot-vs-two-for-one-stream-2026-12-11)). With two
+different sessions really in flight the second slot wins 1.2-1.3x on wall time
+([two streams](#two-streams-what-the-second-slot-buys-2026-12-11)); with one,
+a second request queues.
+
+The third slot (3 x 128k) measured *faster* with two streams at 12 GiB
 (+8.5 % against a same-day C), but it is paid at startup whether or not it is
 used, and the deployment serves one agent thread at a time: with a heavy
 desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve and the smaller
@@ -202,10 +209,12 @@ tokens), and C was the only arm that held them. It costs 8 % on short jobs and
 23 s on a cold 128k first token against the alternatives. The follow-up below
 measured **arm D** (3 x 128k at 12 GiB, 393k retained tokens), faster with two
 streams and holding a third, and deployed it 2026-12-10. It was reverted on
-2026-12-11 to 2 x 128k at 13 GiB: the third slot's KV/state came out of the
-expert slab, and a heavy desktop left the 12 GiB carve only 71 % backed. A
-one-sequence 128k config (arm A) remains the fastest way to serve a single long
-prompt; 2 x 64k (B) remains the fastest for the short-job workload.
+2026-12-11 to 2 x 128k at 13 GiB, and the same day to **1 x 128k**: the third
+slot's KV/state came out of the expert slab, a heavy desktop left the 12 GiB
+carve only 71 % backed, and the single-stream measurement below priced the
+second slot at 12-45 % per request. The deployed 1 x 128k is the fastest way to
+serve a single long prompt; 2 x 64k (B) remains the fastest for the short-job
+workload.
 
 Read the prompt-processing rows with their caveat: the measured batches reuse
 the same eight prompts, so from batch 1 on the 2048/4096-token prefix cache
@@ -340,7 +349,7 @@ At the *deployed* 13 GiB cap and the deployment's own sampler, the same
 single-stream protocol on `max-num-seqs: 1` against `2` (both
 `max-model-len: 131072`, the arms diffed to differ in that key only):
 
-| | 2 slots (deployed) | 1 slot | 1 vs 2 |
+| | 2 slots (until 2026-12-11) | 1 slot (deployed) | 1 vs 2 |
 | --- | ---: | ---: | ---: |
 | Uncached prefill, 32k-128k sweep | 1,376 tok/s | 1,938 tok/s | +41 % |
 | Cold 128k TTFT (prefix cache reset) | 92.93 s | 63.87 s | 0.69x |
@@ -380,23 +389,25 @@ and the resume re-prefils from a 32,768-token checkpoint (13.2 s), where 262k
 holds both. See
 [bench](locallama/radiance_qwen4_bench.md#session-resume-does-a-side-session-evict-the-prefix-2026-12-11).
 
-The deployment keeps 2 x 128k because it is the shape that holds two long
-sessions (or a turn plus a cached conversation prefix); the measurement says
-that shape is 12-45 % slower (decode, prefill, cold first token) for the
-one-agent-thread workload it usually serves, and only 1.2-1.3x faster when two
-different contexts have to be served at once. `max-num-seqs: 1` is a one-key
-change in `home/radiance.nix`.
+**The deployment moved to `max-num-seqs: 1` on 2026-12-11** (`home/radiance.nix`),
+on these numbers: for the one-agent-thread workload it serves, 2 x 128k is
+12-45 % slower per request and only 1.2-1.3x faster when two different contexts
+are in flight at once. The cost is that a second request queues, and that only
+one 128k context is live: a finished conversation parks in the host prefix
+cache and returns in ~0.2 s, but two *live* 70k sessions no longer fit side by
+side. Revert to 2 if that turns out to matter (and see the resume note below on
+`checkpoint-slots`).
 
 ## Budgets and placement
 
-The service uses 2 x 128k at a 13 GiB cap; arm C's 2 x 128k and arm D's
+The service uses 1 x 128k at a 13 GiB cap; arm C's 2 x 128k and arm D's
 3 x 128k ledgers stay in the [bench](locallama/radiance_qwen4_bench.md#startup-ledger-per-arm)
 for comparison. The engine's own startup ledger is the source of truth; this is
 its shape on this host:
 
 | Item | Value | Why |
 | --- | --- | --- |
-| `max-num-seqs` | 2 | Sizes the KV carve and the state table: 1.81 GiB / 262k tokens / 2 slots. The deployment serves one agent thread at a time; the third slot cost ~926 MiB and was reverted 2026-12-11. |
+| `max-num-seqs` | 1 | Sizes the KV carve and the state table: 925 MiB / 131,072 tokens / 1 slot. The deployment serves one agent thread at a time and a second slot costs 12-45 % per request; 2 x 128k (1.81 GiB / 262k tokens) only pays with two different sessions in flight, 3 x 128k was reverted 2026-12-11. |
 | `gpu-memory-mib` | 13312 | Cap on total card use, engine + desktop; headroom is 2.92 GiB. With a 4.16 GiB desktop the 1.81 GiB carve is backed at 100 % and the slab gets ~2.6 GiB. |
 | `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
 | `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55-5.18 GiB in the bench arms; the 2 x 64k arm needed 4.0 GiB). |
@@ -418,8 +429,9 @@ startup attempt failed with "out of memory" doing exactly that.
 allocation: the engine derives `gpu-headroom-mib = card - budget` (2.92 GiB at
 13 GiB) and subtracts the measured already-held memory (Plasma + code objects)
 before splitting. With 4.16 GiB already held, claimable is ~7.2 GiB: the
-2.08 GiB static set leaves ~5.1 GiB elastic, the 1.81 GiB 2 x 128k carve is
-backed at 100 % and the slab gets ~2.6 GiB. The budget is explicit rather than
+2.08 GiB static set leaves ~5.1 GiB elastic, the 925 MiB 1 x 128k carve is
+backed at 100 % and the slab gets ~3.6 GiB (measured: 5.67 GiB of weights in
+VRAM, 2,465 slab slots, 2.19 GiB still read from the SSD tier). The budget is explicit rather than
 `gpu-headroom-mib` because the headroom form would let the engine claim memory
 the desktop is already using. The KV carve is sized from
 `max-num-seqs x max-model-len`; once that is backed, more budget only grows the
@@ -430,10 +442,11 @@ expert slab, and a larger *context* pool needs a shape change. The 12 GiB
 
 ### Long context
 
-The deployed 2 x 128k config retains 262k tokens: two 128k sessions, or one
-running plus a cached conversation's prefix. Cold first-token latency at this
-length is minutes, not seconds: 155.5 s for a 127k prompt on C, 132.5 s on the
-1 x 128k arm A (which keeps a larger expert slab). C streams ~1 GiB more experts
+The deployed 1 x 128k config retains 131k tokens: one 128k conversation, with
+finished ones parked in the host prefix cache. Cold first-token latency at this
+length is a minute or more: 63.9 s for a 127k prompt on the deployed shape,
+92.9 s on 2 x 128k, and 155.5 s for C at 10.75 GiB, where the smaller slab
+streams ~1 GiB more experts from the SSD. C streams ~1 GiB more experts
 from the SSD than A because its KV carve is 1.81 GiB instead of 925 MiB; with
 the 13 GiB cap the slab is ~2.6 GiB, against 1.51 GiB for the 3 x 128k arm D at
 12 GiB and 0.92 GiB for a same-day C at 10.75 GiB (see the
@@ -491,11 +504,12 @@ summarization assistant"), so its prompt differs from token 0 and can never
 hit the ordinary turn's prefix. Two compactions at once (pi at ~90 % context)
 are two full prefills, and one of them always pays the cold rate.
 
-For a single long prompt, arm A is faster: set `max-num-seqs: 1` and
-`max-model-len: 131072` in `home/radiance.nix` (or start a second config on
-another port). It still needs `weights-disk-tier`. At the deployed 13 GiB cap
-that is a 63.9 s cold 128k first token against 92.9 s for 2 x 128k
+This **is** the deployed shape since 2026-12-11: `max-num-seqs: 1`,
+`max-model-len: 131072`, `weights-disk-tier` still on. At the 13 GiB cap that
+is a 63.9 s cold 128k first token against 92.9 s for 2 x 128k
 ([bench](locallama/radiance_qwen4_bench.md#single-stream-one-slot-vs-two-at-the-deployed-13-gib-2026-12-11)).
+For two long prompts at once, set `max-num-seqs: 2` (and raise
+`checkpoint-slots`, see the resume note above).
 
 ## Building the engine
 
@@ -549,8 +563,9 @@ nix build --impure --expr \
   appears 6 times: 2026-12-10 20:59/21:12/21:25 on 2 x 128k and 2026-12-11
   14:22/17:19/19:23 on 3 x 128k, always a 74k-104k prompt at a ~2048-token
   step. The engine's own shutdown summary said `file tier: ... Raise
-  --host-pool-mib`; the deployment moved to 2 x 128k at 13 GiB to give the slab
-  room, not to prove a host-pool fix (host RAM is the binding constraint). An
+  --host-pool-mib`; the deployment moved to 2 x 128k at 13 GiB, and then to
+  1 x 128k, to give the slab room - not to prove a host-pool fix (host RAM is
+  the binding constraint). An
   earlier note here blamed accumulated KV/prefix tiers; that misread the log.
 - `--vision-tower-placement ram` can refuse startup. The 852 MiB encoder tower
   is pinned; with the other pinned pools and the 4 GiB `host-headroom-mib` it

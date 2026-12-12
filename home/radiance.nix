@@ -12,14 +12,28 @@ let
     exec ${pkgs.bash}/bin/bash ${../scripts/fetch-qwen4.sh} "$@"
   '';
 
-  # Deployed shape: 2 x 128k (262k retained tokens) at a 13 GiB budget. The
-  # workload is one agent thread at a time, so the third slot's ~926 MiB of
-  # KV/state (2.71 GiB carve against 2 x 128k's 1.81 GiB) was paid whether or
-  # not it was used and came out of the expert slab. 2 x 128k is the bench's
-  # fastest short-job shape behind 2 x 64k (8 %), and 1 x 128k remains the
-  # fastest single long prompt; see docs/locallama/radiance_qwen4_bench.md.
-  # The 13 GiB cap (not 12) leaves the 1.81 GiB carve fully backed with a heavy
-  # desktop and still gives the slab ~2.6 GiB: at 12 GiB with 3 x 128k a
+  # Shape: 1 x 128k (131k retained tokens) at a 13 GiB budget, since
+  # 2026-12-11. The workload is one agent thread at a time, and a second slot
+  # is a cost on every request rather than the price of a spare: at this cap
+  # 2 x 128k measured 1,376 tok/s uncached prefill against 1,938, 92.9 s
+  # against 63.9 s for a cold 128k first token and ~11 % less decode, because
+  # halving the KV carve (1,851 -> 925 MiB) is worth ~1 GiB of VRAM weights
+  # (slab slots 1,792 -> 2,465, SSD tier 3.19 -> 2.19 GiB). With two different
+  # sessions in flight the second slot wins 1.2-1.3x on wall time, and a long
+  # turn plus a short one is better serialized anyway. See
+  # docs/locallama/radiance_qwen4_bench.md.
+  #
+  # The trade: one 128k context at a time. A second request queues (`waiting`)
+  # until the first finishes, and the paged pool holds 131,072 tokens, so a
+  # second 70k session cannot stay live beside the first; the prefix cache
+  # (`prefix-cache-mib: 2048` of host RAM) parks finished conversations and
+  # restores them. Restoring measured better on this shape than on 2 x 128k
+  # (63,488 of 63,583 tokens back in 0.15-0.26 s after a side session, 3/3,
+  # against a full re-prefill on two slots). Put `max-num-seqs` back to 2 (and
+  # `checkpoint-slots` up) if two long sessions must run at once.
+  #
+  # The 13 GiB cap (not 12) leaves the 925 MiB carve fully backed with a heavy
+  # desktop and still gives the slab ~3.6 GiB: at 12 GiB with 3 x 128k a
   # 4.16 GiB desktop backed only 71 % of the carve (2.02 GiB / 278k tokens) and
   # the starved expert mover failed with "taking the arena back from the expert
   # slab for a 2048-token step: pool or table exhausted" (2026-12-11). 2.92 GiB
@@ -29,8 +43,8 @@ let
   # derives headroom = card - cap and subtracts the measured Plasma and
   # code-object hold), rather than `gpu-headroom-mib`, which would let the
   # engine claim memory the desktop is using. The KV carve is sized from
-  # max-num-seqs x max-model-len; once that is backed, more budget only grows
-  # the expert slab.
+  # max-num-seqs x max-model-len (925 MiB here); once that is backed, more
+  # budget only grows the expert slab.
   # `weights-disk-tier` is required because the 13 GiB VRAM budget + 10.5 GiB
   # host pool do not hold all 16.25 GiB of routed experts on 2.8.0 (most of the
   # weights stream from the SSD).
@@ -53,7 +67,7 @@ let
       qwen4-35b-a3b-iq4r:
         model: ${model}
         tp: 1
-        max-num-seqs: 2
+        max-num-seqs: 1
         max-model-len: 131072
         host-pool-mib: 10752
         placement: expert_tiered
@@ -112,7 +126,7 @@ in
 
   systemd.user.services.radiance-qwen4 = {
     Unit = {
-      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 2 x 128k (RDNA4)";
+      Description = "Radiance Qwen4-35B-A3B IQ4R-V4, 1 x 128k (RDNA4)";
       After = [ "network.target" ];
       # Skip the unit instead of restart-looping when the 39.8 GiB container
       # has not been fetched.

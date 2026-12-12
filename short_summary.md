@@ -68,7 +68,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
-| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 2 x 128k / 13 GiB (one agent thread; 2 x 64k is faster on short jobs, 1 x 128k has the largest slab; the 3rd slot was +8.5 % with two streams but cost the slab and was reverted 2026-12-11), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
+| [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 1 x 128k / 13 GiB since 2026-12-11 (one agent thread; 2 x 128k is 12-45 % slower per request and only 1.2-1.3x faster with two different sessions in flight, 2 x 64k is fastest on eight short jobs), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
 
 `docs/history/` holds setups that are no longer present:
 [Inkling](docs/history/inkling.md),
@@ -87,12 +87,14 @@ long-term docs.
 
 Open: `plans/cpu-bench.md` (not implemented). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
-Qwen4/Radiance batching plan was measured. 2 x 128k at a 13 GiB cap is deployed
-(the 2026-12-10 follow-up measured 3 x 128k + 1.5 GiB of budget as faster than
-2 x 128k with two streams, but it was reverted: with a heavy desktop the 12 GiB
-cap backed only 71 % of the 3 x 128k carve and the smaller slab starved the
-expert mover), 2 x 64k is the fastest on these short jobs. See
-[radiance](docs/radiance.md).
+Qwen4/Radiance batching plan was measured. 1 x 128k at a 13 GiB cap is deployed
+since 2026-12-11: a second slot measured 12-45 % slower on every request for
+the one-thread workload, only 1.2-1.3x faster with two different sessions live
+at once, and worse at resuming a parked session. 2 x 64k is still the fastest
+on the eight short jobs. (The 2026-12-10 follow-up measured 3 x 128k + 1.5 GiB
+of budget as faster than 2 x 128k with two streams, but it was reverted: with a
+heavy desktop the 12 GiB cap backed only 71 % of the 3 x 128k carve and the
+smaller slab starved the expert mover.) See [radiance](docs/radiance.md).
 
 `ideas/` is for work that was considered and deliberately parked, not
 scheduled: the write-up of what it would take, why not now, and what would have
