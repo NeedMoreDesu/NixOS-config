@@ -466,21 +466,26 @@ its shape on this host:
 | --- | --- | --- |
 | `max-num-seqs` | 1 | Sizes the KV carve and the state table: 925 MiB / 131,072 tokens / 1 slot. The deployment serves one agent thread at a time and a second slot costs 12-45 % per request; 2 x 128k (1.81 GiB / 262k tokens) only pays with two different sessions in flight, 3 x 128k was reverted 2026-12-11. |
 | `gpu-memory-mib` | 13312 | Cap on total card use, engine + desktop; headroom is 2.92 GiB. With a 4.16 GiB desktop the 1.81 GiB carve is backed at 100 % and the slab gets ~2.6 GiB. |
-| `host-pool-mib` | 10752 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. |
+| `host-pool-mib` | 12800 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. Raised from 10752 on 2026-12-12 (funded by the `prefix-cache-mib` 4096 -> 2048 revert, which had zero evictions): at 10.5 GiB the pool could not hold the active expert working set, so the expert mover had no slot to evacuate units into during a large-context loan reclaim and the turn collapsed to a full re-prefill. 12.5 GiB + the ~4 GiB VRAM slab now covers the 16.65 GiB routed-expert set: `starved_pool` 43,995 -> 0, decode ~100-160 -> ~150-204 tok/s. See the mover gotcha below. |
 | `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55-5.18 GiB in the bench arms; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
 | `kv-cache-dtype` | i4r | Trained 4-bit KV on the 10 QSA layers; i8 at this context would need ~2x the VRAM. |
 | `state-cache-dtype` | f32 | f16 is refused by the qwen4exp plugin. |
-| `checkpoint-slots` / `checkpoint-interval` | 24 / 2048 | Hybrid recurrent snapshots, 62.53 MiB a slot (1.47 GiB pinned host); keep small to avoid KFD queue stalls. |
+| `checkpoint-slots` / `checkpoint-interval` | 72 / 2048 | Hybrid recurrent snapshots, 62.53 MiB a slot. Moved to a disk store (`checkpoint-dir`, ~4.4 GiB sparse, O_DIRECT) on 2026-12-12, so the pinned cost is just the ~125 MiB 2-slot staging ring rather than 72 x 62.53 MiB in RAM; geometric-backoff retention caps useful depth per session at ~8-16 slots, so the store never fills. |
+| `prefix-cache-mib` | 2048 | Host-RAM tier that parks finished conversations for resume; a full 131k conversation's KV is < 1 GiB at `max-num-seqs: 1`, so 2048 parks it with room to spare. Was 4096 on 2026-12-12, but `prefix_evictions` read 0 even at 4096, so the extra 2 GiB bought no reuse and was reverted to fund the host pool. |
 | `num-speculative-tokens` / `draft-window` | 2 / adaptive | The container ships an MTP drafter; 2 was fastest on the R9700. |
 | `max-num-batched-tokens` | 4096 | Prefill chunk; the activation arena is ~1.35 GiB at 128k (1.08 GiB at 64k). |
 | `thinking-token-budget` | 8192 | Engine default: ends the reasoning block at 8192 tokens and answers, so a client's `max_tokens` is never spent on thinking alone. pi sends its own level-dependent `thinking_budget_tokens` over the top. |
 
 `ttm.pages_limit` is 3,997,239 pages = **15.25 GiB** here, and it is the real
 limit on pinned memory (the amdgpu formula would allow more). The pinned host
-pool (10.5 GiB), the embedding (0.97 GiB) and checkpoint snapshots must fit
-under it. Do not raise `host-pool-mib` to cover the SSD shortfall; the earlier
-startup attempt failed with "out of memory" doing exactly that.
+pool (12.5 GiB) and the embedding (0.97 GiB) must fit under it; checkpoint
+snapshots no longer do, since they live in a disk store with only a ~125 MiB
+pinned staging ring. Raising `host-pool-mib` is the lever for the expert-mover
+collapse (gotcha below), as long as `MemAvailable` covers the extra pin: the
+2026-12-12 bump to 12800 was funded by the `prefix-cache-mib` revert and left
+~3.9 GiB available. An earlier attempt to raise the pool had failed "out of
+memory", before the snapshots moved off pinned RAM.
 
 `gpu-memory-mib` is a cap on *total* card use, not on the engine's own
 allocation: the engine derives `gpu-headroom-mib = card - budget` (2.92 GiB at
@@ -621,9 +626,20 @@ nix build --impure --expr \
   14:22/17:19/19:23 on 3 x 128k, always a 74k-104k prompt at a ~2048-token
   step. The engine's own shutdown summary said `file tier: ... Raise
   --host-pool-mib`; the deployment moved to 2 x 128k at 13 GiB, and then to
-  1 x 128k, to give the slab room - not to prove a host-pool fix (host RAM is
-  the binding constraint). An
-  earlier note here blamed accumulated KV/prefix tiers; that misread the log.
+  1 x 128k, to give the slab room. An earlier note here blamed accumulated
+  KV/prefix tiers; that misread the log. **The host-pool fix was confirmed on
+  2026-12-12:** the collapse recurred at 100k+ context on heavy (5-6k reasoning
+  token) turns -- `mover: N unit(s) ... found no free slot to move to; the KV
+  cache loan stops at X instead of 0`, the deep resume abandoned, `cache 4096`
+  and a 50-56 s full re-prefill. At `host-pool-mib: 10752` the pool could not
+  hold the active expert working set (16.65 GiB of routed experts), so there
+  was no slot to evacuate units into and the loan froze mid-reclaim. Funding
+  the pool from the `prefix-cache-mib` 4096 -> 2048 revert (zero evictions at
+  4096, so nothing lost) gave `host-pool-mib: 12800`: `starved_pool` 43,995 ->
+  0, decode ~100-160 -> ~150-204 tok/s, cold prefill ~3.3k -> ~4.6k tok/s, and
+  100k+ turns resume in 0.3-1.2 s instead of collapsing. Net pinned RAM is
+  unchanged (~16.5 GiB VmLck). Diagnosis and measurements:
+  `~/temp/radiance-prefix-collapse-root-cause.md`.
 - `--vision-tower-placement ram` can refuse startup. The 852 MiB encoder tower
   is pinned; with the other pinned pools and the 4 GiB `host-headroom-mib` it
   needs ~18.8 GiB of MemAvailable. On 2026-12-11 with LibreWolf open the unit
