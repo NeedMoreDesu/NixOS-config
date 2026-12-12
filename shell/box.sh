@@ -17,6 +17,10 @@
 #
 # All modes expose ~/Pictures/Screenshots read-only.
 #
+# -u|--unbox skips the sandbox entirely: the command runs directly in the
+# current environment (no bwrap, no pasta, no HOME mask). Mode/network flags
+# are inert with it. Mainly used through the oc/p/nypi wrappers.
+#
 # -d|--dir PATH may be repeated: read-write-bind an extra host directory at
 # the same path, even one the HOME mask would otherwise hide. Relative paths
 # are resolved under $HOME (`-d .ssh` -> ~/.ssh); `~/` is expanded.
@@ -265,6 +269,8 @@ Modes:
                    devices; it is a HOME lock, not a sandbox.
 
 Flags:
+  -u, --unbox      run the command directly, no sandbox (bwrap/pasta are
+                   skipped; mode and network flags are inert)
   -n, --network    keep the host network namespace (agent-browser CDP)
   -d, --dir PATH   read-write-bind host DIR (repeatable; relative to ~)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable, or comma-
@@ -279,7 +285,7 @@ EOF
 }
 
 box() {
-  local mode=project network=0 relaxed=0
+  local mode=project network=0 relaxed=0 unbox=0
   local -a port_specs=() dir_specs=()
   [ -n "${BOX_DEFAULT_PORTS:-}" ] && port_specs+=("$BOX_DEFAULT_PORTS")
   while :; do
@@ -291,6 +297,10 @@ box() {
       -x|--relaxed)
         mode=system
         relaxed=1
+        shift
+        ;;
+      -u|--unbox)
+        unbox=1
         shift
         ;;
       -n|--network)
@@ -335,6 +345,15 @@ box() {
 
   local -a flags cmd=("$@")
   [ "${#cmd[@]}" -eq 0 ] && cmd=(bash -i)
+
+  # -u|--unbox: no sandbox at all. Run the command in the current
+  # environment -- no bwrap, no pasta, no HOME mask, no tty watcher,
+  # no workspace guard. Mode and network flags given alongside it are
+  # inert (-u wins), so wrappers like `nyoc -s ... -u` just work.
+  if [ "$unbox" -eq 1 ]; then
+    "${cmd[@]}"
+    return $?
+  fi
 
   # --new-session detaches the boxed command from the PTY's foreground
   # process group, so resize SIGWINCH never reaches TUIs. Wrap interactive

@@ -10,6 +10,13 @@ and sources `shell/{box,nyx,agents}.sh`. The `nyx`, `nyoc`, `nypi`/`nyvibe`,
 
 `box -h` / `box --help` prints the usage summary and exits.
 
+`-u|--unbox` skips the sandbox entirely: the command runs directly in the
+current environment (no bwrap, no pasta, no HOME mask, no tty watcher). Mode
+and network flags given alongside it are inert (`-u` wins), so the wrappers
+accept it too: `oc -u`, `p -u`, `nypi`/`nyvibe -u` and `nyoc -u` (the last
+still passes `-s` to oc, which -u overrides). Useful when debugging the box
+itself or when a session legitimately needs the host without a sandbox.
+
 `-n|--network` keeps the host network namespace (needed for CDP); without it
 the box gets an egress-only pasta namespace. `-p|--port PORT` (repeatable, or
 comma-separated) adds that host-loopback TCP port to the box. This host sets
@@ -32,7 +39,8 @@ takes oc's box flags plus `-l`/`--local` (Qwen4)
 from `~/.pi/agent/models.json`.
 `nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
 `oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
-current directory; `oc -s` selects system mode, `oc -l` selects the local
+current directory; `oc -s` selects system mode, `oc -u` drops the sandbox,
+`oc -l` selects the local
 Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), and `oc -h` prints `oc`'s
 help followed by opencode's help.
 `p [box flags] [-l] [--] [pi args]` is the same thing for pi (no repo cd, no

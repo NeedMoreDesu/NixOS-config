@@ -4,8 +4,8 @@ NIX_VIBE_PROMPT="read short_summary.md - don't need to explain what you've seen 
 
 # System-mode opencode in the repo with the short_summary prompt.
 # Goes through oc, so its flags work here too (e.g. `nyoc -l` selects the
-# local Qwen4 model); anything after the first unrecognised arg is passed to
-# opencode, then the prompt is appended.
+# local Qwen4 model, `nyoc -u` drops the sandbox); anything after the first
+# unrecognised arg is passed to opencode, then the prompt is appended.
 # Host default ports already include 8088 (llama-embed), 8090 (llama-vl)
 # and 8092 (radiance-qwen4).
 nyoc() {
@@ -24,7 +24,7 @@ nypi() {
   local -a box_flags=(-s) pi_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      -s|--system|-x|--relaxed|-n|--network)
+      -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
         box_flags+=("$1")
         shift
         ;;
@@ -51,7 +51,8 @@ nypi() {
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
-# -n/--network, -d/--dir and -p/--port, plus oc's -l/--local and -h/--help,
+# -n/--network, -u/--unbox, -d/--dir and -p/--port, plus oc's -l/--local and
+# -h/--help,
 # before the command; everything after `--` (or the first other argument)
 # goes to opencode. `oc -s` is system mode: host root read-only with the
 # system allowlists (~/models ro, /dev/kfd) plus any -p holes. `oc -x` is
@@ -69,6 +70,7 @@ Box flags:
   -x, --relaxed    relaxed system mode (host namespaces/devices/journal,
                    /run/user; $HOME still masked)
   -n, --network    keep the host network namespace (agent-browser CDP)
+  -u, --unbox      run opencode directly, no sandbox (overrides -s/-x)
   -d, --dir DIR    read-write-bind host DIR (repeatable; relative to ~)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
@@ -85,7 +87,7 @@ oc() {
   local -a box_flags=() oc_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      -s|--system|-x|--relaxed|-n|--network)
+      -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
         box_flags+=("$1")
         shift
         ;;
@@ -118,7 +120,8 @@ oc() {
 }
 
 # pi in a box. Same flags as oc (-s/--system, -x/--relaxed, -n/--network,
-# -d/--dir, -p/--port, -l/--local, -h/--help); everything after `--` (or the
+# -u/--unbox, -d/--dir, -p/--port, -l/--local, -h/--help); everything after
+# `--` (or the
 # first other argument) goes to pi. No repo cd and no short_summary prompt, so
 # this is `nypi` without the repo convention.
 # Two pi-specific bits: ~/.pi (models.json, auth, sessions) is bound rw because
@@ -135,6 +138,7 @@ Box flags:
   -x, --relaxed    relaxed system mode (host namespaces/devices/journal,
                    /run/user; $HOME still masked)
   -n, --network    keep the host network namespace
+  -u, --unbox      run pi directly, no sandbox (overrides -s/-x)
   -d, --dir DIR    read-write-bind host DIR (repeatable; relative to ~)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
@@ -151,7 +155,7 @@ p() {
   local -a box_flags=() pi_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      -s|--system|-x|--relaxed|-n|--network)
+      -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
         box_flags+=("$1")
         shift
         ;;
