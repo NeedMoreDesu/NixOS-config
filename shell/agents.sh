@@ -15,39 +15,13 @@ nyoc() {
 # Deprecated alias for nypi (formerly the opencode/nyoc launcher).
 nyvibe() { nypi "$@"; }
 
-# System-mode pi in the repo with the short_summary prompt. Takes the same
-# box flags as oc plus -l/--local for Qwen4 (the default local model);
-# everything after `--` (or the first other argument) goes to pi. The catalog
-# is ~/.pi/agent/models.json (home/pi.nix).
-# BOX_GUI=1 exposes /run/user so Pi can use wl-copy / the Wayland clipboard.
+# System-mode pi in the repo with the short_summary prompt. Goes through p,
+# so its flags work here too (e.g. `nypi -l` selects the local Qwen4 model,
+# `nypi -u` drops the sandbox); everything after `--` (or the first other
+# argument) goes to pi, then the prompt is appended. BOX_GUI defaults to 1
+# in p, exposing /run/user so Pi can use wl-copy / the Wayland clipboard.
 nypi() {
-  local -a box_flags=(-s) pi_flags=()
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
-        box_flags+=("$1")
-        shift
-        ;;
-      -d|--dir|-p|--port)
-        if [ "$#" -lt 2 ]; then
-          printf 'nypi: %s needs a value\n' "$1" >&2
-          return 2
-        fi
-        box_flags+=("$1" "$2")
-        shift 2
-        ;;
-      -l|--local)
-        pi_flags+=(--model radiance-qwen4/qwen4-35b-a3b-iq4r)
-        shift
-        ;;
-      --)
-        shift
-        break
-        ;;
-      *) break ;;
-    esac
-  done
-  ( cd "$NYX_REPO" && BOX_GUI=1 box "${box_flags[@]}" pi "${pi_flags[@]}" "$@" "$NIX_VIBE_PROMPT" )
+  ( cd "$NYX_REPO" && p -s "$@" "$NIX_VIBE_PROMPT" )
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
