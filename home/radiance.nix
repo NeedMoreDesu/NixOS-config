@@ -95,9 +95,12 @@ let
       # an indirect fix for the mover starvation measured under the 16k sweep
       # (docs/locallama/radiance_qwen4_bench.md#the-second-rep-aborted-at-114688-normal)
       # - the refusal there is a *host-pool* slot shortage, which this does not
-      # enlarge; it only reduces the churn that feeds it. The 0.5 GiB comes out
-      # of the desktop's safety margin, so watch MemAvailable-free VRAM with a
-      # heavy Plasma session before trusting it.
+      # enlarge; it reduces the churn that feeds it instead. Measured
+      # 2026-12-12 (docs/locallama/radiance_qwen4_bench.md#re-bench-at-the-135-gib-cap-2026-12-12):
+      # cold prefill 4,276 -> 5,079 tok/s, decode ~152 -> ~196 tok/s, demotions
+      # per ladder halved, starved_pool 0 through two full 16k-130k ladders
+      # (the 13312 second ladder aborted with 9,402 starved). The 0.5 GiB comes
+      # out of the desktop's safety margin; a heavy Plasma session is the risk.
       gpu-memory-mib: 13824
     models:
       qwen4-35b-a3b-iq4r:

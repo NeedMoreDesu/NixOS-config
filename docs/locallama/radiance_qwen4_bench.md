@@ -771,6 +771,80 @@ every point including the cap on a freshly started engine.
 request, client and engine columns), `sweep/summary.md` (these tables),
 `sweep/stats-<ctx>-<rep>.json` (`/stats` after each point), `sweep.log`.
 
+## Re-bench at the 13.5 GiB cap (2026-12-12)
+
+`gpu-memory-mib` 13312 -> 13824 was measured the same way, on the same day, with
+the same prompt files: unit `g75yf59sb3lp9qqymxvl84mh0fzsi4kz` (`13824`, host
+pool `12800`, prefix tier `2048`, 72 slots), one engine start, and **two full
+ladders** - the second ladder is the churn test that aborted the 13 GiB run at
+the 114688 normal point. Client in the box, engine `timings`, 512 out.
+
+### cold, both ladders
+
+| context (tok) | prefill tok | prefill s (l1 / l2) | prefill tok/s (l1 / l2) | decode tok/s (l1 / l2) | total s (l1 / l2) | draft accept (l1 / l2) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16,420 | 16,420 | 3.19 / 3.22 | 5,147 / 5,101 | 210 / 208 | 5.62 / 5.47 | 54 / 54 % |
+| 32,799 | 32,799 | 6.36 / 6.41 | 5,161 / 5,121 | 202 / 197 | 7.82 / 8.41 | 50 / 51 % |
+| 49,159 | 49,159 | 9.55 / 9.59 | 5,150 / 5,127 | 199 / 199 | 12.11 / 12.16 | 51 / 59 % |
+| 64,793 | 64,793 | 12.68 / 12.73 | 5,111 / 5,088 | 196 / 192 | 15.29 / 15.40 | 51 / 61 % |
+| 81,874 | 81,874 | 15.93 / 16.07 | 5,140 / 5,096 | 199 / 196 | 18.50 / 18.67 | 52 / 62 % |
+| 98,310 | 98,310 | 19.22 / 19.40 | 5,115 / 5,068 | 197 / 187 | 21.82 / 22.14 | 53 / 58 % |
+| 114,706 | 114,706 | 22.49 / 22.59 | 5,099 / 5,078 | 195 / 196 | 25.12 / 25.19 | 52 / 62 % |
+| 130,039 | 130,039 | 25.60 / 26.19 | 5,079 / 4,966 | 185 / 228 | 27.47 / 28.43 | 52 / 81 % |
+
+Normal (resume) rows were deep at every point in both ladders: `cached`
+= 16,384 / 16,384 / 30,720 / 47,104 / 63,488 / 79,872 / 96,256 / 112,640, so
+prefill was 3.6-3.9 s everywhere and a 130k turn took 6.3 / 5.9 s.
+
+### Against the 13 GiB cap (rep 1 each)
+
+| | 13312 | 13824 (ladder 1 / 2) | |
+| --- | ---: | ---: | --- |
+| Cold prefill, 16k | 4,283 tok/s | 5,147 / 5,101 | **+20 %** |
+| Cold prefill, 130k | 4,276 tok/s | 5,079 / 4,966 | **+19 %** |
+| Cold 130k prefill | 30.41 s | 25.60 / 26.19 s | **-16 %** |
+| Cold 130k total | 33.84 s | 27.47 / 28.43 s | **-19 %** |
+| Cold decode (median of 8) | ~152 tok/s | ~196 tok/s | **+29 %** |
+| Resume at 114,688: cached -> prefill | 4,096 -> 25.51 s | 96,256 -> 3.76 / 3.93 s | |
+| Second ladder | aborted (9,402 starved, 7,923 refused) | completed, `starved_pool` **0** | |
+| Demotions, after ~1.5 / 2 ladders | 63,796 | 33,685 / 65,450 | |
+| Card total used | 12.73 GiB | 13.8-14.3 GiB | |
+
+### Reading it
+
+- **The extra 0.5 GiB went into the slab and it was the lever for the
+  starvation, not just the rate.** `starved_pool` stayed **0** through both
+  ladders; at 13 GiB it had reached 4,332 refusals after one ladder and the
+  second aborted at 9,402 / `starved_slab` 6,302. Refusals still happen
+  (8,220 after two ladders) but now `starved_slab` explains them, i.e. the
+  VRAM slab, not the host pool - and per ladder the demotions roughly halved.
+- Prefill is flat at **~5,100 tok/s** (0.196 s per 1k tokens); a 130k cold
+  turn is 25.6 s of prefill, 27.5 s total.
+- **Decode gained ~29 %** (~152 -> ~196 tok/s) and no longer decays at the top:
+  the routed-expert set stays resident instead of being re-read per step.
+- **Resume depth stopped being erratic.** At 13 GiB the 115k normal row fell
+  back to `cached 4,096` and paid 25.5 s; at 13.5 GiB the ladder resumes at
+  96,256 and 112,640 in both passes, so every normal row is ~3.7 s.
+
+### Caveats
+
+- The +0.5 GiB was the knob, but card use rose 1.1-1.5 GiB: `claimable` is budget
+  minus the measured already-held memory, and the desktop held ~3.7 GiB at
+  startup here against the 4.16 GiB in the 13 GiB ledger. Part of the gain is
+  the lighter session; the 0.5 GiB is what changed `starved_pool` from
+  climbing to 0, since the host pool math is unchanged.
+- Two ladders, one engine start. Decode is sampled (`temp 1.0`): the ladder-2
+  130k row at 228 tok/s / 81 % accept is sampling luck, the ~196 median is not.
+- Card total wobbled 13.8-14.3 GiB between readings as the compositor grew and
+  shrank; the budget remains a soft plan, not a hard ceiling.
+
+### Artifacts
+
+`~/temp/radiance-bench-13824/` (ladder 1: `sweep.tsv`, `summary.md`, per-point
+`/stats`, `sweep.log`, `stats-before/after-r1.json`) and
+`~/temp/radiance-bench-13824-r2/` (ladder 2). The 13 GiB record stays in
+`~/temp/radiance-bench/sweep/`.
+
 ## What this measured, and what it did not
 
 - The decision rule was A vs B: adopt 2x64k only if wall time improves by

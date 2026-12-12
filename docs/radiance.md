@@ -21,22 +21,22 @@ different sessions really in flight the second slot wins 1.2-1.3x on wall time
 ([two streams](#two-streams-what-the-second-slot-buys-2026-12-11)); with one,
 a second request queues.
 
-**What a turn costs now** (2026-12-12, deployed config at the 13 GiB cap, cold prefill and
-resume measured separately at 16k steps to the cap; full tables in
-[the bench](locallama/radiance_qwen4_bench.md#deployed-config-16k-steps-to-the-cap-2026-12-12)):
+**What a turn costs now** (2026-12-12, deployed config at 13.5 GiB, cold
+prefill and resume measured separately at 16k steps to the cap, two ladders on
+one engine; full tables in [the bench](locallama/radiance_qwen4_bench.md#re-bench-at-the-135-gib-cap-2026-12-12)):
 
-- Prefill is flat at **~4,380 tok/s** from 16k to 130k: 3.8 s for 16k, 22.6 s
-  for 98k, **30.4 s for a 130k prompt** (+512 out = 33.8 s total). The
-  63.9/92.9 s cold-128k numbers above are pre-fix history; the 12.5 GiB host
-  pool bought ~2.3x prefill.
-- Decode is **~135-162 tok/s (median ~152) with no decay over context** - the
+- Prefill is flat at **~5,100 tok/s** from 16k to 130k: 3.2 s for 16k, 19.2 s
+  for 98k, **25.6 s for a 130k prompt** (+512 out = 27.5 s total). The
+  63.9/92.9 s cold-128k numbers above are pre-fix history: the 12.5 GiB host
+  pool plus the 13.5 GiB card cap are ~2.4x the 2026-12-11 one-slot prefill.
+- Decode is **~185-210 tok/s (median ~196) with no decay over context** - the
   long-context cost is the prefill, paid once.
-- A resume from a held checkpoint is the difference between 4.3 s and 25.5 s
-  prefill at 115k: the deep rung makes long sessions cheap, its eviction makes
-  the turn cost a cold prefill.
-- Under bench-style churn (cold 100k prefills and two cache resets per point)
-  the engine can still hit the host-pool starvation wall: see
-  [the abort](locallama/radiance_qwen4_bench.md#the-second-rep-aborted-at-114688-normal).
+- A resume from a held checkpoint is cheap and now deep at every point: 3.7 s
+  prefill for a 115k turn (96,256 cached). At the 13 GiB cap the same row fell
+  back to 4,096 cached and cost 25.5 s.
+- The host-pool starvation seen at 13 GiB under bench churn
+  ([the abort](locallama/radiance_qwen4_bench.md#the-second-rep-aborted-at-114688-normal))
+  did not recur at 13.5 GiB: two full ladders with `starved_pool` 0.
 
 The third slot (3 x 128k) measured *faster* with two streams at 12 GiB
 (+8.5 % against a same-day C), but it is paid at startup whether or not it is
@@ -483,7 +483,7 @@ its shape on this host:
 | Item | Value | Why |
 | --- | --- | --- |
 | `max-num-seqs` | 1 | Sizes the KV carve and the state table: 925 MiB / 131,072 tokens / 1 slot. The deployment serves one agent thread at a time and a second slot costs 12-45 % per request; 2 x 128k (1.81 GiB / 262k tokens) only pays with two different sessions in flight, 3 x 128k was reverted 2026-12-11. |
-| `gpu-memory-mib` | 13824 | Cap on total card use, engine + desktop; headroom is 2.40 GiB. Raised 13312 -> 13824 on 2026-12-12: the 1 x 128k carve (925 MiB) is already backed, so the 0.5 GiB lands in the expert slab, which cuts demotions into the host pool - not the pool slot shortage itself. The 0.5 GiB comes out of the desktop's safety margin. At 13312 with a 4.16 GiB desktop the 1.81 GiB 2 x 128k carve was backed at 100 % and the slab got ~2.6 GiB. |
+| `gpu-memory-mib` | 13824 | Cap on total card use, engine + desktop; headroom is 2.40 GiB. Raised 13312 -> 13824 on 2026-12-12: the 1 x 128k carve (925 MiB) is already backed, so the 0.5 GiB lands in the expert slab. Measured: cold prefill 4,276 -> 5,079 tok/s, decode ~152 -> ~196 tok/s, demotions per ladder halved, and `starved_pool` stayed 0 through two full 16k-to-130k ladders (at 13312 the second ladder aborted, 9,402 starved / 7,923 refused). Refusals that remain are `starved_slab`. The 0.5 GiB comes out of the desktop's safety margin. |
 | `host-pool-mib` | 12800 | Pinned expert pool plus the 970 MiB token embedding are read over PCIe. Raised from 10752 on 2026-12-12 (funded by the `prefix-cache-mib` 4096 -> 2048 revert, which had zero evictions): at 10.5 GiB the pool could not hold the active expert working set, so the expert mover had no slot to evacuate units into during a large-context loan reclaim and the turn collapsed to a full re-prefill. 12.5 GiB + the ~4 GiB VRAM slab now covers the 16.65 GiB routed-expert set: `starved_pool` 43,995 -> 0, decode ~100-160 -> ~150-204 tok/s. See the mover gotcha below. |
 | `weights-disk-tier` | true | Covers the experts the two pools do not hold (4.55-5.18 GiB in the bench arms; the 2 x 64k arm needed 4.0 GiB). |
 | `ngram-placement` | disk | 19.07 GiB PLE table stays in the container mapping; RAM is the binding constraint. |
