@@ -26,14 +26,22 @@ let
   # The trade: one 128k context at a time. A second request queues (`waiting`)
   # until the first finishes, and the paged pool holds 131,072 tokens, so a
   # second 70k session cannot stay live beside the first; the prefix cache
-  # (`prefix-cache-mib: 4096` of host RAM) parks finished conversations and
-  # restores them. The 2048 -> 4096 doubling (2026-12-12) pays for itself out
-  # of the checkpoint move below: slots left pinned RAM for a disk store,
-  # freeing ~1.35 GiB, so the tier grows by up to 2.0 GiB only when it fills —
-  # net ~+0.65 GiB of host RAM. Restoring measured better on this shape than
-  # on 2 x 128k (63,488 of 63,583 tokens back in 0.15-0.26 s after a side
-  # session, 3/3, against a full re-prefill on two slots). Put `max-num-seqs`
-  # back to 2 if two long sessions must run at once.
+  # (`prefix-cache-mib: 2048` of host RAM) parks finished conversations and
+  # restores them. Restoring measured better on this shape than on 2 x 128k
+  # (63,488 of 63,583 tokens back in 0.15-0.26 s after a side session, 3/3,
+  # against a full re-prefill on two slots). Put `max-num-seqs` back to 2 if
+  # two long sessions must run at once.
+  #
+  # This tier was doubled 2048 -> 4096 on 2026-12-12 (funded by the checkpoint
+  # move below freeing ~1.35 GiB) to fight host-tier KV loss, and reverted the
+  # same day. The re-prefills it targeted turned out to be driven by the expert
+  # mover's frozen VRAM loan, not cache eviction: the disk checkpoint store
+  # already took host.dead 132k -> 0 and store_full 19 -> 0, while prefix_evictions
+  # reads 0 even at 4096, so the extra 2 GiB bought no reuse and only tightened
+  # the host-RAM ceiling that starves the mover (starved_pool ~44k; see
+  # ~/temp/radiance-prefix-collapse-root-cause.md). At max-num-seqs 1 a full
+  # 131k conversation's KV is well under 1 GiB, so 2048 parks it with room to
+  # spare; the durable fix (the checkpoint disk store) is untouched.
   #
   # Checkpoints (linear-state snapshots, 62.53 MiB each) go to a sparse file
   # via `checkpoint-dir`, not pinned RAM: the pool is 72 slots (~4.4 GiB
@@ -93,7 +101,7 @@ let
         ngram-placement: disk
         weights-disk-tier: true
         max-num-batched-tokens: 4096
-        prefix-cache-mib: 4096
+        prefix-cache-mib: 2048
         # Disk checkpoint store: sparse file, 2-slot pinned staging ring,
         # stale per-pid files swept at startup; rationale in the comment above.
         checkpoint-slots: 72
