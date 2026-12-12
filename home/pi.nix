@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, pi-radiance-vision, ... }:
 {
   # Pi model catalog for the local Qwen4/Radiance (8092) service.
   # assets/pi/models.json is policy; pi's own agent state
@@ -24,15 +24,13 @@
   home.file.".pi/agent/extensions/status-line.ts".force = true;
 
   # vision-reader (pi-radiance-vision): understand video/GIF/PDF/image files
-  # through the local Radiance engine (see ~/temp/pi-radiance-vision, its own
-  # git repo — the plan that produced it lived here at plans/omni-reader.md).
-  # Out-of-store symlink instead of a source link: the code is developed in
-  # ~/temp and picked up by /reload without a rebuild. The extension probes
-  # ~/.pi/agent/vision-bin.ts (generated below) as well as the repo directory
-  # for its binary constants, so the symlink layout works.
+  # through the local Radiance engine. Source is the GitHub repo
+  # (github.com/NeedMoreDesu/pi-radiance-vision), wired as a flake input —
+  # code changes land via push + `nix flake lock --update-input
+  # pi-radiance-vision` + rebuild. For live hacking without a rebuild,
+  # temporarily replace this with an out-of-store symlink to a local clone.
   home.file.".pi/agent/extensions/vision-reader.ts".source =
-    config.lib.file.mkOutOfStoreSymlink
-      "${config.home.homeDirectory}/temp/pi-radiance-vision/extensions/vision-reader.ts";
+    "${pi-radiance-vision}/extensions/vision-reader.ts";
 
   # Binary paths for vision-reader's frame/page extraction, generated with
   # store paths interpolated (ffmpeg/pdftoppm are not on the pi session's

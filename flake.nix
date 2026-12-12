@@ -42,6 +42,11 @@
     # ours would only change the (Rust-only) build deps. Same policy as
     # llm-agents: don't follow, don't share closure for pure static binaries.
     xremap-flake.url = "github:xremap/nix-flake";
+    # pi extension: vision/GIF/PDF/text file understanding via the local
+    # Radiance engine (github.com/NeedMoreDesu/pi-radiance-vision, main).
+    # Source lives on GitHub; code changes land via push + flake update +
+    # rebuild (no more out-of-store symlink — the store path is read-only).
+    pi-radiance-vision.url = "git+https://github.com/NeedMoreDesu/pi-radiance-vision.git";
   };
 
     outputs =
@@ -52,6 +57,7 @@
         home-manager,
         seance,
         xremap-flake,
+        pi-radiance-vision,
         ...
       }:
     let
@@ -62,7 +68,7 @@
         # stdenv.hostPlatform.system); the platform comes from
         # nixpkgs.hostPlatform in hardware-configuration.nix
         specialArgs = {
-          inherit llm-agents home-manager seance nixpkgs-held;
+          inherit llm-agents home-manager seance nixpkgs-held pi-radiance-vision;
           plasma-manager = inputs.plasma-manager;
           hostName = name;
         };
