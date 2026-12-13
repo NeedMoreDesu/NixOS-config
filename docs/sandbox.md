@@ -31,20 +31,22 @@ the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 
 `nyoc` = `oc -s` with the short_summary prompt appended, so oc's flags work
-here too (`nyoc -l` selects the local Qwen4 model). The host
+here too (`nyoc -l` selects the local Qwen4 model, `nyoc -o` OpenRouter). The host
 `BOX_DEFAULT_PORTS` already forwards 8088/8090/8092, so no explicit
 `-p` is needed.
 `nypi` is the pi equivalent: `box -s pi` with the same prompt. It
 takes oc's box flags plus `-l`/`--local` (Qwen4)
-from `~/.pi/agent/models.json`.
+from `~/.pi/agent/models.json` and `-o`/`--openrouter`.
 `nyvibe` is a deprecated alias for `nypi` (it used to run `nyoc`).
-`oc [box flags] [-l] [--] [opencode args]` runs opencode in a box on the
+`oc [box flags] [-l|-o] [--] [opencode args]` runs opencode in a box on the
 current directory; `oc -s` selects system mode, `oc -u` drops the sandbox,
 `oc -l` selects the local
-Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), and `oc -h` prints `oc`'s
+Qwen4 model (`-m radiance-qwen4/qwen4-35b-a3b-iq4r`), `oc -o` selects
+OpenRouter deepseek-v4.1-flash-1017, and `oc -h` prints `oc`'s
 help followed by opencode's help.
-`p [box flags] [-l] [--] [pi args]` is the same thing for pi (no repo cd, no
-prompt). It takes oc's box flags and `-l` for Qwen4, defaults to
+`p [box flags] [-l|-o] [--] [pi args]` is the same thing for pi (no repo cd, no
+prompt). It takes oc's box flags, `-l` for Qwen4 and `-o` for OpenRouter,
+defaults to
 `BOX_GUI=${BOX_GUI:-1}` so pi can reach `wl-copy`, and always rw-binds `~/.pi`
 (models, auth, sessions) because project mode's HOME mask would hide it.
 `p -h` prints `p`'s help followed by pi's help. Remember pi's own `-p`

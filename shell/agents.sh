@@ -25,13 +25,14 @@ nypi() {
 }
 
 # opencode in a box. Parses the box flags -s/--system, -x/--relaxed,
-# -n/--network, -u/--unbox, -d/--dir and -p/--port, plus oc's -l/--local and
-# -h/--help,
+# -n/--network, -u/--unbox, -d/--dir and -p/--port, plus oc's -l/--local,
+# -o/--openrouter and -h/--help,
 # before the command; everything after `--` (or the first other argument)
 # goes to opencode. `oc -s` is system mode: host root read-only with the
 # system allowlists (~/models ro, /dev/kfd) plus any -p holes. `oc -x` is
 # relaxed system mode (host namespaces/devices/journal, HOME still masked).
-# `oc -l` selects the local Qwen4 model. Use
+# `oc -l` selects the local Qwen4 model and `oc -o` OpenRouter
+# deepseek-v4.1-flash. Use
 # `oc -- -s SESSION` to reach opencode's own -s/--session flag.
 oc_help() {
   cat <<'EOF'
@@ -50,6 +51,8 @@ Box flags:
 
 oc flags:
   -l, --local      use local Qwen4 (-m radiance-qwen4/qwen4-35b-a3b-iq4r)
+  -o, --openrouter use OpenRouter deepseek-v4.1-flash-1017
+                   (-m openrouter/deepseek/deepseek-v4.1-flash-1017)
   -h, --help       show this help and opencode's help
 
 Everything after -- (or the first unrecognised argument) goes to opencode,
@@ -77,6 +80,10 @@ oc() {
         oc_flags+=(-m radiance-qwen4/qwen4-35b-a3b-iq4r)
         shift
         ;;
+      -o|--openrouter)
+        oc_flags+=(-m openrouter/deepseek/deepseek-v4.1-flash-1017)
+        shift
+        ;;
       -h|--help)
         oc_help
         printf '\n'
@@ -94,8 +101,8 @@ oc() {
 }
 
 # pi in a box. Same flags as oc (-s/--system, -x/--relaxed, -n/--network,
-# -u/--unbox, -d/--dir, -p/--port, -l/--local, -h/--help); everything after
-# `--` (or the
+# -u/--unbox, -d/--dir, -p/--port, -l/--local, -o/--openrouter,
+# -h/--help); everything after `--` (or the
 # first other argument) goes to pi. No repo cd and no short_summary prompt, so
 # this is `nypi` without the repo convention.
 # Two pi-specific bits: ~/.pi (models.json, auth, sessions) is bound rw because
@@ -118,6 +125,8 @@ Box flags:
 
 p flags:
   -l, --local      use local Qwen4 (--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+  -o, --openrouter use OpenRouter deepseek-v4.1-flash-1017
+                   (--model openrouter/deepseek/deepseek-v4.1-flash-1017)
   -h, --help       show this help and pi's help
 
 Everything after -- (or the first unrecognised argument) goes to pi, e.g.
@@ -143,6 +152,10 @@ p() {
         ;;
       -l|--local)
         pi_flags+=(--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+        shift
+        ;;
+      -o|--openrouter)
+        pi_flags+=(--model openrouter/deepseek/deepseek-v4.1-flash-1017)
         shift
         ;;
       -h|--help)
