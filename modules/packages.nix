@@ -85,6 +85,9 @@ in
     # mail client. Already matched by the xremap "native Ctrl+Q quit" app
     # block, so Cmd+Q quits it natively (see docs/keyboard.md).
     thunderbird
+    # SimpleX Chat: decentralized messenger (no user IDs / phone / email).
+    # AGPL-3.0-only; nixpkgs wraps the upstream AppImage release.
+    simplex-chat-desktop
     # VeraCrypt: TrueCrypt/VeraCrypt container + full-disk volumes. Unfree
     # (TrueCrypt license) — hence the exact-name case in
     # allowUnfreePredicate above. Userspace only; no setuid helper here.
