@@ -221,11 +221,11 @@
     },
     "pi-radiance-vision": {
       "locked": {
-        "lastModified": 1797128376,
-        "narHash": "sha256-tlhZrYSEl2xPKANcMUcrePBz8QY/Jiff6Z+zvRZrtqM=",
+        "lastModified": 1797163431,
+        "narHash": "sha256-2qTzKBUoD/5oTjiDNDrtHqWHnC337XGYRcHmkmCkwUk=",
         "ref": "refs/heads/main",
-        "rev": "bb02d93bc1b11c4fed4912ec503c7232ce36e426",
-        "revCount": 25,
+        "rev": "9381065e6782ebc1623306f4166033bc3c1491e6",
+        "revCount": 26,
         "type": "git",
         "url": "https://github.com/NeedMoreDesu/pi-radiance-vision.git"
       },
