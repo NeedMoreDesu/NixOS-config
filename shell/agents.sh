@@ -3,9 +3,10 @@
 NIX_VIBE_PROMPT="read short_summary.md - don't need to explain what you've seen there, just answer a single 'Ready' after you've read."
 
 # System-mode opencode in the repo with the short_summary prompt.
-# Goes through oc, so its flags work here too (e.g. `nyoc -l` selects the
-# local Qwen4 model, `nyoc -u` drops the sandbox); anything after the first
-# unrecognised arg is passed to opencode, then the prompt is appended.
+# Goes through oc, so its flags work here too (local Qwen4 is the default;
+# `nyoc -o` switches to OpenRouter, `nyoc -u` drops the sandbox); anything
+# after the first unrecognised arg is passed to opencode, then the prompt is
+# appended.
 # Host default ports already include 8088 (llama-embed), 8090 (llama-vl)
 # and 8092 (radiance-qwen4).
 nyoc() {
@@ -16,10 +17,11 @@ nyoc() {
 nyvibe() { nypi "$@"; }
 
 # System-mode pi in the repo with the short_summary prompt. Goes through p,
-# so its flags work here too (e.g. `nypi -l` selects the local Qwen4 model,
-# `nypi -u` drops the sandbox); everything after `--` (or the first other
-# argument) goes to pi, then the prompt is appended. BOX_GUI defaults to 1
-# in p, exposing /run/user so Pi can use wl-copy / the Wayland clipboard.
+# so its flags work here too (local Qwen4 is the default; `nypi -o` switches
+# to OpenRouter, `nypi -u` drops the sandbox); everything after `--` (or the
+# first other argument) goes to pi, then the prompt is appended. BOX_GUI
+# defaults to 1 in p, exposing /run/user so Pi can use wl-copy / the Wayland
+# clipboard.
 nypi() {
   ( cd "$NYX_REPO" && p -s "$@" "$NIX_VIBE_PROMPT" )
 }
@@ -31,14 +33,14 @@ nypi() {
 # goes to opencode. `oc -s` is system mode: host root read-only with the
 # system allowlists (~/models ro, /dev/kfd) plus any -p holes. `oc -x` is
 # relaxed system mode (host namespaces/devices/journal, HOME still masked).
-# `oc -l` selects the local Qwen4 model and `oc -o` OpenRouter
-# deepseek-v4.1-flash. Use
+# `oc -l` selects the local Qwen4 model (the default) and `oc -o` switches
+# to OpenRouter deepseek-v4.1-flash. Use
 # `oc -- -s SESSION` to reach opencode's own -s/--session flag.
 oc_help() {
   cat <<'EOF'
 oc: opencode in a box (project mode by default)
 
-Usage: oc [box flags] [-l] [--] [opencode args]
+Usage: oc [box flags] [-l|-o] [--] [opencode args]
 
 Box flags:
   -s, --system     system mode (host root read-only, ~/models ro, /dev/kfd)
@@ -50,7 +52,8 @@ Box flags:
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 oc flags:
-  -l, --local      use local Qwen4 (-m radiance-qwen4/qwen4-35b-a3b-iq4r)
+  -l, --local      use local Qwen4 (default;
+                   -m radiance-qwen4/qwen4-35b-a3b-iq4r)
   -o, --openrouter use OpenRouter deepseek-v4.1-flash-1017
                    (-m openrouter/deepseek/deepseek-v4.1-flash-1017)
   -h, --help       show this help and opencode's help
@@ -61,7 +64,8 @@ EOF
 }
 
 oc() {
-  local -a box_flags=() oc_flags=()
+  local model=radiance-qwen4/qwen4-35b-a3b-iq4r
+  local -a box_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
@@ -77,11 +81,11 @@ oc() {
         shift 2
         ;;
       -l|--local)
-        oc_flags+=(-m radiance-qwen4/qwen4-35b-a3b-iq4r)
+        model=radiance-qwen4/qwen4-35b-a3b-iq4r
         shift
         ;;
       -o|--openrouter)
-        oc_flags+=(-m openrouter/deepseek/deepseek-v4.1-flash-1017)
+        model=openrouter/deepseek/deepseek-v4.1-flash-1017
         shift
         ;;
       -h|--help)
@@ -97,7 +101,7 @@ oc() {
       *) break ;;
     esac
   done
-  box "${box_flags[@]}" opencode "${oc_flags[@]}" "$@"
+  box "${box_flags[@]}" opencode -m "$model" "$@"
 }
 
 # pi in a box. Same flags as oc (-s/--system, -x/--relaxed, -n/--network,
@@ -112,7 +116,7 @@ p_help() {
   cat <<'EOF'
 p: pi in a box (project mode by default)
 
-Usage: p [box flags] [-l] [--] [pi args]
+Usage: p [box flags] [-l|-o] [--] [pi args]
 
 Box flags:
   -s, --system     system mode (host root read-only, ~/models ro, /dev/kfd)
@@ -124,7 +128,8 @@ Box flags:
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 p flags:
-  -l, --local      use local Qwen4 (--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+  -l, --local      use local Qwen4 (default;
+                   --model radiance-qwen4/qwen4-35b-a3b-iq4r)
   -o, --openrouter use OpenRouter deepseek-v4.1-flash-1017
                    (--model openrouter/deepseek/deepseek-v4.1-flash-1017)
   -h, --help       show this help and pi's help
@@ -135,7 +140,8 @@ EOF
 }
 
 p() {
-  local -a box_flags=() pi_flags=()
+  local model=radiance-qwen4/qwen4-35b-a3b-iq4r
+  local -a box_flags=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -s|--system|-x|--relaxed|-n|--network|-u|--unbox)
@@ -151,11 +157,11 @@ p() {
         shift 2
         ;;
       -l|--local)
-        pi_flags+=(--model radiance-qwen4/qwen4-35b-a3b-iq4r)
+        model=radiance-qwen4/qwen4-35b-a3b-iq4r
         shift
         ;;
       -o|--openrouter)
-        pi_flags+=(--model openrouter/deepseek/deepseek-v4.1-flash-1017)
+        model=openrouter/deepseek/deepseek-v4.1-flash-1017
         shift
         ;;
       -h|--help)
@@ -174,7 +180,7 @@ p() {
   # pi's state (auth, models.json, sessions) lives in ~/.pi; project mode
   # rebuilds HOME from a cache allowlist, so bind it back explicitly.
   [ -d "$HOME/.pi" ] && box_flags+=(-d .pi)
-  BOX_GUI=${BOX_GUI:-1} box "${box_flags[@]}" pi "${pi_flags[@]}" "$@"
+  BOX_GUI=${BOX_GUI:-1} box "${box_flags[@]}" pi --model "$model" "$@"
 }
 
 # Agent-browser session: project-mode opencode with the host network so the
