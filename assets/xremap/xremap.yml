@@ -80,6 +80,18 @@ keymap:
     remap:
       F13-F12: { launch: ["/run/current-system/sw/bin/bash", "@AGON@"] }
 
+  # Screen off (Cmd+F11): DPMS standby until the next input event, i.e. the
+  # manual version of the 25m idle panel-off. No Lock/kscreenlocker involved
+  # (no password on wake, lock-layout.service untouched); any key or motion
+  # wakes it again. Global, so it wins in every app. kscreen-doctor is called
+  # by absolute path: the xremap unit's PATH is minimal, and unlike the
+  # scripts below nothing needs an env setup — the unit already carries
+  # WAYLAND_DISPLAY/XDG_RUNTIME_DIR. Forcing it back on: `kscreen-doctor
+  # --dpms on`. Does NOT run the OLED pixel refresh — that is Cmd+F12.
+  - name: screen off (Cmd+F11)
+    remap:
+      F13-F11: { launch: ["/run/current-system/sw/bin/kscreen-doctor", "--dpms", "off"] }
+
   # macOS-style screenshots. Cmd is F13 here, so the triggers are
   # F13-Shift-<digit>. This block has no app filter and sits after the agon
   # block: xremap checks entries in order per combo, so these win in every app

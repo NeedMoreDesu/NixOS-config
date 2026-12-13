@@ -238,10 +238,25 @@ DDC bus itself; `hosts/nixos/monitor.nix` gives `mika` ownership of `/dev/i2c-*`
 the shortcut does not need a sudo prompt. See
 [AOC monitor](aoc_agon_monitor.md).
 
+### Screen off
+
+Cmd+F11 puts the panel into DPMS standby until the next input event — the
+manual version of the 25-minute idle panel-off:
+
+```
+kscreen-doctor --dpms off   # --dpms on / --dpms show
+```
+
+No lock is involved: no password on wake, `lock-layout.service` is not
+triggered, and the `kscreen-doctor` binary is launched by absolute path, so no
+wrapper script is needed (the xremap unit already has `WAYLAND_DISPLAY`). Like
+the blocks below it is global and precedes the Emacs block, so it wins in every
+app. It does not run the OLED pixel refresh — that is Cmd+F12.
+
 ### Screenshots
 
-The screenshot and monitor-refresh blocks are global (no app filter) and sit
-before the Emacs block, so they win in every app:
+The screenshot, screen-off and monitor-refresh blocks are global (no app
+filter) and sit before the Emacs block, so they win in every app:
 
 | Binding | Action |
 | --- | --- |
