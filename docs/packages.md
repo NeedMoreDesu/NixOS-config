@@ -27,7 +27,6 @@ program modules whose setup matters.
 | `mpv`, `haruna` | Video playback. Plasma ships no player (KDE's Dragon Player is archived upstream, absent from nixpkgs): `mpv` is the engine, `haruna` the KDE-native Qt6/QML frontend for it. VLC is only worth adding for DVD/Blu-ray menus. |
 | `python3`, `nodejs` | Language runtimes: Python with pip/venv, Node.js 24 LTS with `npm`. Use a venv/`node_modules` for project deps. |
 | `rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer` | Rust toolchain for the Godot->Tauri migration. Store toolchain, not rustup (`~/.rustup` is masked/ephemeral inside boxes); the `~/.cargo` caches are box-allowlisted. |
-| `jdk`, `androidsdk`, `android-tools` | Android toolchain for the migration's Phase 4: JDK for Gradle, `sdkmanager` (wrapped with jdk17 + `ANDROID_HOME`), `adb`/`fastboot`. |
 | `keepassxc` | Password manager. |
 | `thunderbird` | Mail client (nixpkgs `thunderbird`, non-ESR release channel). Matched by xremap's native Ctrl+Q app block. |
 | `veracrypt` | VeraCrypt/TrueCrypt containers and full-disk volumes. **Unfree** (TrueCrypt license), allowed by exact name in `allowUnfreePredicate`. Userspace only, no setuid helper. |
@@ -61,10 +60,17 @@ paths as the system profile). From another checkout:
 `nix develop /home/mika/nixos_config#tauri`. If the project grows its own
 flake, the shell moves there.
 
-Phase 4 (Android) caveats: SDK components install via `sdkmanager
---sdk_root=<writable>` (host-side, one-time); Android rust targets need
-`rustup target add` on the host; the default box has no `/dev/bus/usb`, so
-adb device work is a host or `box -u` step.
+The Android toolchain (`jdk`, `androidsdk`, `android-tools`) is deliberately
+**not** installed yet -- it is Phase 4 of the migration. `androidsdk` pulls a
+chain of unfree packages (`android-sdk-cmdline-tools`,
+`android-sdk-platform-tools`, and version-named platform-tools zips) behind
+Google's SDK license, which nixpkgs gates on
+`nixpkgs.config.android_sdk.accept_license`, so adding it is a deliberate
+license decision for when Phase 4 starts. When that happens: SDK components
+install into a writable SDK root via `sdkmanager --sdk_root=...` (host-side,
+one-time), Android rust targets need `rustup target add` on the host, and the
+default box has no `/dev/bus/usb`, so adb device work is a host or `box -u`
+step.
 
 ## LLM CLIs (`modules/llm-agents.nix`)
 

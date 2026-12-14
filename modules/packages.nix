@@ -81,17 +81,6 @@ in
     rustfmt
     clippy
     rust-analyzer
-    # Android toolchain for the migration's Phase 4 (Tauri on Android):
-    # JDK for Gradle, sdkmanager (wrapped with jdk17 + ANDROID_HOME) for
-    # the SDK/NDK components, adb/fastboot for devices. Three caveats: the
-    # SDK components install into a writable SDK root (`sdkmanager
-    # --sdk_root=...`, host-side one-time); Android rust targets need
-    # `rustup target add` on the host (the store toolchain above cannot add
-    # targets); and the default box has no /dev/bus/usb, so adb device work
-    # is a host or `box -u` step.
-    jdk
-    androidsdk
-    android-tools
     sourcegit
     godot
     krita
