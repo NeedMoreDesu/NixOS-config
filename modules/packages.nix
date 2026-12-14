@@ -66,6 +66,32 @@ in
     # extensions. The box allowlists already carry the .npm/.yarn/.pnpm
     # caches (project mode) and .npmrc stays read-only under BOX_SECRETS.
     nodejs
+    # Rust toolchain for the Godot -> Tauri 2 + Svelte migration
+    # (LanguageLearningMagic): Tauri shells a Rust backend, so cargo/rustc
+    # must exist in every box session. Deliberately the store toolchain and
+    # NOT rustup: in the box ~/.rustup is masked or ephemeral, so
+    # rustup-managed toolchains can neither be installed nor persisted from
+    # a sandbox. The crate caches (~/.cargo/registry, ~/.cargo/git) are
+    # already rw-binded in both box modes. The Tauri *native build* deps
+    # (webkitgtk, gtk, ...) are NOT here: systemPackages ships only `out`
+    # (no .pc files), so cargo's pkg-config lookups fail outside a build
+    # environment -- they live in the flake's `tauri` devShell instead.
+    rustc
+    cargo
+    rustfmt
+    clippy
+    rust-analyzer
+    # Android toolchain for the migration's Phase 4 (Tauri on Android):
+    # JDK for Gradle, sdkmanager (wrapped with jdk17 + ANDROID_HOME) for
+    # the SDK/NDK components, adb/fastboot for devices. Three caveats: the
+    # SDK components install into a writable SDK root (`sdkmanager
+    # --sdk_root=...`, host-side one-time); Android rust targets need
+    # `rustup target add` on the host (the store toolchain above cannot add
+    # targets); and the default box has no /dev/bus/usb, so adb device work
+    # is a host or `box -u` step.
+    jdk
+    androidsdk
+    android-tools
     sourcegit
     godot
     krita

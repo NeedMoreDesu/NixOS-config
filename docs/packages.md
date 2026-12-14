@@ -26,6 +26,8 @@ program modules whose setup matters.
 | `libreoffice` | Office suite (Writer/Calc/Impress/Draw). Stable channel; `libreoffice-fresh` is an alias that warns at eval. |
 | `mpv`, `haruna` | Video playback. Plasma ships no player (KDE's Dragon Player is archived upstream, absent from nixpkgs): `mpv` is the engine, `haruna` the KDE-native Qt6/QML frontend for it. VLC is only worth adding for DVD/Blu-ray menus. |
 | `python3`, `nodejs` | Language runtimes: Python with pip/venv, Node.js 24 LTS with `npm`. Use a venv/`node_modules` for project deps. |
+| `rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer` | Rust toolchain for the Godot->Tauri migration. Store toolchain, not rustup (`~/.rustup` is masked/ephemeral inside boxes); the `~/.cargo` caches are box-allowlisted. |
+| `jdk`, `androidsdk`, `android-tools` | Android toolchain for the migration's Phase 4: JDK for Gradle, `sdkmanager` (wrapped with jdk17 + `ANDROID_HOME`), `adb`/`fastboot`. |
 | `keepassxc` | Password manager. |
 | `thunderbird` | Mail client (nixpkgs `thunderbird`, non-ESR release channel). Matched by xremap's native Ctrl+Q app block. |
 | `veracrypt` | VeraCrypt/TrueCrypt containers and full-disk volumes. **Unfree** (TrueCrypt license), allowed by exact name in `allowUnfreePredicate`. Userspace only, no setuid helper. |
@@ -42,6 +44,27 @@ program modules whose setup matters.
 `pkgs.system` is deprecated; `modules/packages.nix` derives
 `hostSystem = pkgs.stdenv.hostPlatform.system` (flake outputs are still keyed
 by the plain system string). See [rebuild](rebuild.md#nix-evaluation-gotcha-pkgssystem).
+
+## Tauri dev shell (`nix develop .#tauri`)
+
+The Godot->Tauri 2 + Svelte migration (LanguageLearningMagic) builds its
+Tauri native deps inside the flake's `tauri` devShell, not in
+`systemPackages`: system packages ship only the `out` output (no `.pc`
+files, no headers), and nixpkgs' pkg-config wrapper sets `PKG_CONFIG_PATH`
+only via its setup hook inside a build environment -- a bare `cargo tauri
+build` against system packages fails with "Package webkit2gtk-4.1 was not
+found". The shell provides `webkitgtk_4_1` (the `webkit2gtk-4.1` +
+`javascriptcoregtk-4.1` modules Tauri 2's wry needs; nixpkgs dropped the old
+`webkit2gtk*` names), `gtk3`, `libsoup_3`, `librsvg`, `openssl`, `glib`,
+`glib-networking` (webview TLS) plus the rust/node toolchain (same store
+paths as the system profile). From another checkout:
+`nix develop /home/mika/nixos_config#tauri`. If the project grows its own
+flake, the shell moves there.
+
+Phase 4 (Android) caveats: SDK components install via `sdkmanager
+--sdk_root=<writable>` (host-side, one-time); Android rust targets need
+`rustup target add` on the host; the default box has no `/dev/bus/usb`, so
+adb device work is a host or `box -u` step.
 
 ## LLM CLIs (`modules/llm-agents.nix`)
 

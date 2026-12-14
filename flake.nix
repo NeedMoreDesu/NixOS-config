@@ -84,5 +84,47 @@
         nixos = mkHost "nixos";
         # qwerty = mkHost "qwerty";
       };
+
+      # Dev shell for the Godot -> Tauri 2 + Svelte migration
+      # (LanguageLearningMagic). The Tauri native build deps have to sit
+      # inside a nix build environment: systemPackages ships only `out`
+      # (no .pc files, no headers) and nixpkgs' pkg-config wrapper only
+      # populates PKG_CONFIG_PATH through its setup hook, so a bare `cargo
+      # tauri build` against system packages dies with "Package
+      # webkit2gtk-4.1 was not found". `nix develop .#tauri` (from the
+      # project checkout: `nix develop /home/mika/nixos_config#tauri`)
+      # wires it all up; the rust/node entries duplicate the system profile
+      # on purpose -- same nixpkgs, same store paths -- so the shell is
+      # self-contained. webkitgtk_4_1 is the current name (nixpkgs dropped
+      # webkit2gtk*, webkitgtk_4_0 and webkitgtk_6_0) and provides the
+      # webkit2gtk-4.1 + javascriptcoregtk-4.1 modules Tauri 2's wry needs.
+      # Keyed to the single host system; if the project grows its own flake,
+      # this shell moves there and disappears from here.
+      devShells =
+        let
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        in
+        {
+          x86_64-linux.tauri = pkgs.mkShell {
+            packages = with pkgs; [
+              rustc
+              cargo
+              rustfmt
+              clippy
+              rust-analyzer
+              nodejs
+            ];
+            nativeBuildInputs = with pkgs; [ pkg-config ];
+            buildInputs = with pkgs; [
+              webkitgtk_4_1 # webkit2gtk-4.1 + javascriptcoregtk-4.1
+              gtk3
+              libsoup_3
+              librsvg
+              openssl
+              glib
+              glib-networking # GIO TLS modules the webview needs for https
+            ];
+          };
+        };
     };
 }
