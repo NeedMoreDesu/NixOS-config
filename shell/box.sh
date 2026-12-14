@@ -23,7 +23,8 @@
 #
 # -d|--dir PATH may be repeated: read-write-bind an extra host directory at
 # the same path, even one the HOME mask would otherwise hide. Relative paths
-# are resolved under $HOME (`-d .ssh` -> ~/.ssh); `~/` is expanded.
+# resolve under $PWD (`-d ../sibling` -> the workspace's sibling); `~/` is
+# expanded.
 #
 # -p|--port PORT may be repeated and/or given a comma-separated list; each
 # port adds a host-loopback TCP hole into the egress-only pasta namespace
@@ -212,14 +213,16 @@ _BOX_SECRETS=(
   .config/gcloud
 )
 
-# Resolve a --dir argument to a host path. Relative paths are under the
-# host $HOME so `-d .ssh` works; absolute paths pass through.
+# Resolve a --dir argument to a host path. Relative paths resolve under the
+# host $PWD (the workspace the box chdirs to) so `-d ..` / `-d ../sibling`
+# mean what they look like; `~`/`~/` expand under $HOME, absolute paths pass
+# through.
 _box_dir_path() {
   case "$1" in
     "~") printf '%s' "$HOME" ;;
     "~/"*) printf '%s/%s' "$HOME" "${1#"~/"}" ;;
     /*) printf '%s' "$1" ;;
-    *) printf '%s/%s' "$HOME" "$1" ;;
+    *) printf '%s/%s' "$PWD" "$1" ;;
   esac
 }
 
@@ -272,7 +275,7 @@ Flags:
   -u, --unbox      run the command directly, no sandbox (bwrap/pasta are
                    skipped; mode and network flags are inert)
   -n, --network    keep the host network namespace (agent-browser CDP)
-  -d, --dir PATH   read-write-bind host DIR (repeatable; relative to ~)
+  -d, --dir PATH   read-write-bind host DIR (repeatable; relative to PWD)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable, or comma-
                    separated; BOX_DEFAULT_PORTS is forwarded first)
   -h, --help       show this help
@@ -544,6 +547,10 @@ box() {
       printf 'box: --dir %s is not a directory\n' "$q" >&2
       return 2
     fi
+    # Canonicalize `..`/symlinks so the bind destination is a clean absolute
+    # path (bwrap creates it inside the sandbox, where masked parents are
+    # absent).
+    q=$(realpath -- "$q")
     flags+=(--bind "$q" "$q")
   done
 

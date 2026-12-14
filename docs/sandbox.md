@@ -26,7 +26,8 @@ so ports are inert there.
 
 `-d|--dir PATH` (repeatable) read-write-binds an extra host directory at the
 same path, even one the HOME mask would otherwise hide. Relative paths resolve
-under `$HOME` (`-d .ssh` is `~/.ssh`) and `~/` is expanded. It applies after
+under `$PWD` (`-d ../foo` is the workspace's sibling directory) and `~/` is
+expanded. It applies after
 the HOME allowlists, before the `$PWD` bind, so it can override a read-only
 entry; last one wins. Missing directories are an error.
 

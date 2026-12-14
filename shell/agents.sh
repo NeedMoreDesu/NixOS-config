@@ -48,7 +48,7 @@ Box flags:
                    /run/user; $HOME still masked)
   -n, --network    keep the host network namespace (agent-browser CDP)
   -u, --unbox      run opencode directly, no sandbox (overrides -s/-x)
-  -d, --dir DIR    read-write-bind host DIR (repeatable; relative to ~)
+  -d, --dir DIR    read-write-bind host DIR (repeatable; relative to PWD)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 oc flags:
@@ -124,7 +124,7 @@ Box flags:
                    /run/user; $HOME still masked)
   -n, --network    keep the host network namespace
   -u, --unbox      run pi directly, no sandbox (overrides -s/-x)
-  -d, --dir DIR    read-write-bind host DIR (repeatable; relative to ~)
+  -d, --dir DIR    read-write-bind host DIR (repeatable; relative to PWD)
   -p, --port PORT  forward host-loopback TCP PORT (repeatable)
 
 p flags:
@@ -179,7 +179,8 @@ p() {
   done
   # pi's state (auth, models.json, sessions) lives in ~/.pi; project mode
   # rebuilds HOME from a cache allowlist, so bind it back explicitly.
-  [ -d "$HOME/.pi" ] && box_flags+=(-d .pi)
+  # Absolute path: box resolves relative -d args against $PWD, not $HOME.
+  [ -d "$HOME/.pi" ] && box_flags+=(-d "$HOME/.pi")
   BOX_GUI=${BOX_GUI:-1} box "${box_flags[@]}" pi --model "$model" "$@"
 }
 
