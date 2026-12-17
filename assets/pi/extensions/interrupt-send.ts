@@ -45,7 +45,10 @@
  * Esc). As part of the abort, Pi returns any queued steer/follow-up messages
  * to the editor. We then wait for the run to settle, read the editor (which
  * now holds your typed text plus anything the abort returned), and deliver it
- * with pi.sendUserMessage() — the programmatic equivalent of Enter.
+ * with pi.sendUserMessage() — the programmatic equivalent of Enter. If the
+ * abort has not settled by then (a long-running, non-abort-aware tool is still
+ * executing), the message is queued with deliverAs:"steer" rather than being
+ * rejected, so Pi delivers it once the run stops and nothing is dropped.
  *
  * A /interrupt-send command is registered alongside the shortcut so the logic
  * can be exercised without depending on the terminal delivering the key as a
@@ -68,9 +71,12 @@ const POLL_MS = 40;
 const PRIORITY_ABORT_NOTE = "Priority message aborted the current action";
 
 /**
- * True only while an interrupt-send abort is unwinding. Lets the message_end
- * hook below relabel the "Operation aborted" results that abort produces, and
- * nothing else — a plain Esc abort leaves them untouched.
+ * True from the moment interrupt-send requests an abort until the aborted run
+ * has fully settled (see the agent_settled hook). While set, the message_end
+ * hook relabels the "Operation aborted" tool results that this abort produces,
+ * and nothing else — a plain Esc abort leaves them untouched. It is held open
+ * across waitForIdle's timeout because a non-abort-aware tool can keep the run
+ * alive for much longer than the settle window.
  */
 let priorityAbortActive = false;
 
@@ -104,12 +110,14 @@ export default function (pi: ExtensionAPI) {
 		// abort as priority-driven so the message_end hook can relabel the
 		// "Operation aborted" tool results it produces.
 		priorityAbortActive = true;
-		try {
-			ctx.abort();
-			await waitForIdle(ctx);
-		} finally {
-			priorityAbortActive = false;
-		}
+		ctx.abort();
+		await waitForIdle(ctx);
+		// Note: priorityAbortActive is deliberately NOT cleared here. The abort
+		// can outlast SETTLE_TIMEOUT_MS when a non-abort-aware tool (e.g. a PDF
+		// ingest) is still running, and pi only emits the "Operation aborted"
+		// tool results when the run actually unwinds — possibly well after this
+		// point. The agent_settled hook below holds the flag until the run is
+		// truly done, so even a late relabel still fires.
 
 		// "Enter": deliver whatever is now in the editor — the message you
 		// typed plus any queued message the abort just returned. Clear the
@@ -117,7 +125,20 @@ export default function (pi: ExtensionAPI) {
 		// message that never made it out is never dropped.
 		const finalText = ctx.ui.getEditorText();
 		if (finalText.trim()) {
-			pi.sendUserMessage(finalText);
+			if (ctx.isIdle()) {
+				// Abort settled: deliver immediately (starts a new turn).
+				pi.sendUserMessage(finalText);
+			} else {
+				// Abort is still unwinding. sendUserMessage with no delivery mode
+				// is rejected while pi is processing ("Agent is already
+				// processing"), so queue it as a steer instead; pi delivers it
+				// once the current run stops.
+				pi.sendUserMessage(finalText, { deliverAs: "steer" });
+				ctx.ui.notify(
+					"Message queued — it will be delivered once the current run stops.",
+					"info",
+				);
+			}
 			ctx.ui.setEditorText("");
 		} else if (hadPending) {
 			ctx.ui.notify(
@@ -146,6 +167,16 @@ export default function (pi: ExtensionAPI) {
 				content: [{ type: "text" as const, text: PRIORITY_ABORT_NOTE }],
 			},
 		};
+	});
+
+	// Clear the relabel flag once the aborted run is truly done. pi emits tool
+	// results (including any "Operation aborted") before agent_end, and
+	// agent_settled fires after that — so the flag stays true for the whole
+	// unwind, even when a long-running tool delays the abort past waitForIdle's
+	// timeout. Clearing it earlier would leave late "Operation aborted" results
+	// with the generic wording.
+	pi.on("agent_settled", async () => {
+		priorityAbortActive = false;
 	});
 
 	const handler = async (ctx: ExtensionContext) => interruptAndSend(ctx);
