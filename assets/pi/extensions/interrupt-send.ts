@@ -7,7 +7,7 @@
  *     delivered after the whole task).
  *   - Esc aborts the run and drops queued messages back into the editor.
  *
- * This extension binds Ctrl+Enter (and Alt+Enter) to do both at once:
+ * This extension binds Ctrl+Q (and Ctrl+Enter) to do both at once:
  *
  *   - Agent busy, you have typed something:
  *       aborts the current run and sends your text immediately, instead of
@@ -15,22 +15,20 @@
  *   - Agent busy, a message is already queued (sent with Enter), editor empty:
  *       aborts the current run and force-delivers the queued message right
  *       away — even though you have not typed anything new.
- *   - Agent idle: behaves like Enter (sends the editor text, if any), so
- *       Ctrl+Enter is a superset of "submit now".
+ *   - Agent idle: behaves like Enter (sends the editor text, if any), so the
+ *     shortcut is a superset of "submit now".
  *
- * Key delivery — why both ctrl+enter and alt+enter are bound:
+ * Key delivery — why ctrl+q (plus ctrl+enter):
  *   seance embeds a patched libghostty (no1msd/ghostty@seance-patches) whose
  *   key encoder mis-handles Ctrl+Return: it reports the Left-Control PUA
  *   codepoint U+E062 instead of Enter's 13, so Ctrl+Enter never reaches the
- *   pty as a usable key (Shift+Return and Alt+Return encode fine). To keep the
- *   CapsLock+Enter habit working, xremap remaps Ctrl+Enter -> Alt+Enter *in
- *   seance only* (see assets/xremap/xremap.yml, "seance" block). So inside
- *   seance this shortcut arrives as alt+enter; in konsole/ghostty Ctrl+Enter
- *   works natively and arrives as ctrl+enter. Both are bound to cover both.
- *
- *   NOTE: alt+enter is also Pi's built-in app.message.followUp key. If the
- *   built-in wins the overlap, rebind or disable follow-up via
- *   ~/.pi/agent/keybindings.json (e.g. "app.message.followUp": []).
+ *   pty as a usable key inside seance (Ctrl+<printable> keys encode fine —
+ *   Ctrl+G arrives as ESC[103;5u). Ctrl+Q is the chosen substitute: Pi leaves
+ *   it unbound on Linux (follow-up uses alt+enter there; ctrl+q is the
+ *   Windows/WSL binding) and seance does not grab it, so it reaches Pi cleanly
+ *   as ESC[113;5u. xremap remaps CapsLock+Enter -> Ctrl+Q in seance only
+ *   (assets/xremap/xremap.yml) to keep that habit working; konsole/ghostty have
+ *   no such bug and deliver native Ctrl+Enter, so that is bound too.
  *
  * How it works: the shortcut calls ctx.abort() (the programmatic equivalent of
  * Esc). As part of the abort, Pi returns any queued steer/follow-up messages
@@ -98,10 +96,10 @@ export default function (pi: ExtensionAPI) {
 	const description =
 		"Interrupt the current run and send the pending message immediately (Esc+Enter)";
 
-	// seance delivers the remapped Alt+Enter (see assets/xremap/xremap.yml);
-	// konsole/ghostty deliver native Ctrl+Enter. Bind both so the shortcut works
-	// regardless of which terminal Pi is running in.
-	pi.registerShortcut("alt+enter", { description, handler });
+	// ctrl+q is unbound by pi on Linux and reaches pi cleanly inside seance
+	// (xremap remaps CapsLock+Enter -> Ctrl+Q there; see assets/xremap/
+	// xremap.yml). konsole/ghostty deliver native Ctrl+Enter. Bind both.
+	pi.registerShortcut("ctrl+q", { description, handler });
 	pi.registerShortcut("ctrl+enter", { description, handler });
 
 	// Command form: lets the logic be tested without relying on the terminal

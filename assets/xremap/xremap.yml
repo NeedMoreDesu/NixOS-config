@@ -214,16 +214,18 @@ keymap:
   # PUA codepoint U+E062 (57442) instead of Enter's 13, so Ctrl+Enter never
   # reaches the pty as a usable key (verified with a raw CSI-u key viewer:
   # konsole emits ESC[13;5u for the same physical keys, seance emits the
-  # U+E062 event and no Enter). Shift+Return and Alt+Return encode correctly.
-  # Remap the caps-key Ctrl+Enter to Alt+Enter *here only* so pi's
-  # interrupt-send (bound to alt+enter) fires; scoped to seance so konsole and
-  # ghostty keep their native, working Ctrl+Enter. The rule matches the
-  # post-modmap state (CapsLock -> Control_L), i.e. the user's CapsLock+Enter.
-  - name: seance (Ctrl+Enter -> Alt+Enter; libghostty Ctrl+Return workaround)
+  # U+E062 event and no Enter). Ctrl+<printable> keys encode fine (Ctrl+G
+  # arrives as ESC[103;5u), so remap the caps-key Ctrl+Enter to Ctrl+Q *here
+  # only* and bind pi's interrupt-send to ctrl+q — ctrl+q is unbound by pi on
+  # Linux (follow-up uses alt+enter there) and is not grabbed by seance.
+  # Scoped to seance so konsole and ghostty keep their native, working
+  # Ctrl+Enter. The rule matches the post-modmap state (CapsLock -> Control_L),
+  # i.e. the user's CapsLock+Enter.
+  - name: seance (Ctrl+Enter -> Ctrl+Q; libghostty Ctrl+Return workaround)
     application:
       only: [/seance/]
     remap:
-      Ctrl-Enter: Alt-Enter
+      Ctrl-Enter: Ctrl-q
 
   - name: terminals (emulators only; tmux/vim inside inherit this)
     application:

@@ -23,12 +23,13 @@
     ../assets/pi/extensions/status-line.ts;
   home.file.".pi/agent/extensions/status-line.ts".force = true;
 
-  # interrupt-send: Ctrl+Enter = Esc+Enter in one keystroke. Aborts the current
+  # interrupt-send: Ctrl+Q = Esc+Enter in one keystroke. Aborts the current
   # run and immediately delivers the typed/queued message instead of letting it
   # wait in the steer queue. Also exposes /interrupt-send for testing. In seance
   # the CapsLock+Enter habit is preserved by an xremap remap of Ctrl+Enter ->
-  # Alt+Enter (seance's embedded libghostty mis-encodes Ctrl+Return, eating the
-  # key); the extension binds both alt+enter and ctrl+enter — see its header.
+  # Ctrl+Q (seance's embedded libghostty mis-encodes Ctrl+Return, eating the
+  # key; ctrl+q is unbound by pi on Linux and not grabbed by seance); the
+  # extension binds ctrl+q and ctrl+enter — see its header.
   home.file.".pi/agent/extensions/interrupt-send.ts".source =
     ../assets/pi/extensions/interrupt-send.ts;
   home.file.".pi/agent/extensions/interrupt-send.ts".force = true;
