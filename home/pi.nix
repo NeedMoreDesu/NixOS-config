@@ -23,6 +23,15 @@
     ../assets/pi/extensions/status-line.ts;
   home.file.".pi/agent/extensions/status-line.ts".force = true;
 
+  # interrupt-send: Ctrl+Enter = Esc+Enter in one keystroke. Aborts the current
+  # run and immediately delivers the typed/queued message instead of letting it
+  # wait in the steer queue. Also exposes /interrupt-send for testing. Ctrl+Enter
+  # needs the terminal (and tmux, if used) to report it distinctly from plain
+  # Enter — see the header comment in the extension.
+  home.file.".pi/agent/extensions/interrupt-send.ts".source =
+    ../assets/pi/extensions/interrupt-send.ts;
+  home.file.".pi/agent/extensions/interrupt-send.ts".force = true;
+
   # vision-reader (pi-radiance-vision): understand video/GIF/PDF/image files
   # through the local Radiance engine. Source is the GitHub repo
   # (github.com/NeedMoreDesu/pi-radiance-vision), wired as a flake input —
