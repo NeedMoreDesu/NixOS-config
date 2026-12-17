@@ -27,8 +27,8 @@
  * every tool call it prevented from running (the model reads that result as
  * part of the context), and as the errorMessage of the aborted assistant
  * message. When the abort comes from this shortcut, both are rewritten to say
- * a priority message caused it (PRIORITY_ABORT_NOTE); a plain Esc abort keeps
- * the original wording.
+ * the run was interrupted to deliver your message (PRIORITY_ABORT_NOTE); a
+ * plain Esc abort keeps the original wording.
  *
  * Key delivery — why ctrl+q (plus ctrl+enter):
  *   seance embeds a patched libghostty (no1msd/ghostty@seance-patches) whose
@@ -81,7 +81,7 @@ const POLL_MS = 40;
  * by interrupt-send we rewrite both so the transcript — and the model — show
  * the real reason. Change this string to reword the notice.
  */
-const PRIORITY_ABORT_NOTE = "Priority message aborted the current action";
+const PRIORITY_ABORT_NOTE = "Interrupted to send your message";
 
 /**
  * True from the moment interrupt-send requests an abort until the aborted run
@@ -127,10 +127,7 @@ export default function (pi: ExtensionAPI) {
 		ctx.abort();
 
 		if (typed.trim() || hadPending) {
-			ctx.ui.notify(
-				"Interrupting — your message will be sent once the current run stops.",
-				"info",
-			);
+			ctx.ui.notify("Interrupted to send your message.", "info");
 		}
 
 		await waitForIdle(ctx);
