@@ -7,7 +7,7 @@
  *     delivered after the whole task).
  *   - Esc aborts the run and drops queued messages back into the editor.
  *
- * This extension binds Ctrl+Enter to do both at once:
+ * This extension binds Ctrl+Enter (and Alt+Enter) to do both at once:
  *
  *   - Agent busy, you have typed something:
  *       aborts the current run and sends your text immediately, instead of
@@ -18,25 +18,29 @@
  *   - Agent idle: behaves like Enter (sends the editor text, if any), so
  *       Ctrl+Enter is a superset of "submit now".
  *
- * How it works: Ctrl+Enter calls ctx.abort() (the programmatic equivalent of
+ * Key delivery — why both ctrl+enter and alt+enter are bound:
+ *   seance embeds a patched libghostty (no1msd/ghostty@seance-patches) whose
+ *   key encoder mis-handles Ctrl+Return: it reports the Left-Control PUA
+ *   codepoint U+E062 instead of Enter's 13, so Ctrl+Enter never reaches the
+ *   pty as a usable key (Shift+Return and Alt+Return encode fine). To keep the
+ *   CapsLock+Enter habit working, xremap remaps Ctrl+Enter -> Alt+Enter *in
+ *   seance only* (see assets/xremap/xremap.yml, "seance" block). So inside
+ *   seance this shortcut arrives as alt+enter; in konsole/ghostty Ctrl+Enter
+ *   works natively and arrives as ctrl+enter. Both are bound to cover both.
+ *
+ *   NOTE: alt+enter is also Pi's built-in app.message.followUp key. If the
+ *   built-in wins the overlap, rebind or disable follow-up via
+ *   ~/.pi/agent/keybindings.json (e.g. "app.message.followUp": []).
+ *
+ * How it works: the shortcut calls ctx.abort() (the programmatic equivalent of
  * Esc). As part of the abort, Pi returns any queued steer/follow-up messages
  * to the editor. We then wait for the run to settle, read the editor (which
  * now holds your typed text plus anything the abort returned), and deliver it
  * with pi.sendUserMessage() — the programmatic equivalent of Enter.
  *
  * A /interrupt-send command is registered alongside the shortcut so the logic
- * can be exercised without depending on the terminal delivering Ctrl+Enter as
- * a distinct key (see caveat below).
- *
- * Caveat — Ctrl+Enter must reach Pi as its own key:
- *   Some terminals (xfce4-terminal, Terminator) and tmux < 3.5 (or tmux without
- *   extended keys) report Ctrl+Enter, Shift+Enter and plain Enter identically.
- *   For tmux 3.5+ add to ~/.tmux.conf:
- *       set -g extended-keys on
- *       set -g extended-keys-format csi-u
- *   then restart the tmux server. If the shortcut never fires, the key is being
- *   collapsed to plain Enter upstream — use /interrupt-send to confirm the
- *   logic itself works, and fix the terminal/tmux key reporting.
+ * can be exercised without depending on the terminal delivering the key as a
+ * distinct sequence.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -90,11 +94,15 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	pi.registerShortcut("ctrl+enter", {
-		description:
-			"Interrupt the current run and send the pending message immediately (Esc+Enter)",
-		handler: async (ctx) => interruptAndSend(ctx),
-	});
+	const handler = async (ctx: ExtensionContext) => interruptAndSend(ctx);
+	const description =
+		"Interrupt the current run and send the pending message immediately (Esc+Enter)";
+
+	// seance delivers the remapped Alt+Enter (see assets/xremap/xremap.yml);
+	// konsole/ghostty deliver native Ctrl+Enter. Bind both so the shortcut works
+	// regardless of which terminal Pi is running in.
+	pi.registerShortcut("alt+enter", { description, handler });
+	pi.registerShortcut("ctrl+enter", { description, handler });
 
 	// Command form: lets the logic be tested without relying on the terminal
 	// reporting Ctrl+Enter as a distinct key.
