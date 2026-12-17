@@ -37,6 +37,7 @@ program modules whose setup matters.
 | `bubblewrap`, `passt` | `box` sandbox. See [sandbox](sandbox.md). |
 | `box-tty-watch` | In-box TTY resize watcher for `box` (`BOX_NO_TTY_WATCH=1` opts out). See [sandbox](sandbox.md). |
 | `kdePackages.partitionmanager` | View the 1G EFI + rest ext4 layout graphically. nixpkgs-only, no flake input. |
+| `wine` (wow64 full) + `winetricks` | Running Windows `.exe`s (JRPG exes etc.): one `wine` binary for both 32- and 64-bit exes — plain `pkgs.wine` in this nixpkgs is a 32-bit-only build. 32-bit GL/Vulkan + Pulse audio already enabled via the Steam module; `winetricks` for prefix deps (e.g. `cjkfonts` if Japanese text is tofu). |
 | `zmx` | Session attach/detach (tmux-lite, Zig). Served at the held version while listed in `scripts/held-packages.nix`. See [pins](pins.md). |
 | `seance` | From the seance flake input, not nixpkgs. See [seance](seance.md). |
 

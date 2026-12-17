@@ -137,6 +137,17 @@ in
     # (Crucial X6, /dev/sda2, currently only mountable read-only); drop it
     # again once that disk has been reformatted to a native Linux fs.
     ntfs3g
+    # Wine for running Windows .exe programs and games (JRPG exes etc.).
+    # Deliberately the wow64 build, not plain `pkgs.wine`: in this nixpkgs
+    # `wine` is a 32-bit-only build, while wineWow64Packages.full runs both
+    # 32- and 64-bit exes from one `wine` binary (and `full` embeds
+    # gecko/mono so installers and HTML rendering don't prompt). 32-bit
+    # GL/Vulkan and Pulse audio are already on via programs.steam.enable
+    # (hardware.graphics.enable32Bit + 32-bit audio in the steam module).
+    # winetricks for one-off prefix deps (d3dx, cjkfonts when Japanese
+    # text renders as tofu).
+    wineWow64Packages.full
+    winetricks
     # zmx: session attach/detach (tmux-lite, Zig). In nixpkgs — no flake
     # input — but while it sits in scripts/held-packages.nix its actual
     # version comes from the nixpkgs-held overlay (modules/held-packages.nix).
