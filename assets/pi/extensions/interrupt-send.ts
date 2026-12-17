@@ -18,6 +18,17 @@
  *   - Agent idle: behaves like Enter (sends the editor text, if any), so the
  *     shortcut is a superset of "submit now".
  *
+ * Once the text has been handed to pi.sendUserMessage() the editor is cleared,
+ * so the shortcut leaves no leftover text. The clear is strictly coupled to a
+ * hand-off: if there is nothing to send, nothing is cleared — a message that
+ * never made it out is never dropped.
+ *
+ * Pi fills every tool call an abort prevented from running with a generic
+ * "Operation aborted" tool result, and the model reads that result as part of
+ * the context. When the abort comes from this shortcut, the text is rewritten
+ * to say a priority message caused it (PRIORITY_ABORT_NOTE); a plain Esc
+ * abort keeps the original wording.
+ *
  * Key delivery — why ctrl+q (plus ctrl+enter):
  *   seance embeds a patched libghostty (no1msd/ghostty@seance-patches) whose
  *   key encoder mis-handles Ctrl+Return: it reports the Left-Control PUA
@@ -48,6 +59,21 @@ const SETTLE_TIMEOUT_MS = 5000;
 /** Poll interval while waiting for the run to become idle. */
 const POLL_MS = 40;
 
+/**
+ * Pi marks every tool call an abort prevented from running with this generic
+ * tool-result text. When the abort was triggered by interrupt-send we rewrite
+ * it so the transcript — and the model, which reads the same tool result —
+ * shows the real reason. Change this string to reword the notice.
+ */
+const PRIORITY_ABORT_NOTE = "Priority message aborted the current action";
+
+/**
+ * True only while an interrupt-send abort is unwinding. Lets the message_end
+ * hook below relabel the "Operation aborted" results that abort produces, and
+ * nothing else — a plain Esc abort leaves them untouched.
+ */
+let priorityAbortActive = false;
+
 async function waitForIdle(ctx: ExtensionContext): Promise<void> {
 	const deadline = Date.now() + SETTLE_TIMEOUT_MS;
 	while (!ctx.isIdle() && Date.now() < deadline) {
@@ -64,6 +90,7 @@ export default function (pi: ExtensionAPI) {
 			// Nothing to interrupt; act as "submit now" if there is text.
 			if (typed.trim()) {
 				pi.sendUserMessage(typed);
+				ctx.ui.setEditorText("");
 			} else {
 				ctx.ui.notify("Pi is idle — nothing to interrupt.", "info");
 			}
@@ -73,15 +100,25 @@ export default function (pi: ExtensionAPI) {
 		const hadPending = ctx.hasPendingMessages();
 
 		// "Esc": abort the current run. Queued steer/follow-up messages are
-		// returned to the editor as part of the abort.
-		ctx.abort();
-		await waitForIdle(ctx);
+		// returned to the editor as part of the abort. The flag marks this
+		// abort as priority-driven so the message_end hook can relabel the
+		// "Operation aborted" tool results it produces.
+		priorityAbortActive = true;
+		try {
+			ctx.abort();
+			await waitForIdle(ctx);
+		} finally {
+			priorityAbortActive = false;
+		}
 
 		// "Enter": deliver whatever is now in the editor — the message you
-		// typed plus any queued message the abort just returned.
+		// typed plus any queued message the abort just returned. Clear the
+		// editor only after the text has been handed to the sender, so a
+		// message that never made it out is never dropped.
 		const finalText = ctx.ui.getEditorText();
 		if (finalText.trim()) {
 			pi.sendUserMessage(finalText);
+			ctx.ui.setEditorText("");
 		} else if (hadPending) {
 			ctx.ui.notify(
 				"Interrupted, but the queued message did not return to the editor.",
@@ -91,6 +128,25 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify("Interrupted.", "info");
 		}
 	}
+
+	// Relabel pi's generic "Operation aborted" tool result when the abort came
+	// from interrupt-send, so the context shows the real reason. Scoped by
+	// priorityAbortActive so plain Esc aborts are untouched. pi applies the
+	// returned message in place on the persisted toolResult, so the model sees
+	// the new text too.
+	pi.on("message_end", async (event, _ctx) => {
+		if (!priorityAbortActive) return;
+		const message = event.message;
+		if (message.role !== "toolResult" || message.isError !== true) return;
+		const first = message.content[0];
+		if (first?.type !== "text" || first.text !== "Operation aborted") return;
+		return {
+			message: {
+				...message,
+				content: [{ type: "text" as const, text: PRIORITY_ABORT_NOTE }],
+			},
+		};
+	});
 
 	const handler = async (ctx: ExtensionContext) => interruptAndSend(ctx);
 	const description =
