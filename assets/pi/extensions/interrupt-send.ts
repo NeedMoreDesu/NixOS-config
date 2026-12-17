@@ -195,10 +195,13 @@ export default function (pi: ExtensionAPI) {
 				},
 			};
 		}
-		// The aborted turn itself: pi records it as an assistant message whose
-		// errorMessage is "Operation aborted". Relabel it so the transcript shows
-		// the real reason.
-		if (message.role === "assistant" && message.errorMessage === "Operation aborted") {
+		// The aborted turn itself: pi records it as an assistant message with
+		// stopReason "aborted". At message_end time its errorMessage is still the
+		// underlying abort error (e.g. "Request was aborted" / "Request aborted") —
+		// the generic "Operation aborted" wording is stamped on afterwards by the
+		// TUI's own message_end handler, so matching on errorMessage here could
+		// never fire. Match on stopReason instead and set a clearer errorMessage.
+		if (message.role === "assistant" && message.stopReason === "aborted") {
 			return {
 				message: { ...message, errorMessage: PRIORITY_ABORT_NOTE },
 			};
