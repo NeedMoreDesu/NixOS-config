@@ -45,7 +45,10 @@
 
   # Lean server toolset. No GUI apps, no toolchains beyond what agent
   # sessions over SSH actually need (the repo's packages.nix is the desktop
-  # one and stays out of this host).
+  # one and stays out of this host). Session persistence: zmx (the tmux-lite
+  # you use on the desktop); tmux kept as a fallback. Editors: vim + nano for
+  # bare-SSH edits — comfortable editing goes through TRAMP from the desktop
+  # Emacs, so no GUI editor lives here.
   environment.systemPackages = with pkgs; [
     git
     ripgrep
@@ -53,7 +56,9 @@
     wget
     htop
     tmux
+    zmx
     vim
+    nano
     tree
     file
     lsof

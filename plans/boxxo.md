@@ -90,16 +90,18 @@ file:// fetch despite the same rev → seance rebuilds once on next `nyx`.
 
 ## Open questions (need user input)
 
-1. **Package set** — current lean list: git, ripgrep, curl, wget, htop,
-   tmux, vim, tree, file, lsof, pciutils, usbutils, dig. Anything missing
-   (docker? syncthing? monitoring?) or unwanted?
+1. ~~**Package set**~~ — RESOLVED 2026-12-18: final lean list = git,
+   ripgrep, curl, wget, htop, tmux, zmx, vim, nano, tree, file, lsof,
+   pciutils, usbutils, dig. zmx (the desktop's tmux-lite) for session
+   persistence, tmux kept as fallback; vim+nano for bare-SSH edits —
+   comfortable editing goes through TRAMP from the desktop Emacs, so no GUI
+   editor lives here. nano-9.3 / zmx-1.0.2 verified in the pinned nixpkgs.
 2. ~~**Firewall**~~ — RESOLVED 2026-12-18: user chose firewall ON. Fleet-
    wide `networking.firewall.enable = true` in `modules/networking.nix`;
    boxxo allows 22; nixos opens nothing explicitly (syncthing's
    `openDefaultPorts` auto-adds 22000/21027). Verified via `nix eval`.
 
-> 2026-12-18: package list (question 1) — user said “move on”; the lean
-> list stands; revisit if needed.
+> 2026-12-18: both open questions above are resolved — see the entries.
 3. ~~**First deploy path**~~ — RESOLVED: user has physical access and will
    carry the repo on a USB stick; `scripts/boxxo-setup.sh` automates the
    first switch (see below).
