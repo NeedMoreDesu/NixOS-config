@@ -27,6 +27,10 @@
   # is authorized for boxxo (add further keys here as needed).
   services.openssh.enable = true;
 
+  # Firewall is on fleet-wide (modules/networking.nix); SSH is the only
+  # inbound port this headless server accepts. Outbound is unrestricted.
+  networking.firewall.allowedTCPPorts = [ 22 ];
+
   users.users.boxxo = {
     isNormalUser = true;
     description = "boxxo";

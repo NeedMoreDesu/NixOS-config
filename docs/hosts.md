@@ -28,7 +28,9 @@
 `monitor.nix`, and the shared modules. It sets `networking.hostName = "nixos"` and
 `system.stateVersion = "26.05"` — **never** bump `stateVersion`
 (see the comment in the file). Hostname lives here, not in
-`modules/networking.nix`.
+`modules/networking.nix`. Firewall: on fleet-wide via that module; nixos
+opens nothing explicitly — syncthing's `openDefaultPorts` adds 22000/21027
+by itself.
 
 ## The second host: `boxxo`
 
@@ -41,7 +43,8 @@ networkmanager). No desktop stack, no audio/bluetooth/printing, no input
 remapping (`services.xremap.enable = false` suppresses mkHost's xremap
 import warning), no ROCm embeddings, no home-manager (`home/` is the
 desktop config), no syncthing, and no llm-agents — integrated graphics,
-not an AI server.
+not an AI server. The fleet-wide firewall accepts SSH (22) and nothing
+else inbound on this host.
 
 `hardware-configuration.nix` is generated on the machine itself by
 `scripts/boxxo-setup.sh` (one-shot first deploy: stages the repo,

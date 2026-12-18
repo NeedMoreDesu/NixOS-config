@@ -103,7 +103,7 @@ Copied payloads, one directory per consuming unit.
 | Path | Purpose |
 | --- | --- |
 | `boot.nix` | systemd-boot + EFI, `configurationLimit 20`. |
-| `networking.nix` | NetworkManager; `tun` module for pasta. Hostname lives in the host. |
+| `networking.nix` | NetworkManager; `tun` module for pasta; firewall ON fleet-wide (hosts open only what they need). Hostname lives in the host. |
 | `locale.nix` | Europe/Dublin, `en_IE`, console keymap `ie`. |
 | `desktop.nix` | Plasma 6 + SDDM, XKB layouts. See [keyboard](keyboard.md). |
 | `mac-keys.nix` | keyd sidecar + `hid_apple.fnmode=2`. See [keyboard](keyboard.md). |

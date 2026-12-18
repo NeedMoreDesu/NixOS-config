@@ -86,18 +86,20 @@ file:// fetch despite the same rev → seance rebuilds once on next `nyx`.
 | `docs/hosts.md` | boxxo section written |
 | `docs/layout.md` | hosts/ + scripts/ rows written |
 | `scripts/boxxo-setup.sh` | committed (1627f49 + .10 fix) |
+| `modules/networking.nix` | firewall ON fleet-wide (2026-12-18) |
 
 ## Open questions (need user input)
 
 1. **Package set** — current lean list: git, ripgrep, curl, wget, htop,
    tmux, vim, tree, file, lsof, pciutils, usbutils, dig. Anything missing
    (docker? syncthing? monitoring?) or unwanted?
-2. **Firewall** — no host in this config enables `networking.firewall`
-   (NixOS default: off, everything reachable). Enable a basic firewall on
-   boxxo (allow 22 only) or stay consistent with the fleet (off)?
+2. ~~**Firewall**~~ — RESOLVED 2026-12-18: user chose firewall ON. Fleet-
+   wide `networking.firewall.enable = true` in `modules/networking.nix`;
+   boxxo allows 22; nixos opens nothing explicitly (syncthing's
+   `openDefaultPorts` auto-adds 22000/21027). Verified via `nix eval`.
 
-> 2026-12-18: user said “move on” without picking — proceeding with the
-> current lean list and firewall off (fleet-consistent); revisit if needed.
+> 2026-12-18: package list (question 1) — user said “move on”; the lean
+> list stands; revisit if needed.
 3. ~~**First deploy path**~~ — RESOLVED: user has physical access and will
    carry the repo on a USB stick; `scripts/boxxo-setup.sh` automates the
    first switch (see below).
@@ -140,8 +142,8 @@ clobbering.
 - [x] `hosts/boxxo/` skeleton + `flake.nix` entry (49f4d11)
 - [x] Verify eval + full toplevel build from this host (stub root fs)
 - [x] Drop llm-agents (user: not an AI server)
-- [x] Open questions 1–2 — “move on” (2026-12-18): lean list + firewall
-      off stand; revisit if needed
+- [x] Open questions — 1: lean list stands (“move on”); 2: RESOLVED —
+      firewall ON fleet-wide (2026-12-18)
 - [x] (done 2026-12-18) seance input → `git+https://github.com/NeedMoreDesu/seance?ref=zmx-integration&submodules=1` (2ccf8c0)
 - [x] `scripts/boxxo-setup.sh` written + syntax-checked (staged)
 - [x] Commit llm-agents removal + short_summary/docs updates (2026-12-18)
