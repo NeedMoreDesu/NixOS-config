@@ -82,6 +82,7 @@
     {
       nixosConfigurations = {
         nixos = mkHost "nixos";
+        boxxo = mkHost "boxxo";
         # qwerty = mkHost "qwerty";
       };
 
