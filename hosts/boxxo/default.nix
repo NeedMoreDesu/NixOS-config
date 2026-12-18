@@ -1,18 +1,17 @@
-# boxxo: headless server mini-PC (192.168.0.94 on the LAN, DHCP).
+# boxxo: headless server mini-PC (192.168.0.10 on the LAN, DHCP reservation).
 #
 # Server-shaped subset of the shared modules: NO desktop stack (no Plasma/
 # SDDM, no audio, no Bluetooth, no CUPS), NO input remapping (no keyd/
 # xremap/mac-keys), NO per-host display units (kscreen/monitor), NO ROCm
-# embeddings (no dGPU), NO home-manager (home/ is the desktop config).
-# Kept: boot, locale, networking, nix, held-packages, llm-agents (opencode/
-# pi for agent sessions over SSH), plus openssh itself.
+# embeddings, NO home-manager (home/ is the desktop config), and NO
+# llm-agents — integrated graphics, not an AI server, so no opencode/pi.
+# Kept: boot, locale, networking, nix, held-packages, plus openssh itself.
 { pkgs, ... }:
 {
   imports = [
     ./hardware-configuration.nix
     ../../modules/boot.nix
     ../../modules/held-packages.nix
-    ../../modules/llm-agents.nix
     ../../modules/locale.nix
     ../../modules/networking.nix
     ../../modules/nix.nix
