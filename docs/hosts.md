@@ -29,3 +29,23 @@
 `system.stateVersion = "26.05"` — **never** bump `stateVersion`
 (see the comment in the file). Hostname lives here, not in
 `modules/networking.nix`.
+
+## The second host: `boxxo`
+
+`hosts/boxxo/default.nix` — headless server mini-PC, **192.168.0.10** on
+the LAN (DHCP router reservation for MAC `00:a6:2b:cb:45:8b`; no static IP
+in the config). Server-shaped subset of the shared modules: boot, locale,
+networking, nix, held-packages, plus inline `services.openssh.enable`
+(key-only — `mika@nixos`'s ed25519 key) and user `boxxo` (wheel +
+networkmanager). No desktop stack, no audio/bluetooth/printing, no input
+remapping (`services.xremap.enable = false` suppresses mkHost's xremap
+import warning), no ROCm embeddings, no home-manager (`home/` is the
+desktop config), no syncthing, and no llm-agents — integrated graphics,
+not an AI server.
+
+`hardware-configuration.nix` is generated on the machine itself by
+`scripts/boxxo-setup.sh` (one-shot first deploy: stages the repo,
+generates + stages the hardware config, runs the first flake switch, then
+moves the repo to `/home/boxxo/nixos_config` and wires `bashrc.sh` into
+`~/.bashrc`). The first switch needs physical access — the stock install
+has no sshd until our config lands.

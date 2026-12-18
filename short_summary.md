@@ -32,8 +32,10 @@ the user to run `nyx`.
 
 ## What this system is
 
-NixOS unstable (`nixpkgs#nixos-unstable`), one configured host `nixos` (the
-flake is multi-host-ready: `nixosConfigurations.<name>` via `mkHost`).
+NixOS unstable (`nixpkgs#nixos-unstable`), configured hosts `nixos` (this
+desktop) and `boxxo` (headless server mini-PC, 192.168.0.10 — server-shaped
+module subset + SSH; see [hosts](docs/hosts.md)); multi-host-ready:
+`nixosConfigurations.<name>` via `mkHost`.
 
 KDE Plasma 6 + SDDM (Wayland), PipeWire, CUPS, NetworkManager, Bluetooth.
 User `mika`; AI CLIs (`opencode`, `pi`) from numtide's

@@ -40,6 +40,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision); the deployed 2 x 128k shape is `c.yaml` with the cap raised. See [radiance](radiance.md). |
 | `radiance-bench-1seq.sh` | Single-stream A/B of the deployed config against `max-num-seqs: 1` at the 13 GiB cap (warm sweep, agent turn, cold 128k), plus `pair` for two concurrent streams. See [radiance](radiance.md). |
 | `radiance-bench-resume.sh` | Does a finished session's prefix survive a side session (image question) - cold turn, side session, same turn again, `/stats` state counters. See [radiance](radiance.md). |
+| `boxxo-setup.sh` | One-shot first deploy of boxxo: stages the repo, generates + stages its hardware config, first flake switch, relocates the repo to `/home/boxxo`. See [hosts](hosts.md). |
 
 ## `pkgs/`
 
@@ -57,6 +58,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `hosts/<name>/bashrc.sh` | Per-host shell shim. |
 | `hosts/nixos/kscreen.nix` | Per-host 200% scaling user unit. See [plasma](plasma.md). |
 | `hosts/nixos/monitor.nix` | AG326UD DDC access: `i2c-dev` + udev owner/mode. See [AOC monitor](aoc_agon_monitor.md). |
+| `hosts/boxxo/` | Headless server mini-PC (192.168.0.10, DHCP reservation): lean module subset + SSH only — no desktop stack, no input remapping, no llm-agents. See [hosts](hosts.md). |
 
 ## `home/` (shared home-manager)
 
