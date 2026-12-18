@@ -103,6 +103,14 @@
     zmx
     vim
     nano
+    # ghostty's terminfo entry ONLY — not the terminal itself. SSHing from the
+    # ghostty desktop forwards TERM=xterm-ghostty, and this headless host has
+    # neither ghostty nor seance (whose bundle supplies that entry on nixos), so
+    # ncurses apps die with "cannot initialize terminal type". The terminfo
+    # output is a tiny binary-cached derivation (~5 KiB) that drops
+    # xterm-ghostty into the system terminfo database — no GUI terminal, no
+    # Zig build.
+    ghostty.terminfo
     tree
     file
     lsof
