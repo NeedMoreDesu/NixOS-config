@@ -3,6 +3,13 @@ set -euo pipefail
 
 REPO="${NYX_REPO:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}"
 
+# -p/--pull: fast-forward this checkout to origin's main before rebuilding,
+# so a deploy builds the latest pushed config rather than whatever happens to
+# be checked out (the flake reads the working tree, not GitHub). Runs as the
+# invoking user (git identity + file ownership, same as -u). --ff-only: it
+# refuses to build across a divergence or a dirty tree instead of silently
+# merging — resolve it (merge/rebase/stash/commit) and re-run. Pull runs
+# before -u, so `nyx -p -u` updates inputs on top of the freshly pulled lock.
 # -u: bump flake inputs and commit flake.lock before rebuilding. Inputs in
 # scripts/flake-update.sh's HOLD_INPUTS stay pinned and are printed, then
 # the per-package holds (scripts/held-packages.nix, overlaid by
@@ -46,6 +53,7 @@ REPO="${NYX_REPO:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}"
 # local seance flake source, which copies the whole dirty worktree incl.
 # .zig-cache) are NOT part of the runtime closure, so no generation-rooted
 # GC ever frees them.
+pull=false
 update=false
 reboot_after=false
 logout_after=false
@@ -54,6 +62,7 @@ KEEP_GENERATIONS=10
 host="${NYX_HOST:-$(hostname -s)}"
 while (($#)); do
   case "$1" in
+    -p | --pull) pull=true ;;
     -u | --update) update=true ;;
     -r | --reboot) reboot_after=true ;;
     -l | --logout) logout_after=true ;;
@@ -67,12 +76,20 @@ while (($#)); do
       shift
       ;;
     *)
-      echo "usage: rebuild.sh [-u|--update] [-r|--reboot] [-l|--logout] [-k|--kde] [-H|--host NAME]" >&2
+      echo "usage: rebuild.sh [-p|--pull] [-u|--update] [-r|--reboot] [-l|--logout] [-k|--kde] [-H|--host NAME]" >&2
       exit 2
       ;;
   esac
   shift
 done
+
+if $pull; then
+  if [[ -n "${SUDO_USER:-}" ]]; then
+    runuser -l "$SUDO_USER" -c "cd $REPO && git pull --ff-only"
+  else
+    (cd "$REPO" && git pull --ff-only)
+  fi
+fi
 
 if $update; then
   if [[ -n "${SUDO_USER:-}" ]]; then

@@ -16,10 +16,13 @@ surfaces loudly as a failed unit instead of silently leaving stale keys in
 place.
 
 `-H/--host NAME` selects the host (defaults to `NYX_HOST`, then `hostname
--s`). Flags combine, e.g. `nyx -u -r`.
+-s`). Flags combine, e.g. `nyx -u -r`. `nyx` builds whatever is checked out
+and never fetches by default; `-p/--pull` fast-forwards to origin's main
+first (the flake reads the working tree, not GitHub).
 
 | Flag | Effect |
 | --- | --- |
+| `-p`, `--pull` | Fast-forward the checkout to origin's main before rebuilding (`git pull --ff-only`, as the invoking user). Fails rather than merging on a diverged or dirty tree. |
 | `-u`, `--update` | Run the flake update first (see [pins](pins.md)). |
 | `-r`, `--reboot` | Reboot after a successful switch. Wins if combined with `-l`. |
 | `-l`, `--logout` | Apply the Plasma config, then end the KDE session instead of rebooting. |
