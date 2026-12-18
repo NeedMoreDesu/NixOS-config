@@ -25,15 +25,18 @@
     };
     # Scrolling GTK4/libadwaita terminal multiplexer that tracks AI coding
     # agents (MIT, Zig, Linux/Wayland). Built against OUR nixpkgs (shared
-    # glib/GL/store closure — the right thing for a GUI app on NixOS), but
-    # ghostty is a git submodule it compiles against, hence submodules = true.
-    # FORK (github.com/NeedMoreDesu/seance, branch zmx): per-terminal UUIDs
-    # persisted in session.json, [hooks] on-tab-open/close, [behavior]
-    # zmx-attach (each pane exec's `zmx attach seance-<pane-uuid>`). Until
-    # the fork is pushed, pinned to the local clone at
-    # ~/Documents/code/opensource/seance.
+    # glib/GL/store closure — the right thing for a GUI app on NixOS).
+    # FORK (github.com/NeedMoreDesu/seance, branch zmx-integration):
+    # per-terminal UUIDs persisted in session.json, [hooks] on-tab-open/
+    # close, [behavior] zmx-attach (each pane exec's `zmx attach seance-<pane-uuid>`).
+    # Tracks the pushed fork's branch (was a local git+file clone until
+    # 2026-12-18 — same rev 3673d0fc, so no rebuild churn). NOT the
+    # github: shorthand: it does not carry ?submodules=1, and seance
+    # compiles against the ghostty submodule (no1msd/ghostty,
+    # branch seance-patches, pinned rev), so keep the explicit git+https
+    # URL.
     seance = {
-      url = "git+file:///home/mika/Documents/code/opensource/seance?submodules=1";
+      url = "git+https://github.com/NeedMoreDesu/seance?ref=zmx-integration&submodules=1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Key remapper for X11/Wayland with app-specific rules (evdev level —

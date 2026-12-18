@@ -279,17 +279,18 @@
       "locked": {
         "lastModified": 1795725273,
         "narHash": "sha256-vw6yXROyAkY1VWvCYxt9b73dnXyRd8rPgO0V2GxKsd4=",
-        "ref": "refs/heads/zmx-integration",
+        "ref": "zmx-integration",
         "rev": "3673d0fcaf8bb7ecf2a02aaa3b7d7839bcf5d55d",
         "revCount": 85,
         "submodules": true,
         "type": "git",
-        "url": "file:///home/mika/Documents/code/opensource/seance"
+        "url": "https://github.com/NeedMoreDesu/seance"
       },
       "original": {
+        "ref": "zmx-integration",
         "submodules": true,
         "type": "git",
-        "url": "file:///home/mika/Documents/code/opensource/seance"
+        "url": "https://github.com/NeedMoreDesu/seance"
       }
     },
     "systems": {
