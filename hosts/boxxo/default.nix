@@ -23,8 +23,10 @@
   # "imported but not enabled" warning on this headless host.
   services.xremap.enable = false;
 
-  # SSH is the whole point of this host. Key-only: mika@nixos's ed25519 key
-  # is authorized for boxxo (add further keys here as needed).
+  # SSH is the whole point of this host. Key-only auth, using a key generated
+  # specifically for boxxo (~/.ssh/id_ed25519_boxxo on nixos) — deliberately
+  # NOT the general/GitHub key, so a boxxo-side leak can't reach GitHub.
+  # Add further keys here as needed.
   services.openssh.enable = true;
 
   # Firewall is on fleet-wide (modules/networking.nix); SSH is the only
@@ -39,7 +41,7 @@
       "wheel"
     ];
     openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII1OgH3kHGGKoFJp7XuZk5yBUcADwFzn8wqGAaMdoi18 mika@nixos"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
     ];
   };
 

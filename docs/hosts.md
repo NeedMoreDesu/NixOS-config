@@ -38,7 +38,8 @@ by itself.
 the LAN (DHCP router reservation for MAC `00:a6:2b:cb:45:8b`; no static IP
 in the config). Server-shaped subset of the shared modules: boot, locale,
 networking, nix, held-packages, plus inline `services.openssh.enable`
-(key-only — `mika@nixos`'s ed25519 key) and user `boxxo` (wheel +
+(key-only — dedicated `boxxo` ed25519 key, kept separate from
+the GitHub key) and user `boxxo` (wheel +
 networkmanager). No desktop stack, no audio/bluetooth/printing, no input
 remapping (`services.xremap.enable = false` suppresses mkHost's xremap
 import warning), no ROCm embeddings, no home-manager (`home/` is the

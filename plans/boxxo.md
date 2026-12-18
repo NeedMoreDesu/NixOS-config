@@ -37,8 +37,8 @@ documented adding-a-host procedure (docs/hosts.md).
 `locale.nix` (Europe/Dublin, en_IE), `networking.nix` (NetworkManager + tun
 for the box sandbox), `nix.nix` (flakes + GC), `held-packages.nix` (hold
 overlay). Plus, defined in the host itself: `services.openssh.enable`,
-user `boxxo` (wheel + networkmanager, `mika@nixos` ed25519 key
-authorized), lean server packages.
+user `boxxo` (wheel + networkmanager, dedicated `boxxo` ed25519
+key authorized), lean server packages.
 
 **Dropped (desktop/machine-specific):** `desktop.nix`, `audio.nix`,
 `bluetooth.nix`, `printing.nix`, `mac-keys.nix`, `xremap.nix`,
