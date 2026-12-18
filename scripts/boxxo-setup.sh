@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-shot first-deploy of the boxxo server host (headless mini-PC, LAN
-# 192.168.0.94). Run AS ROOT on the booted, installed boxxo system, from a
+# 192.168.0.10). Run AS ROOT on the booted, installed boxxo system, from a
 # USB stick holding this repo (or any checkout of it):
 #
 #   sudo bash /media/usb/nixos_config/scripts/boxxo-setup.sh [repo-dir]
@@ -34,8 +34,8 @@ set -euo pipefail
 HOST=boxxo
 STAGE=/root/nixos_config
 FINAL=/home/boxxo/nixos_config
-# MAC of the mini-PC as of 2026-12-18 (arp: 00:a6:2b:cb:45:8b) — for the
-# router DHCP reservation; update if the NIC changes.
+# MAC of the mini-PC (arp 2026-12-18). Router DHCP reservation applied
+# 2026-12-18: 00:a6:2b:cb:45:8b -> 192.168.0.10. Update if the NIC changes.
 BOX_MAC="00:a6:2b:cb:45:8b"
 
 die() { echo "boxxo-setup: $*" >&2; exit 1; }
@@ -144,7 +144,5 @@ info "repo now at $FINAL, shell shim wired into $BASHRC"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$IP" ] || IP="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)"
 info "done. From another machine:"
-info "  ssh $HOST@${IP:-<ip>}"
-info "Next steps:"
-info "  - set the router DHCP reservation: $BOX_MAC -> 192.168.0.94"
-info "  - commit + push $HW from boxxo once its content is verified"
+info "  ssh $HOST@${IP:-<ip>}   (router-reserved address: $BOX_MAC -> 192.168.0.10)"
+info "Next: commit + push $HW from boxxo once its content is verified"
