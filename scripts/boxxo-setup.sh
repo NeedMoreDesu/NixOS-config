@@ -20,7 +20,9 @@
 #      truth; the old dir is kept, not deleted);
 #   4. runs nixos-rebuild switch --flake /root/nixos_config#boxxo with
 #      NIX_CONFIG enabling flakes on a bare installed system. The first
-#      build compiles seance (zig) from source — a few minutes;
+#      build fetches the system closure (mostly from cache) — a few
+#      minutes on a fresh machine; no seance/desktop stack is involved
+#      (boxxo imports none of packages.nix);
 #   5. moves the repo to /home/boxxo/nixos_config (chown boxxo:users) and
 #      wires the per-host shell shim (hosts/boxxo/bashrc.sh) into
 #      ~/.bashrc, so `nyx` works there afterwards;
@@ -123,7 +125,7 @@ if [ -d /etc/nixos ]; then
 fi
 
 # --- 5. first switch ---
-info "nixos-rebuild switch --flake $STAGE#$HOST (first build compiles seance — a few minutes)"
+info "nixos-rebuild switch --flake $STAGE#$HOST (first build fetches the closure — a few minutes)"
 NIX_CONFIG="experimental-features = nix-command flakes" \
   nixos-rebuild switch --flake "$STAGE#$HOST"
 
