@@ -19,6 +19,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `nyx.sh` | `nyx()` → `rebuild.sh --host $NYX_HOST`, `kde-restart()`. See [rebuild](rebuild.md). |
 | `agents.sh` | `nyoc`, `nypi`/`nyvibe`, `oc`, `p` + `ab`. See [agent browser](agent-browser.md) and [sandbox](sandbox.md). |
 | `aliases.sh` | Host-independent aliases (`ai`, `caffeinate`). |
+| `boxxo.sh` | `boxxo()` → ssh to the boxxo server + zmx-session attach, named after the local `ZMX_SESSION` (nixos-side; only nixos sources it). See [hosts](hosts.md). |
 
 ## `scripts/`
 
@@ -40,7 +41,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision); the deployed 2 x 128k shape is `c.yaml` with the cap raised. See [radiance](radiance.md). |
 | `radiance-bench-1seq.sh` | Single-stream A/B of the deployed config against `max-num-seqs: 1` at the 13 GiB cap (warm sweep, agent turn, cold 128k), plus `pair` for two concurrent streams. See [radiance](radiance.md). |
 | `radiance-bench-resume.sh` | Does a finished session's prefix survive a side session (image question) - cold turn, side session, same turn again, `/stats` state counters. See [radiance](radiance.md). |
-| `boxxo-setup.sh` | One-shot first deploy of boxxo: stages the repo, generates + stages its hardware config, first flake switch, relocates the repo to `/home/boxxo`. See [hosts](hosts.md). |
+| `boxxo-setup.sh` | One-shot first deploy of boxxo: generates + stages its hardware config (as the boxxo user), then the first flake switch from a pre-cloned `~/nixos_config`; the switch's activation scripts write the shell init. See [hosts](hosts.md). |
 
 ## `pkgs/`
 

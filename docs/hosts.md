@@ -5,9 +5,11 @@
     config, per-host user units, and the shared modules.
   - `hardware-configuration.nix` — generated at install; machine-specific
     mounts and `nixpkgs.hostPlatform`.
-  - `bashrc.sh` — per-host shell shim, sourced by `~/.bashrc`; sets
+  - `bashrc.sh` — per-host shell shim, sourced by `~/.bashrc`. Sets
     `NYX_REPO`/`NYX_HOST`, host box defaults such as `BOX_DEFAULT_PORTS`,
-    and sources `shell/{box,nyx,agents,aliases}.sh`.
+    and sources the relevant `shell/*.sh` (box, nyx, aliases on every host;
+    agents + boxxo on nixos). On the headless host `~/.bashrc` itself is
+    NixOS-managed — see the boxxo section below.
   - per-host user units such as `kscreen.nix` and `monitor.nix`.
 - Nothing auto-discovers hosts. `flake.nix` explicitly maps
   `nixosConfigurations.<name> = mkHost "<name>"`, where `mkHost` builds from
@@ -47,9 +49,32 @@ desktop config), no syncthing, and no llm-agents — integrated graphics,
 not an AI server. The fleet-wide firewall accepts SSH (22) and nothing
 else inbound on this host.
 
-`hardware-configuration.nix` is generated on the machine itself by
-`scripts/boxxo-setup.sh` (one-shot first deploy: stages the repo,
-generates + stages the hardware config, runs the first flake switch, then
-moves the repo to `/home/boxxo/nixos_config` and wires `bashrc.sh` into
-`~/.bashrc`). The first switch needs physical access — the stock install
-has no sshd until our config lands.
+**Landed 2026-12-18**; key-only SSH verified from nixos. The dedicated
+`boxxo` ed25519 key is `~/.ssh/id_ed25519_boxxo` on nixos (with a `Host
+boxxo` stanza in `~/.ssh/config`), kept separate from the GitHub key.
+
+**Shell init is NixOS-managed** (`system.activationScripts.boxxo-shell-init`
+in `hosts/boxxo/default.nix`). Bash reads `~/.bashrc` for interactive
+*non-login* shells but `~/.bash_profile` for *login* shells, and NixOS's
+generated `/etc/profile` + `/etc/bashrc` never source `~/.bashrc` — so a
+plain SSH login would never pick up `hosts/boxxo/bashrc.sh`. The activation
+script therefore owns both files and rewrites them on every switch:
+`~/.bashrc` loads the shim, `~/.bash_profile` bridges login shells into it.
+The nixos desktop host doesn't need the bridge (konsole opens non-login
+shells, which read `~/.bashrc` directly). Don't hand-edit the generated
+files; edit `hosts/boxxo/bashrc.sh`.
+
+**First deploy** is `scripts/boxxo-setup.sh`, run as root on the booted
+boxxo system *after* cloning the repo into the boxxo user's home
+(`~/nixos_config`): it locates the repo, generates + stages
+`hardware-configuration.nix` for this machine (as the boxxo user, so the
+git index stays user-owned), renames any old `/etc/nixos` aside, and runs
+the first flake switch from that checkout — no staging copy, no repo
+relocation. The switch's activation scripts write the shell files above, so
+`nyx` works over SSH with no manual wiring. The first switch needs physical
+access — the stock install has no sshd until our config lands.
+
+**From nixos**, the `boxxo` shell function (`shell/boxxo.sh`) ssh's in and
+attaches/starts boxxo's zmx session under this terminal's own `ZMX_SESSION`
+name (`zmx attach` creates it on demand — nothing to set up on boxxo);
+outside a zmx session it degrades to plain `ssh boxxo`.

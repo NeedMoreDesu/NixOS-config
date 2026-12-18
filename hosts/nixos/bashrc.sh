@@ -14,3 +14,6 @@ BOX_DEFAULT_PORTS=8088,8090,8092
 . "$NYX_REPO/shell/nyx.sh"
 . "$NYX_REPO/shell/agents.sh"
 . "$NYX_REPO/shell/aliases.sh"
+# boxxo: ssh + zmx-session attach to the server host (nixos-side convenience;
+# useless from boxxo itself, so only this host sources it).
+. "$NYX_REPO/shell/boxxo.sh"
