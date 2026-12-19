@@ -18,7 +18,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `box.sh` | `bwrap` sandbox launcher + allowlists (shared). See [sandbox](sandbox.md). |
 | `nyx.sh` | `nyx()` → `rebuild.sh --host $NYX_HOST`, `kde-restart()`. See [rebuild](rebuild.md). |
 | `agents.sh` | `nyoc`, `nypi`/`nyvibe`, `oc`, `p` + `ab`. See [agent browser](agent-browser.md) and [sandbox](sandbox.md). |
-| `aliases.sh` | Host-independent aliases (`ai`, `caffeinate`). |
+| `aliases.sh` | Host-independent aliases sourced on every host (`ai`, `caffeinate`, `xremap-reset`, `agon`, `e` → `emacs -nw`). |
 | `boxxo.sh` | `boxxo()` → ssh to the boxxo server + zmx-session attach, named after the local `ZMX_SESSION` (nixos-side; only nixos sources it). See [hosts](hosts.md). |
 
 ## `scripts/`

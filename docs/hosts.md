@@ -78,3 +78,14 @@ access — the stock install has no sshd until our config lands.
 attaches/starts boxxo's zmx session under this terminal's own `ZMX_SESSION`
 name (`zmx attach` creates it on demand — nothing to set up on boxxo);
 outside a zmx session it degrades to plain `ssh boxxo`.
+
+**Terminal editing over SSH.** boxxo ships `ghostty.terminfo` — the terminfo
+entry only, not the terminal — so ncurses apps (nano, vim, emacs) don't die on
+the forwarded `TERM=xterm-ghostty` from the ghostty desktop; this host has
+neither ghostty nor seance, which is what supplies that entry on nixos. It also
+ships `emacs` plus the shared `e='emacs -nw'` alias (`shell/aliases.sh`):
+editing in place over plain SSH beats reaching back through TRAMP from the
+desktop. boxxo's Emacs config is a clone of the same Prelude fork as the
+desktop (`https://github.com/NeedMoreDesu/prelude.git`); the repo is public, so
+an anonymous HTTPS clone works — no GitHub key needed, and boxxo's SSH key
+stays deliberately unregistered with GitHub.
