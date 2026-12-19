@@ -87,7 +87,7 @@ When a plan lands, move the durable behavior and current state into the matching
 ideas are buried under `plans/bad_ideas/` instead. Don't link plans as
 long-term docs.
 
-Open: `plans/cpu-bench.md` (not implemented). The Inkling GPU-headroom plan was
+Open: `plans/cpu-bench.md` (not implemented); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
 Qwen4/Radiance batching plan was measured. 1 x 128k at a 13 GiB cap is deployed
 since 2026-12-11: a second slot measured 12-45 % slower on every request for
