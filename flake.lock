@@ -106,11 +106,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797414674,
-        "narHash": "sha256-thQ5ByiHf5zinfMJowaRq2KdJ9BIi/bqYUQ6l2/ZwkY=",
+        "lastModified": 1797631142,
+        "narHash": "sha256-c9rrvbLgGgexQwot/5DPVymKy+qTZk0YuGo+g38OV9I=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "e101d9a9c6366e12006d2e540d8491b6396fe568",
+        "rev": "6249d08823f93dc35cb6fdfaeab58acce9de216a",
         "type": "github"
       },
       "original": {
@@ -127,11 +127,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797597011,
-        "narHash": "sha256-4sg7DfKQmSZuhx3QFCCiKb2En+0GtFQ7ZxTDH7EtRN8=",
+        "lastModified": 1797673239,
+        "narHash": "sha256-NWKFV0ZldL28sVD3VtExf3woUAgvxLBnt3+BWFI80ZQ=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "42cab1c1feb37d6cb2d29e65a0d8fc0138753202",
+        "rev": "2e706c66d91674e7c2fb5de9dcfa934e5549c054",
         "type": "github"
       },
       "original": {
@@ -221,11 +221,11 @@
     },
     "pi-radiance-vision": {
       "locked": {
-        "lastModified": 1797163431,
-        "narHash": "sha256-2qTzKBUoD/5oTjiDNDrtHqWHnC337XGYRcHmkmCkwUk=",
+        "lastModified": 1797687029,
+        "narHash": "sha256-HisHhFD94Emh3snHw81HizQJE4AKbj4B/YnMkXW68eQ=",
         "ref": "refs/heads/main",
-        "rev": "9381065e6782ebc1623306f4166033bc3c1491e6",
-        "revCount": 26,
+        "rev": "ab4f5140fe011cde3f24b1dbe857d33ae94886e3",
+        "revCount": 29,
         "type": "git",
         "url": "https://github.com/NeedMoreDesu/pi-radiance-vision.git"
       },
