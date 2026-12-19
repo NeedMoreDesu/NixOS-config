@@ -91,8 +91,10 @@
   # sessions over SSH actually need (the repo's packages.nix is the desktop
   # one and stays out of this host). Session persistence: zmx (the tmux-lite
   # you use on the desktop); tmux kept as a fallback. Editors: vim + nano for
-  # bare-SSH edits — comfortable editing goes through TRAMP from the desktop
-  # Emacs, so no GUI editor lives here.
+  # quick bare-SSH edits, plus terminal Emacs -- the same `pkgs.emacs` (31.1)
+  # the desktop uses, run as `emacs -nw` via the `e` alias in shell/aliases.sh.
+  # Editing straight over SSH is faster than TRAMP from the desktop; still no
+  # GUI editor lives here.
   environment.systemPackages = with pkgs; [
     git
     ripgrep
@@ -103,6 +105,7 @@
     zmx
     vim
     nano
+    emacs
     # ghostty's terminfo entry ONLY — not the terminal itself. SSHing from the
     # ghostty desktop forwards TERM=xterm-ghostty, and this headless host has
     # neither ghostty nor seance (whose bundle supplies that entry on nixos), so

@@ -15,3 +15,8 @@ alias xremap-reset='systemctl --user restart xremap'
 
 # AOC AGON AG326UD Pixel Refresh over DDC/CI. See docs/aoc_agon_monitor.md.
 alias agon='bash "$NYX_REPO/scripts/aoc-pixel-refresh.sh"'
+
+# Terminal Emacs. The desktop runs a GUI daemon (home/emacs.nix), but `e` gives
+# a no-daemon terminal frame on any host — handy for quick edits over SSH on
+# boxxo, where editing in place beats reaching back through TRAMP.
+alias e='emacs -nw'
