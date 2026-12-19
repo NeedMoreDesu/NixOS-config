@@ -47,6 +47,7 @@ in
 
   environment.systemPackages = with pkgs; [
     git
+    git-lfs
     # ripgrep (`rg`): fast recursive content search, the tool most agent
     # sessions and docs snippets assume. Skips binaries and ignore files by
     # default; -uuu/--no-ignore to widen.
