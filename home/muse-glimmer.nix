@@ -3,7 +3,7 @@ let
   # Same ROCm build as llama-vl/llama-embed: nixpkgs' llama.cpp 1.1.1 (b12977)
   # carries src/models/muse-glimmer.cpp and HIP kernels for every quant type
   # in the RCO file (IQ2_XXS..Q5_K). Verified 2026-12-23; see
-  # plans/muse-glimmer.md (docs/muse-glimmer.md once landed).
+  # docs/muse-glimmer.md.
   llamaCppRocm = pkgs.llama-cpp.override {
     rocmSupport = true;
     vulkanSupport = false;
@@ -57,7 +57,7 @@ in
         "--ubatch-size" "512"
         "--cache-type-k" "q8_0"
         "--cache-type-v" "q8_0"
-        # Pinned to the card's own sampling metadata (see plans/muse-glimmer.md).
+        # Pinned to the card's own sampling metadata (see docs/muse-glimmer.md).
         "--temp" "1.0"
         "--top-p" "0.95"
         "--top-k" "64"

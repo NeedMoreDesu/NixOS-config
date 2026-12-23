@@ -5,8 +5,7 @@ set -euo pipefail
 # sub-11 GB quants (~90% top-1 agreement with BF16). Text-only for now: the
 # repo's F16 mmproj declares projector type "muse-glimmer-1.5", which needs
 # llama.cpp >= b4db4ebf88 (Glimmer 1.5 vision, 2026-12-18) — no release
-# carries it yet — so it is not fetched. See plans/muse-glimmer.md
-# (docs/muse-glimmer.md once landed).
+# carries it yet — so it is not fetched. See docs/muse-glimmer.md.
 
 dir="${1:-$HOME/models/muse-glimmer-1.5-30b}"
 base="https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF/resolve/e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2"

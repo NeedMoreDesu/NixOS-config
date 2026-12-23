@@ -38,6 +38,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `kde_restart.sh` | Re-apply Plasma config to the live session (`kde-restart`). See [rebuild](rebuild.md). |
 | `aoc-pixel-refresh.sh` | Standalone AG326UD Pixel Refresh DDC sender (`agon`). See [AOC monitor](aoc_agon_monitor.md). |
 | `fetch-qwen4.sh` | Pinned, sha256-checked 39.8 GiB Qwen4-35B-A3B IQ4R-V4 container (`fetch-qwen4`). See [radiance](radiance.md). |
+| `fetch-muse-glimmer.sh` | Pinned, sha256-checked 10.65 GB Muse-Glimmer-1.5-30B IQ3_S_RCO GGUF (`fetch-muse-glimmer`); target file only, no mmproj (vision deferred). See [muse-glimmer](muse-glimmer.md). |
 | `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision); the deployed 2 x 128k shape is `c.yaml` with the cap raised. See [radiance](radiance.md). |
 | `radiance-bench-1seq.sh` | Single-stream A/B of the deployed config against `max-num-seqs: 1` at the 13 GiB cap (warm sweep, agent turn, cold 128k), plus `pair` for two concurrent streams. See [radiance](radiance.md). |
 | `radiance-bench-resume.sh` | Does a finished session's prefix survive a side session (image question) - cold turn, side session, same turn again, `/stats` state counters. See [radiance](radiance.md). |
@@ -76,6 +77,7 @@ imports the rest.
 | `home/kwin-remax.nix` | Login sweep user unit → `assets/kwin-remax/remax.js`. See [plasma](plasma.md). |
 | `home/lock-layout.nix` | Forces the English XKB layout when the session locks. See [keyboard](keyboard.md#lock-screen-english-layout-homelock-layoutnix). |
 | `home/radiance.nix` | `radiance-qwen4` user service (1 x 128k at 13.5 GiB, port 8092, no autostart) + `fetch-qwen4`. See [radiance](radiance.md). |
+| `home/muse-glimmer.nix` | `llama-muse` user service (Muse-Glimmer-1.5-30B IQ3_S_RCO, text-only 128k at q8_0 KV, port 8093, no autostart) + `fetch-muse-glimmer`. See [muse-glimmer](muse-glimmer.md). |
 
 Emacs config itself is a separate repo: a Prelude fork in `~/.emacs.d`
 (auto-cloned by `home/emacs.nix`). Emacs-side keyboard work happens there,
@@ -89,7 +91,7 @@ Copied payloads, one directory per consuming unit.
 | --- | --- |
 | `assets/seance/config.toml` | Seance keybinds and settings. See [seance](seance.md). |
 | `assets/opencode/opencode.jsonc` | opencode permissions. See [sandbox](sandbox.md). |
-| `assets/pi/models.json` | pi model catalog for the local Radiance service. See [radiance](radiance.md). |
+| `assets/pi/models.json` | pi model catalog for the local AI services (radiance-qwen4, llama-muse). See [radiance](radiance.md) and [muse-glimmer](muse-glimmer.md). |
 | `assets/pi/extensions/` | pi extensions (`status-line.ts`: compact footer), linked by name into `~/.pi/agent/extensions/`. See [packages](packages.md). |
 | `assets/pi/themes/` | Extra pi themes (`chrome-orchid.json`, `amethyst-mist.json`), linked by name into `~/.pi/agent/themes/`. See [packages](packages.md). |
 | `assets/kwin-remax/remax.js` | Login maximize sweep. See [plasma](plasma.md). |

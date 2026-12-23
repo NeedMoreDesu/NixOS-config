@@ -71,6 +71,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
 | [radiance](docs/radiance.md) | Radiance 2.8.0 on gfx1201, Qwen4-35B-A3B IQ4R-V4, deployed at 1 x 128k / 13.5 GiB since 2026-12-12 (13 GiB before;cold prefill ~5,100 tok/s flat to the cap, 25.6 s for a 130k prompt, decode ~196 tok/s, no host-pool starvation over two sweeps; one agent thread; 2 x 128k is 12-45 % slower per request and only 1.2-1.3x faster with two different sessions in flight, 2 x 64k is fastest on eight short jobs), SSD-tier experts, port 8092, default `-l` local model in pi/opencode (`ai on qwen4`, no autostart). Full bench: [docs/locallama](docs/locallama/radiance_qwen4_bench.md). |
+| [muse-glimmer](docs/muse-glimmer.md) | Local Muse-Glimmer-1.5-30B IQ3_S_RCO (uncensored, dense 30B) text-only sidecar on 8093, 128k at q8_0 KV, `ai on muse`; no autostart. Vision deferred (llama.cpp lacks the muse-glimmer-1.5 projector). Measured: decode ~34 tok/s flat to 28k, prefill ~98% KV-cache reuse. |
 
 `docs/history/` holds setups that are no longer present:
 [Inkling](docs/history/inkling.md),
@@ -109,7 +110,8 @@ Currently: `ideas/disk-encryption.md` (full-disk LUKS, deferred 2026-12-05).
 - XKB options are NixOS-managed (`modules/desktop.nix`) — don't use the
   Keyboard KCM. See [keyboard](docs/keyboard.md#kde-keyboard-kcm-hijacks-xkb-options-2026-11-08).
 - Don't run `agent-browser install`. See [agent browser](docs/agent-browser.md#do-not-run-agent-browser-install).
-- Local AI services (`llama-embed`, `llama-vl`, `radiance-qwen4`) have
+- Local AI services (`llama-embed`, `llama-vl`, `llama-muse`, `radiance-qwen4`) have
   **no autostart**; start them by name with `ai on -l` / `ai on lfm` /
-  `ai on qwen4`, stop with `ai off`. See [radiance](docs/radiance.md).
+  `ai on muse` / `ai on qwen4`, stop with `ai off`. See [radiance](docs/radiance.md)
+  and [muse-glimmer](docs/muse-glimmer.md).
 - `stateVersion` is pinned in `hosts/nixos/default.nix` — never bump it.
