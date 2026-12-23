@@ -12,7 +12,6 @@ let
 
   modelDir = "${config.home.homeDirectory}/models/muse-glimmer-1.5-30b";
   model = "${modelDir}/Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf";
-  mmproj = "${modelDir}/mmproj-Muse-Glimmer-1.5-30B-Uncensored-F16.gguf";
 
   fetchMuse = pkgs.writeShellScriptBin "fetch-muse-glimmer" ''
     export PATH="${pkgs.lib.makeBinPath [ pkgs.bash pkgs.curl pkgs.coreutils ]}:$PATH"
@@ -32,7 +31,7 @@ in
       Description = "Muse-Glimmer-1.5-30B IQ3_S_RCO uncensored server (llama.cpp ROCm)";
       After = [ "network.target" ];
       # Skip the unit instead of restart-looping when the weights are absent.
-      ConditionPathExists = [ model mmproj ];
+      ConditionPathExists = model;
     };
 
     Service = {
@@ -40,11 +39,11 @@ in
         "${llamaCppRocm}/bin/llama-server"
         "--model" model
         "--alias" "muse-glimmer-1.5-30b"
-        # Vision: the 3.85 GB F16 mmproj stays in RAM (it does not fit in
-        # VRAM next to the 9.92 GiB weights); image encoding runs on the
-        # CPU, once per image. Decode speed and VRAM budget are unaffected.
-        "--mmproj" mmproj
-        "--no-mmproj-offload"
+        # Vision (mmproj) deferred: this mmproj declares projector type
+        # "muse-glimmer-1.5", which needs llama.cpp >= b4db4ebf88 (2026-12-18);
+        # no release carries it yet (latest 1.2.0, 2026-12-16), so loading it
+        # crashes the server. Re-add --mmproj + --no-mmproj-offload (and the
+        # mmproj fetch/condition) once nixpkgs ships a new-enough llama.cpp.
         # Required: the template is reasoning-only and drives reasoning_effort.
         "--jinja"
         "--n-gpu-layers" "99"

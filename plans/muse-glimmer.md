@@ -1,9 +1,12 @@
 # Muse-Glimmer-1.5-30B (uncensored, IQ3_S_RCO) — local llama.cpp sidecar
 
-Status: planned 2026-12-23; nothing built or fetched yet. Host-side steps
-(nyx, fetch, `ai on`) are for the user — the agent box cannot write `~/models`
+Status: planned 2026-12-23; wired up, **text-only**. Host-side steps (nyx,
+fetch, `ai on`) are for the user — the agent box cannot write `~/models`
 (read-only bind) and cannot stop `radiance-qwen4` without killing the session
-it is serving.
+it is serving. **Vision (mmproj) deferred 2026-12-23:** the mmproj declares
+projector type `muse-glimmer-1.5`, which needs llama.cpp >= `b4db4ebf88`
+(2026-12-18); no release carries it yet (latest 1.2.0, 2026-12-16), so loading
+it crashes the server. Re-enable once nixpkgs ships a new-enough llama.cpp.
 
 ## Problem / why
 
@@ -13,11 +16,9 @@ Try `AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF` on this box, specifically
 
 What it is: the GGUF edition of `meta-models/Muse-Glimmer-1.5-30B` with a
 rank-1 refusal-direction edit (strength 1.1, baked into 105 tensors — the repo
-ships a separate LoRA that must **not** be applied on top). Multimodal
-(image-text-to-text): the 3.85 GB F16 mmproj is kept in **RAM**
-(`--no-mmproj-offload`) — it does not fit in VRAM next to the 9.92 GiB
-weights, but CPU-resident encoding costs only a one-time per-image latency,
-not VRAM or decode speed (see evidence item 7). The chat template is
+ships a separate LoRA that must **not** be applied on top). The model is
+multimodal, but **vision is deferred** (see evidence item 7): its mmproj needs
+a newer llama.cpp than any release ships. The chat template is
 reasoning-only: `reasoning_effort` selects
 the token cap (low=8, medium=32, high=256, xhigh=512 default; no "off" mode).
 
@@ -68,14 +69,21 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
    - **q8_0 K+V KV** ≈ 0.91 GiB → total ≈ **11.4 GiB, ~1 GiB margin** →
      chosen default. Quality impact at q8_0 is negligible; this is the lever
      that makes 128k fit.
-7. **Vision via RAM:** the mmproj is a separate 3.85 GB file; full-GPU
-   offload exceeds the usable budget (~1.5 GiB headroom vs 3.59 GiB) and
-   there is no partial mmproj offload. Chosen: `--no-mmproj-offload` —
-   mmproj resident in system RAM (~3.85 GB, page-cached; ~16.8 GiB free with
-   Radiance stopped), image encoding on the CPU (one-time, seconds per
-   image), zero VRAM cost, decode speed unaffected. Verified in the active
-   build: `--no-mmproj-offload` exists in `llama-server --help` and
-   `libmtmd.so.1.1.1` carries muse_glimmer vision support (42 symbols).
+7. **Vision deferred — llama.cpp version gap (found 2026-12-23).** The mmproj
+   declares `clip.vision.projector_type = muse-glimmer-1.5`; the installed
+   mtmd (and every llama.cpp release to date) only knows `muse-glimmer`.
+   Loading it fails with `unknown projector type: muse-glimmer-1.5` and kills
+   the server (the main 30B weights load fine — the ~11.4 GiB VRAM spike is
+   the weights, then the process exits). Glimmer **1.5** vision landed
+   upstream 2026-12-18 (`b4db4ebf88` "support Glimmer 1.5 vision and video"),
+   which is **after** the latest release v1.2.0 (2026-12-16) and after the
+   installed 1.1.1 (2026-12-04); the model card was tested against master
+   `af0cdb0a1e50` (2026-12-18). So a nixpkgs bump does **not** fix it — vision
+   needs a master pin (>= `b4db4ebf88`) with ROCm, which would also change
+   llama.cpp for qwen4/llama-vl/llama-embed. Deferred; revisit when nixpkgs
+   ships a llama.cpp containing the fix. (The earlier claim that `libmtmd`
+   "carries muse_glimmer vision support" was wrong: those symbols are the old
+   `muse-glimmer` projector, not `muse-glimmer-1.5`.)
 8. **Native 1M context is unreachable** on this card (KV alone would be ~13 GiB
    at f16). 128k is the target per request; 64k is a safe fallback.
 9. **Precedent:** llama.cpp-on-ROCm-on-gfx1201 is proven here (llama-vl
@@ -88,21 +96,22 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
   `[Install]`; `ConditionPathExists` on the model file; `Restart=on-failure`;
   `TimeoutStopSec=5s` — same shape as llama-vl/llama-embed.
 - **ExecStart flags:**
-  `--model <gguf> --mmproj <mmproj> --no-mmproj-offload
+  `--model <gguf>
   --alias muse-glimmer-1.5-30b --jinja --n-gpu-layers 99
   --ctx-size 131072 --parallel 1 --flash-attn on --batch-size 2048
   --ubatch-size 512 --cache-type-k q8_0 --cache-type-v q8_0
   --temp 1.0 --top-p 0.95 --top-k 64 --host 127.0.0.1 --port 8093`
-  - `--no-mmproj-offload` keeps the 3.85 GB F16 mmproj in RAM (evidence
-    item 7); `--jinja` is required (template drives `reasoning_effort`;
-    clients pass `chat_template_kwargs: {"reasoning_effort": "low|medium|high|xhigh"}`).
+  - `--jinja` is required (template drives `reasoning_effort`; clients pass
+    `chat_template_kwargs: {"reasoning_effort": "low|medium|high|xhigh"}`).
+    No `--mmproj` (vision deferred, evidence item 7).
   - Sampler pinned to the card's own metadata values — same reasoning as
     radiance.nix pinning its sampler (a file revision cannot silently change
     it).
   - q8_0 KV is what makes 128k fit (evidence item 6).
 - **Fetch:** `scripts/fetch-muse-glimmer.sh`, pinned rev + SHA256, default dir
   `~/models/muse-glimmer-1.5-30b/`, `.part` + sha-check pattern from
-  fetch-lfm25vl.sh. Target file + F16 mmproj (no dflash drafter).
+  fetch-lfm25vl.sh. Target file only (no mmproj — vision deferred; no dflash
+  drafter).
 - **ai.sh registry:** `llama-muse|llm|20|Muse-Glimmer-1.5-30B IQ3_S_RCO|muse
   glimmer|fetch-muse-glimmer|<model path>`. Rank 20 → `ai on -l` still picks
   qwen4 (rank 5); lfm stays rank 30.
@@ -112,7 +121,7 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
   pi/opencode session served by it, including the agent doing this setup.
 - **Pi wiring:** `assets/pi/models.json` gains a `llama-muse` provider
   (8093/v1, openai-completions) with model `muse-glimmer-1.5-30b` (matches
-  `--alias`), `input: [text, image]` (RAM mmproj), `reasoning: true`,
+  `--alias`), `input: [text]` (vision deferred), `reasoning: true`,
   `contextWindow: 131072`, `maxTokens: 16384`, and a `thinkingLevelMap`
   exposing exactly the template's four levels (low/medium/high/xhigh;
   off/minimal/max hidden — the template has no "off" mode). Verified
@@ -154,8 +163,8 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - [ ] `ai off qwen4` (user — severs this agent session)
 - [ ] `ai on muse` (user)
 - [ ] smoke test: `/health`, `/v1/models`, short completion, one
-      `reasoning_effort` probe (e.g. low vs xhigh token caps), and one
-      image completion via `/v1/chat/completions` (CPU-encoded mmproj)
+      `reasoning_effort` probe (e.g. low vs xhigh token caps)
+      (image completion deferred with vision)
 - [ ] pi: relinked catalog shows `llama-muse/muse-glimmer-1.5-30b`; one
       completion + `/thinking` offers low/medium/high/xhigh
 - [ ] if OOM at 128k, fall back in order: `--ubatch-size 256` →
