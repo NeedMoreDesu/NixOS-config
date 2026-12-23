@@ -110,6 +110,18 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - **Exclusivity:** cannot run concurrently with `radiance-qwen4` (VRAM).
   Sequence is `ai off qwen4` → `ai on muse`. Note: stopping qwen4 severs any
   pi/opencode session served by it, including the agent doing this setup.
+- **Pi wiring:** `assets/pi/models.json` gains a `llama-muse` provider
+  (8093/v1, openai-completions) with model `muse-glimmer-1.5-30b` (matches
+  `--alias`), `input: [text, image]` (RAM mmproj), `reasoning: true`,
+  `contextWindow: 131072`, `maxTokens: 16384`, and a `thinkingLevelMap`
+  exposing exactly the template's four levels (low/medium/high/xhigh;
+  off/minimal/max hidden — the template has no "off" mode). Verified
+  2026-12-23: `supportsReasoningEffort: true` is safe because
+  llama-server 1.1.1 parses top-level `reasoning_effort` and validates it
+  against the template (`reasoning_effort_levels` / `reasoning_effort_rejected`
+  strings in libllama-server-impl.so). `home/pi.nix` force-links the catalog
+  to `~/.pi/agent/models.json`; the model appears after `nyx` + opening
+  `/model` (reloads the file) or restarting pi.
 - **Behavioral differences vs Radiance** (for the docs): KV cache lives only
   in the running server (no persistent host prefix tier) — restart = cold
   re-prefill; single slot, 131,072 retained tokens; sliding-window layers
@@ -123,6 +135,8 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - `home/default.nix` — add `./muse-glimmer.nix` import
 - `scripts/ai.sh` — registry entry
 - `hosts/nixos/bashrc.sh` — `BOX_DEFAULT_PORTS=8088,8090,8092,8093`
+- `assets/pi/models.json` — `llama-muse` provider for pi (plus a comment sync
+  in `home/pi.nix`)
 - on landing: `docs/muse-glimmer.md` (this content, promoted), `docs/layout.md`
   map row, `short_summary.md` docs-table row
 
@@ -133,6 +147,7 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - [x] `home/muse-glimmer.nix` + `home/default.nix` import
 - [x] `scripts/ai.sh` registry entry
 - [x] `hosts/nixos/bashrc.sh` port
+- [x] `assets/pi/models.json` — `llama-muse` provider (pi catalog)
 - [x] syntax checks (`nix-instantiate --parse`, `bash -n`)
 - [ ] `nyx` (user, host)
 - [ ] `fetch-muse-glimmer` (user, host — `~/models` is read-only in the box)
@@ -141,6 +156,8 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - [ ] smoke test: `/health`, `/v1/models`, short completion, one
       `reasoning_effort` probe (e.g. low vs xhigh token caps), and one
       image completion via `/v1/chat/completions` (CPU-encoded mmproj)
+- [ ] pi: relinked catalog shows `llama-muse/muse-glimmer-1.5-30b`; one
+      completion + `/thinking` offers low/medium/high/xhigh
 - [ ] if OOM at 128k, fall back in order: `--ubatch-size 256` →
       `--ctx-size 98304` → f16 KV at `--ctx-size 65536`
 - [ ] on landing: promote to `docs/muse-glimmer.md`, update `docs/layout.md` +
