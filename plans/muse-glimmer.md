@@ -14,8 +14,11 @@ Try `AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF` on this box, specifically
 What it is: the GGUF edition of `meta-models/Muse-Glimmer-1.5-30B` with a
 rank-1 refusal-direction edit (strength 1.1, baked into 105 tensors — the repo
 ships a separate LoRA that must **not** be applied on top). Multimodal
-(image-text-to-text) in the base model, but vision is excluded here by VRAM
-(see below). The chat template is reasoning-only: `reasoning_effort` selects
+(image-text-to-text): the 3.85 GB F16 mmproj is kept in **RAM**
+(`--no-mmproj-offload`) — it does not fit in VRAM next to the 9.92 GiB
+weights, but CPU-resident encoding costs only a one-time per-image latency,
+not VRAM or decode speed (see evidence item 7). The chat template is
+reasoning-only: `reasoning_effort` selects
 the token cap (low=8, medium=32, high=256, xhigh=512 default; no "off" mode).
 
 Tradeoff accepted up front: the model is **dense** 30B, so decode is roughly
@@ -65,9 +68,14 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
    - **q8_0 K+V KV** ≈ 0.91 GiB → total ≈ **11.4 GiB, ~1 GiB margin** →
      chosen default. Quality impact at q8_0 is negligible; this is the lever
      that makes 128k fit.
-7. **Vision excluded:** the mmproj is a separate 3.85 GB file; 9.92 + 3.85 +
-   KV exceeds the usable budget. Text-only service. (F16 mmproj on CPU via
-   `--no-mmproj-offload` is possible but slow and eats ~4 GiB RAM — not now.)
+7. **Vision via RAM:** the mmproj is a separate 3.85 GB file; full-GPU
+   offload exceeds the usable budget (~1.5 GiB headroom vs 3.59 GiB) and
+   there is no partial mmproj offload. Chosen: `--no-mmproj-offload` —
+   mmproj resident in system RAM (~3.85 GB, page-cached; ~16.8 GiB free with
+   Radiance stopped), image encoding on the CPU (one-time, seconds per
+   image), zero VRAM cost, decode speed unaffected. Verified in the active
+   build: `--no-mmproj-offload` exists in `llama-server --help` and
+   `libmtmd.so.1.1.1` carries muse_glimmer vision support (42 symbols).
 8. **Native 1M context is unreachable** on this card (KV alone would be ~13 GiB
    at f16). 128k is the target per request; 64k is a safe fallback.
 9. **Precedent:** llama.cpp-on-ROCm-on-gfx1201 is proven here (llama-vl
@@ -80,19 +88,21 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
   `[Install]`; `ConditionPathExists` on the model file; `Restart=on-failure`;
   `TimeoutStopSec=5s` — same shape as llama-vl/llama-embed.
 - **ExecStart flags:**
-  `--model <gguf> --alias muse-glimmer-1.5-30b --jinja --n-gpu-layers 99
+  `--model <gguf> --mmproj <mmproj> --no-mmproj-offload
+  --alias muse-glimmer-1.5-30b --jinja --n-gpu-layers 99
   --ctx-size 131072 --parallel 1 --flash-attn on --batch-size 2048
   --ubatch-size 512 --cache-type-k q8_0 --cache-type-v q8_0
   --temp 1.0 --top-p 0.95 --top-k 64 --host 127.0.0.1 --port 8093`
-  - `--jinja` is required (template drives `reasoning_effort`; clients pass
-    `chat_template_kwargs: {"reasoning_effort": "low|medium|high|xhigh"}`).
+  - `--no-mmproj-offload` keeps the 3.85 GB F16 mmproj in RAM (evidence
+    item 7); `--jinja` is required (template drives `reasoning_effort`;
+    clients pass `chat_template_kwargs: {"reasoning_effort": "low|medium|high|xhigh"}`).
   - Sampler pinned to the card's own metadata values — same reasoning as
     radiance.nix pinning its sampler (a file revision cannot silently change
     it).
   - q8_0 KV is what makes 128k fit (evidence item 6).
 - **Fetch:** `scripts/fetch-muse-glimmer.sh`, pinned rev + SHA256, default dir
   `~/models/muse-glimmer-1.5-30b/`, `.part` + sha-check pattern from
-  fetch-lfm25vl.sh. Target file only (no mmproj, no dflash drafter).
+  fetch-lfm25vl.sh. Target file + F16 mmproj (no dflash drafter).
 - **ai.sh registry:** `llama-muse|llm|20|Muse-Glimmer-1.5-30B IQ3_S_RCO|muse
   glimmer|fetch-muse-glimmer|<model path>`. Rank 20 → `ai on -l` still picks
   qwen4 (rank 5); lfm stays rank 30.
@@ -129,7 +139,8 @@ specialized sidecar (uncensored / reasoning-effort control), not a replacement;
 - [ ] `ai off qwen4` (user — severs this agent session)
 - [ ] `ai on muse` (user)
 - [ ] smoke test: `/health`, `/v1/models`, short completion, one
-      `reasoning_effort` probe (e.g. low vs xhigh token caps)
+      `reasoning_effort` probe (e.g. low vs xhigh token caps), and one
+      image completion via `/v1/chat/completions` (CPU-encoded mmproj)
 - [ ] if OOM at 128k, fall back in order: `--ubatch-size 256` →
       `--ctx-size 98304` → f16 KV at `--ctx-size 65536`
 - [ ] on landing: promote to `docs/muse-glimmer.md`, update `docs/layout.md` +

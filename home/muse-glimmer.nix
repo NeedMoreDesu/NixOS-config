@@ -12,6 +12,7 @@ let
 
   modelDir = "${config.home.homeDirectory}/models/muse-glimmer-1.5-30b";
   model = "${modelDir}/Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf";
+  mmproj = "${modelDir}/mmproj-Muse-Glimmer-1.5-30B-Uncensored-F16.gguf";
 
   fetchMuse = pkgs.writeShellScriptBin "fetch-muse-glimmer" ''
     export PATH="${pkgs.lib.makeBinPath [ pkgs.bash pkgs.curl pkgs.coreutils ]}:$PATH"
@@ -31,7 +32,7 @@ in
       Description = "Muse-Glimmer-1.5-30B IQ3_S_RCO uncensored server (llama.cpp ROCm)";
       After = [ "network.target" ];
       # Skip the unit instead of restart-looping when the weights are absent.
-      ConditionPathExists = [ model ];
+      ConditionPathExists = [ model mmproj ];
     };
 
     Service = {
@@ -39,6 +40,11 @@ in
         "${llamaCppRocm}/bin/llama-server"
         "--model" model
         "--alias" "muse-glimmer-1.5-30b"
+        # Vision: the 3.85 GB F16 mmproj stays in RAM (it does not fit in
+        # VRAM next to the 9.92 GiB weights); image encoding runs on the
+        # CPU, once per image. Decode speed and VRAM budget are unaffected.
+        "--mmproj" mmproj
+        "--no-mmproj-offload"
         # Required: the template is reasoning-only and drives reasoning_effort.
         "--jinja"
         "--n-gpu-layers" "99"
