@@ -46,8 +46,8 @@ in
   services.openssh.settings.KbdInteractiveAuthentication = false;
 
   # Firewall is on fleet-wide (modules/networking.nix); inbound is opened
-  # only as needed: SSH (22/tcp), the Tailscale test page (80/tcp, below),
-  # plus Tailscale's WireGuard port via openFirewall. Outbound unrestricted.
+  # only as needed: SSH (22/tcp), the boxxo home page (80/tcp, below), plus
+  # Tailscale's WireGuard port via openFirewall. Outbound unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 80 ];
 
   # Tailscale: mesh VPN so this headless box is reachable from anywhere —
@@ -246,15 +246,16 @@ in
   #   * IPv4-only by design (the tunnel carries no IPv6): IPv6 exit traffic is
   #     dropped by the kill-switch, never leaked via the physical NIC.
 
-  # Temporary test page to prove the Tailscale path end-to-end: from a phone
-  # on the tailnet, open http://<boxxo-tailscale-ip>/ and it should say hello.
-  # nginx serves one static index.html on the default HTTP port (80, opened in
-  # the firewall above); a vhost with no `listen` binds the default addresses
-  # on defaultHTTPListenPort. DELETE this block and drop 80 from
-  # allowedTCPPorts once the test is done.
+  # boxxo's home page — for now a one-file placeholder, but it earns its keep:
+  # it's the quickest end-to-end proof the Tailscale path works (from a phone on
+  # the tailnet, open http://<boxxo-tailscale-ip>/ and it should say hello), and
+  # it's the natural seed for a real home/dashboard page later. nginx serves the
+  # static index.html on the default HTTP port (80, opened in the firewall
+  # above); a vhost with no `listen` binds the default addresses on
+  # defaultHTTPListenPort.
   services.nginx = {
     enable = true;
-    virtualHosts."boxxo-test" = {
+    virtualHosts."boxxo" = {
       root = pkgs.writeTextDir "index.html" "Boxxo hello local network world!";
     };
   };
