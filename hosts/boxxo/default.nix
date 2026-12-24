@@ -29,6 +29,16 @@
   # Add further keys here as needed.
   services.openssh.enable = true;
 
+  # Enforce the key-only intent above at the sshd level. NixOS defaults
+  # PasswordAuthentication to true, so without this the daemon still offers
+  # password logins for ANY account that has a password set (the boxxo account
+  # itself has none — NixOS leaves it locked — and root is prohibit-password,
+  # so nothing is exposed today, but the door is open). KbdInteractive is the
+  # PAM keyboard-interactive path, another password-shaped route; off for a
+  # true key-only headless server. Key auth is unaffected.
+  services.openssh.settings.PasswordAuthentication = false;
+  services.openssh.settings.KbdInteractiveAuthentication = false;
+
   # Firewall is on fleet-wide (modules/networking.nix); SSH is the only
   # inbound port this headless server accepts. Outbound is unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 ];
