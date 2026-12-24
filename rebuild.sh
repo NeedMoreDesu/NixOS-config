@@ -103,13 +103,22 @@ nixos-rebuild switch --flake "$REPO#$host"
 
 # xremap cannot live-reload its config: the new yamlConfig only lands on
 # disk with the switch, so bounce the user unit here (same runuser trick
-# as the logout block: nyx runs as root, systemctl --user must reach
-# MIKA's user manager, not root's). A bad config now surfaces loudly:
-# the restart fails and the unit shows as failed.
+# as the logout block: nyx runs as root, systemctl --user must reach the
+# invoking user's manager, not root's). xremap is desktop-only — on hosts
+# that don't install it (e.g. headless boxxo) the unit is absent, and an
+# unconditional `restart` fails with "unit not found"; under `set -e` that
+# aborts the whole script before the -r/-l/-k handling below, silently
+# skipping `nyx -r`'s reboot. Gate on the unit existing: skip where it's
+# absent, but a genuinely bad config still fails loudly where xremap IS
+# installed.
 restart_user="${SUDO_USER:-mika}"
-runuser -u "$restart_user" -- \
+if runuser -u "$restart_user" -- \
   env XDG_RUNTIME_DIR="/run/user/$(id -u "$restart_user")" \
-  systemctl --user restart xremap
+  systemctl --user cat xremap >/dev/null 2>&1; then
+  runuser -u "$restart_user" -- \
+    env XDG_RUNTIME_DIR="/run/user/$(id -u "$restart_user")" \
+    systemctl --user restart xremap
+fi
 
 # Store cleanup after a successful switch (see header): keep the last
 # KEEP_GENERATIONS generations per profile, then collect every dead path.
