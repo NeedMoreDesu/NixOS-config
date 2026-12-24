@@ -34,7 +34,8 @@ the user to run `nyx`.
 
 NixOS unstable (`nixpkgs#nixos-unstable`), configured hosts `nixos` (this
 desktop) and `boxxo` (headless server mini-PC, 192.168.0.10 — server-shaped
-module subset + SSH; see [hosts](docs/hosts.md)); multi-host-ready:
+module subset + SSH + Tailscale exit node; see [hosts](docs/hosts.md) and
+[boxxo](docs/boxxo_short_summary.md)); multi-host-ready:
 `nixosConfigurations.<name>` via `mkHost`.
 
 KDE Plasma 6 + SDDM (Wayland), PipeWire, CUPS, NetworkManager, Bluetooth.

@@ -46,8 +46,10 @@ networkmanager). No desktop stack, no audio/bluetooth/printing, no input
 remapping (`services.xremap.enable = false` suppresses mkHost's xremap
 import warning), no ROCm embeddings, no home-manager (`home/` is the
 desktop config), no syncthing, and no llm-agents — integrated graphics,
-not an AI server. The fleet-wide firewall accepts SSH (22) and nothing
-else inbound on this host.
+not an AI server. The fleet-wide firewall accepts SSH (22), the boxxo home
+page (80), and Tailscale's WireGuard port (UDP 41641). Dedicated boxxo docs:
+[short summary](boxxo_short_summary.md) ·
+[exit node](boxxo/exit-node.md).
 
 **Landed 2026-12-18**; key-only SSH verified from nixos. The dedicated
 `boxxo` ed25519 key is `~/.ssh/id_ed25519_boxxo` on nixos (with a `Host

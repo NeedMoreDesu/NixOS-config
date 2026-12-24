@@ -9,7 +9,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `flake.nix` | Inputs and `mkHost` / `nixosConfigurations.<name>`. See [pins](pins.md) and [hosts](hosts.md). |
 | `rebuild.sh` | Flake rebuild one-liner. See [rebuild](rebuild.md). |
 | `patches/` | Local package patches. `keyd-release-on-remove.patch` releases held keys on device removal. See [keyboard](keyboard.md). |
-| `docs/` | This manual. `docs/history/` holds closed/removed setups. |
+| `docs/` | This manual. `docs/history/` holds closed/removed setups; per-host deep dives live in `docs/<host>/` (e.g. `docs/boxxo/`). |
 
 ## `shell/`
 
@@ -60,7 +60,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `hosts/<name>/bashrc.sh` | Per-host shell shim. |
 | `hosts/nixos/kscreen.nix` | Per-host 200% scaling user unit. See [plasma](plasma.md). |
 | `hosts/nixos/monitor.nix` | AG326UD DDC access: `i2c-dev` + udev owner/mode. See [AOC monitor](aoc_agon_monitor.md). |
-| `hosts/boxxo/` | Headless server mini-PC (192.168.0.10, DHCP reservation): lean module subset + SSH only — no desktop stack, no input remapping, no llm-agents. See [hosts](hosts.md). |
+| `hosts/boxxo/` | Headless server mini-PC (192.168.0.10, DHCP reservation): lean module subset + SSH + Tailscale exit node (egress via NordVPN) — no desktop stack, no input remapping, no llm-agents. See [hosts](hosts.md). |
 
 ## `home/` (shared home-manager)
 
