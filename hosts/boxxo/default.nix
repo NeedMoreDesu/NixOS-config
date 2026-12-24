@@ -213,6 +213,39 @@ in
       ${singleJump "filter" "FORWARD" "nordvpn-fwd"}
     '';
 
+  # Exit-node operations, reboot behaviour & verification.
+  #
+  # REBOOT — fully automatic; nothing to redo after the one-time setup above:
+  #   * wg-quick-nordvpn (wantedBy multi-user.target) re-creates the tunnel and
+  #     re-adds the policy rule; the firewall re-applies nordvpn-nat/nordvpn-fwd
+  #     idempotently; the GRO dispatcher re-applies the ethtool tuning.
+  #   * tailscaled restores node state from /var/lib/tailscale/ INCLUDING the
+  #     --advertise-exit-node offer. The NixOS tailscale module does NOT re-run
+  #     `tailscale up` on boot — its autoconnect unit is gated on authKeyFile,
+  #     which is unset here — so it never clobbers the manual advertisement.
+  #     Admin-console exit-node approval persists too.
+  #   * Fail-closed on boot: if tailscaled comes up before the tunnel, exit
+  #     traffic is dropped by the kill-switch instead of leaking via the NIC.
+  #
+  # VERIFY (after a rebuild/reboot):
+  #   sudo wg show                          # nordvpn up, recent handshake
+  #   ip rule show                          # 100: from 100.64.0.0/10 lookup 100
+  #   ip route show table 100               # default dev nordvpn scope link
+  #   sudo iptables -t nat -S POSTROUTING | grep nordvpn-nat   # exactly one jump
+  #   sudo iptables -S FORWARD | grep nordvpn-fwd              # exactly one jump
+  #   tailscale status                      # boxxo ... "offers exit node"
+  #   # end-to-end, from a peer on --exit-node=boxxo:
+  #   curl -4 -s ifconfig.me                # NordVPN IP, not the home IP
+  #
+  # NOTES:
+  #   * NordVPN rotated the server / tunnel died? Edit the .conf in place, then
+  #     `sudo systemctl restart wg-quick-nordvpn` — no rebuild needed.
+  #   * `ethtool` is NOT in the interactive PATH (the dispatcher invokes it by
+  #     absolute store path). The absence of the GRO warning on `tailscale up`
+  #     is the proof the tuning applied.
+  #   * IPv4-only by design (the tunnel carries no IPv6): IPv6 exit traffic is
+  #     dropped by the kill-switch, never leaked via the physical NIC.
+
   # Temporary test page to prove the Tailscale path end-to-end: from a phone
   # on the tailnet, open http://<boxxo-tailscale-ip>/ and it should say hello.
   # nginx serves one static index.html on the default HTTP port (80, opened in
