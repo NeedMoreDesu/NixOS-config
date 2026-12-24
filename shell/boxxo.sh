@@ -12,3 +12,20 @@ boxxo() {
     command ssh boxxo
   fi
 }
+
+# nyxboxxo: one-shot deploy of this checkout to boxxo — push the config repo
+# to origin, then pull + rebuild on boxxo (`nyx -p`) and drop back here. Any
+# extra args pass straight to nyx: -r (reboot after the switch), -u (bump
+# flake inputs first), -l (end the graphical session instead of rebooting),
+# -k (restart plasma).
+#
+# A plain `ssh boxxo "nyx ..."` would not work: boxxo's non-interactive shell
+# never sources ~/.bashrc (only login/interactive shells do, bridged by
+# ~/.bash_profile), so `nyx` is undefined there — the remote command sources
+# the per-host shell entry itself to define it. The trailing path is boxxo's
+# own checkout; the push uses this machine's repo ($NYX_REPO).
+nyxboxxo() {
+  local remote=". \$HOME/nixos_config/hosts/boxxo/bashrc.sh && nyx -p"
+  if (( $# )); then remote+=" $(printf '%q ' "$@")"; fi
+  git -C "${NYX_REPO:-.}" push && ssh -t boxxo "$remote"
+}
