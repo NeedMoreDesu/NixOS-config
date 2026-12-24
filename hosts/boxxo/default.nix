@@ -112,15 +112,22 @@ in
   # the main table, so NordVPN never becomes boxxo's default route. (Without
   # `Table`, wg-quick's add_default path would make NordVPN the default route
   # and cut boxxo off from the LAN.) The policy rule that actually steers
-  # tailnet traffic into table 100 is added by the service below, so that
+  # exit-node traffic into table 100 is added by the service below, so that
   # policy stays in git:
   #
-  #     ip rule add priority 100 from 100.64.0.0/10 lookup 100
+  #     ip rule add priority 100 iif tailscale0 lookup 100
   #
-  # 100.64.0.0/10 is the CGNAT range Tailscale assigns to peers, so only
-  # exit-node traffic matches; boxxo's own traffic and Tailscale control stay
-  # on the physical NIC. (useRoutingFeatures = "both" above supplies IP
-  # forwarding + loose rp_filter, both required for forwarding at all.)
+  # The match is on the INCOMING interface, not the source. Exit-node traffic
+  # arrives on tailscale0 (iif set) and is steered into the tunnel; boxxo's own
+  # packets are locally generated (no iif), so they fall through to the normal
+  # tables — Tailscale's per-peer routes live in table 52 — and stay on
+  # tailscale0 / the physical NIC. Matching on source (`from 100.64.0.0/10`)
+  # looks equivalent but is not: boxxo's own tailnet address is itself inside
+  # 100.64.0.0/10, so a source rule also catches boxxo's replies to tailnet
+  # peers and shoves them into NordVPN, breaking any service boxxo serves over
+  # Tailscale (the home page below, for one). (useRoutingFeatures = "both"
+  # above supplies IP forwarding + loose rp_filter, both required for
+  # forwarding at all.)
   #
   # ONE-TIME setup on boxxo:
   #   a. Download a NordLynx config (NordVPN -> Manual configuration ->
@@ -159,14 +166,20 @@ in
       RemainAfterExit = true;
       ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up ${nordConf}";
       ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down ${nordConf}";
-      # Policy rule: tailnet-sourced traffic -> table 100 -> nordvpn. Priority
-      # 100 sorts before the main-table rule (32766). Delete-first keeps a stale
-      # rule (e.g. left by a crash) from making the add fail.
+      # Policy rule: traffic arriving on tailscale0 -> table 100 -> nordvpn.
+      # Matching on iif (incoming interface), not source: only relayed exit-node
+      # traffic has an iif, so boxxo's own packets (locally generated, no iif)
+      # are untouched and keep using Tailscale's table 52 / the main table. A
+      # `from 100.64.0.0/10` source rule would also catch boxxo's own tailnet
+      # address (it sits inside the CGNAT range) and misroute its replies into
+      # the tunnel. Priority 100 sorts before the main-table rule (32766).
+      # Delete-first keeps a stale rule (e.g. left by a crash) from failing the
+      # add.
       ExecStartPost = pkgs.writeShellScript "nordvpn-policy-rule-add" ''
-        ${pkgs.iproute2}/bin/ip rule del priority 100 from 100.64.0.0/10 lookup 100 2>/dev/null || true
-        ${pkgs.iproute2}/bin/ip rule add priority 100 from 100.64.0.0/10 lookup 100
+        ${pkgs.iproute2}/bin/ip rule del priority 100 iif tailscale0 lookup 100 2>/dev/null || true
+        ${pkgs.iproute2}/bin/ip rule add priority 100 iif tailscale0 lookup 100
       '';
-      ExecStopPost = "${pkgs.iproute2}/bin/ip rule del priority 100 from 100.64.0.0/10 lookup 100";
+      ExecStopPost = "${pkgs.iproute2}/bin/ip rule del priority 100 iif tailscale0 lookup 100";
     };
   };
 
@@ -179,8 +192,9 @@ in
   # boxxo's own, so none of this can touch boxxo's LAN access or Tailscale
   # control traffic.
   #   1. MASQUERADE: NAT exit traffic leaving via the tunnel so replies find
-  #      their way back. Only tailnet-sourced traffic is policy-routed via
-  #      `nordvpn`, so `-o nordvpn` already scopes this to exit-node traffic.
+  #      their way back. Only traffic policy-routed via `nordvpn` (iif
+  #      tailscale0) egresses the tunnel, so `-o nordvpn` already scopes this to
+  #      exit-node traffic.
   #   2. Permit the exit path: allow relayed traffic out via the tunnel and the
   #      matching return traffic back in.
   #   3. Kill-switch: drop any *forwarded* tailnet traffic that would egress via
@@ -229,7 +243,7 @@ in
   #
   # VERIFY (after a rebuild/reboot):
   #   sudo wg show                          # nordvpn up, recent handshake
-  #   ip rule show                          # 100: from 100.64.0.0/10 lookup 100
+  #   ip rule show                          # 100: from all iif tailscale0 lookup 100
   #   ip route show table 100               # default dev nordvpn scope link
   #   sudo iptables -t nat -S POSTROUTING | grep nordvpn-nat   # exactly one jump
   #   sudo iptables -S FORWARD | grep nordvpn-fwd              # exactly one jump

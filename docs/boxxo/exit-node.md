@@ -49,22 +49,36 @@ The `.conf` sets `Table = 100`. This is **mandatory** and the crux of the design
 - The `wg-quick-nordvpn` service then adds one policy rule:
 
   ```
-  ip rule add priority 100 from 100.64.0.0/10 lookup 100
+  ip rule add priority 100 iif tailscale0 lookup 100
   ```
 
-  `100.64.0.0/10` is the Tailscale/CGNAT range — i.e. traffic *from* tailnet
-  peers. Priority 100 sorts before the main-table rule (32766), so only
-  tailnet-sourced traffic is steered into the tunnel.
+  The match is on the **incoming interface**, not the source. Exit-node traffic
+  arrives on `tailscale0`, so `iif tailscale0` catches exactly the relayed
+  traffic and steers it into table 100 → `nordvpn`. Priority 100 sorts before
+  the main-table rule (32766).
+
+  > **Why not match on source (`from 100.64.0.0/10`)?** It looks equivalent —
+  > exit traffic is sourced from tailnet peers in the CGNAT range — but it is
+  > subtly wrong. boxxo's *own* tailnet address is itself inside
+  > `100.64.0.0/10`, so a source rule also catches boxxo's **replies** to
+  > tailnet peers and shoves them into the tunnel. That breaks any service
+  > boxxo serves over Tailscale (the home page): the request arrives fine, but
+  > the reply is routed out `nordvpn` instead of back down `tailscale0`, so the
+  > client never sees it. `iif` keys on the interface a packet arrived on —
+  > which locally generated packets don't have — so boxxo's own traffic is
+  > naturally excluded.
 
 Consequences:
 
-- **boxxo's own traffic is untouched** — it sources `192.168.0.10`, stays in the
-  main table, egresses the physical NIC (`ip route get 1.1.1.1` on boxxo shows
-  `dev wlp1s0`).
+- **boxxo's own traffic is untouched.** Locally generated packets carry no
+  `iif`, so the rule never matches them. boxxo's LAN traffic sources
+  `192.168.0.10` and egresses the physical NIC (`ip route get 1.1.1.1` on boxxo
+  shows `dev wlp1s0`); its replies to tailnet peers follow Tailscale's own
+  per-peer routes (table 52) back down `tailscale0`.
 - **Exit-node clients can't reach the LAN.** A peer targeting e.g.
-  `192.168.0.20` is pushed into table 100, which only holds `default dev
-  nordvpn`, so the packet goes into the tunnel and is dropped — LAN isolation
-  falls out of the routing for free.
+  `192.168.0.20` arrives on `tailscale0`, is pushed into table 100, which only
+  holds `default dev nordvpn`, so the packet goes into the tunnel and is
+  dropped — LAN isolation falls out of the routing for free.
 - **Fail-closed.** If the tunnel is down, table 100 is empty and policy routing
   would fall back to the main table — but the kill-switch below drops exit
   traffic that would egress the physical NIC, so nothing leaks.
@@ -84,10 +98,10 @@ accumulate duplicate rules across rebuilds:
 - **`nat/nordvpn-nat`** — `MASQUERADE` on `-o nordvpn`, so tunneled traffic takes
   boxxo's NordVPN source address.
 - **`filter/nordvpn-fwd`** — `ACCEPT`s for exit traffic plus the **kill-switch**:
-  `-i tailscale0 ! -o nordvpn -j DROP`. This drops any tailnet-sourced packet
-  that would leave anywhere but the tunnel. It only matches *transit* packets
-  (`FORWARD` chain), so it can't touch boxxo's own LAN access or Tailscale
-  control traffic.
+  `-i tailscale0 ! -o nordvpn -j DROP`. This drops any packet relayed in via
+  `tailscale0` that would leave anywhere but the tunnel. It only matches
+  *transit* packets (`FORWARD` chain), so it can't touch boxxo's own LAN access
+  or Tailscale control traffic.
 
 Each jump is de-duplicated (delete-then-add), so `POSTROUTING -j nordvpn-nat`
 and `FORWARD -j nordvpn-fwd` appear exactly once no matter how many times the
@@ -161,7 +175,7 @@ After a rebuild/reboot:
 
 ```
 sudo wg show                       # nordvpn up, recent handshake
-ip rule show                       # 100: from 100.64.0.0/10 lookup 100
+ip rule show                       # 100: from all iif tailscale0 lookup 100
 ip route show table 100            # default dev nordvpn scope link
 sudo iptables -t nat -S POSTROUTING | grep nordvpn-nat   # exactly one jump
 sudo iptables -S FORWARD | grep nordvpn-fwd              # exactly one jump
@@ -175,8 +189,8 @@ curl -4 -s ifconfig.me             # NordVPN IP, not the home IP
 ```
 
 Note: on boxxo itself `curl -s ifconfig.me` returns boxxo's *own* egress (real
-ISP address) — that's correct, since only `100.64.0.0/10`-sourced traffic enters
-the tunnel. The real test is from a client.
+ISP address) — that's correct, since only traffic arriving on `tailscale0`
+enters the tunnel; boxxo's own packets don't. The real test is from a client.
 
 ## Known limitations
 
