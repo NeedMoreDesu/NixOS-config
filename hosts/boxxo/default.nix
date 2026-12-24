@@ -118,6 +118,10 @@
         # so routing ::/0 into it would blackhole IPv6. Add "::/0" here (and an
         # IPv6 tunnel address) only if your NordLynx config provides IPv6.
         allowedIPs = [ "0.0.0.0/0" ];
+        # Keep the tunnel warm: send a WireGuard keepalive every 25s so NAT
+        # mappings / the tunnel don't go idle during long-lived sessions
+        # (e.g. torrent seeding). NordVPN's own guidance for NAT'd clients.
+        persistentKeepalive = 25;
       }
     ];
     # Policy routing: tailnet-sourced (exit-node) traffic -> table 100 -> nord.
