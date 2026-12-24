@@ -72,6 +72,26 @@ in
   # path filtering would drop it. See the exit-node block below.
   services.tailscale.useRoutingFeatures = "both";
 
+  # Tailscale exit-node throughput tuning. As an exit node, boxxo forwards UDP
+  # packets, and Tailscale warns when the physical NIC's UDP GRO offload is
+  # "suboptimally configured" — fixing it raises exit-node UDP throughput
+  # (matters for P2P / torrent seeding). An NM dispatcher script re-applies the
+  # setting on every interface `up`, so it survives reboots and reconnects and
+  # follows the egress interface if it changes. Harmless on interfaces that
+  # lack these offload features (errors ignored).
+  # See https://tailscale.com/s/ethtool-config-udp-gro
+  networking.networkmanager.dispatcherScripts = [
+    {
+      type = "basic";
+      source = pkgs.writeShellScript "tailscale-udp-gro" ''
+        # NM invokes dispatcher scripts as: $1 = interface name, $2 = state.
+        [ "$2" = "up" ] || exit 0
+        ${pkgs.ethtool}/bin/ethtool -K "$1" rx-udp-gro-forwarding on rx-gro-list off 2>/dev/null || true
+        exit 0
+      '';
+    }
+  ];
+
   # Tailscale exit node that egresses through NordVPN instead of the LAN.
   # Chain:  tailnet device -> Tailscale -> boxxo -> NordVPN tunnel -> internet.
   #
