@@ -39,9 +39,24 @@
   services.openssh.settings.PasswordAuthentication = false;
   services.openssh.settings.KbdInteractiveAuthentication = false;
 
-  # Firewall is on fleet-wide (modules/networking.nix); SSH is the only
-  # inbound port this headless server accepts. Outbound is unrestricted.
+  # Firewall is on fleet-wide (modules/networking.nix); inbound is opened
+  # only as needed: SSH (22/tcp) below, plus Tailscale's WireGuard port via
+  # openFirewall. Outbound is unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 ];
+
+  # Tailscale: mesh VPN so this headless box is reachable from anywhere —
+  # the whole point of a remote-access VPN on a server with no GUI and no
+  # public inbound. openFirewall = true because networking.firewall is ON
+  # fleet-wide and the module's openFirewall defaults to false; without it
+  # inbound WireGuard (UDP 41641) is dropped and you only get unreliable
+  # NAT-hole-punched/relayed connections. The `tun` kernel module is already
+  # loaded by modules/networking.nix, so the TUN device needs nothing extra.
+  #
+  # Auth is a ONE-TIME step after the rebuild: `sudo tailscale up` (browser
+  # login) or `sudo tailscale up --auth-key=tskey-...`. The node key persists
+  # in /var/lib/tailscale/ across reboots and rebuilds — never run it again.
+  services.tailscale.enable = true;
+  services.tailscale.openFirewall = true;
 
   users.users.boxxo = {
     isNormalUser = true;
