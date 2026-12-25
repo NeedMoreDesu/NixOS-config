@@ -91,7 +91,8 @@ ideas are buried under `plans/bad_ideas/` instead. Don't link plans as
 long-term docs.
 
 Open: `plans/cpu-bench.md` (harness implemented, `co20` A/B landed — keep −20;
-`full` mode test + closure check pending); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
+free-closure verified; `full` mode intentionally skipped — plan ready to
+archive); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
 Qwen4/Radiance batching plan was measured. 1 x 128k at a 13 GiB cap is deployed
 since 2026-12-11: a second slot measured 12-45 % slower on every request for

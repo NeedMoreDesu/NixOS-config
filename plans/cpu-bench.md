@@ -4,10 +4,12 @@ Status: **in progress** (2026-12-25): harness implemented and packaged;
 baseline `min` + `soak` + `perf` / `stock` recorded; **`co20` A/B done
 (min + soak + perf after BIOS CO −20 reboot) — verdict: keep −20**, recorded
 in `docs/cpu.md`. Harness fix committed: sampler no longer leaks the lock fd
-(`47d40f2`, found by a real min→soak collision). Pending: `full` mode test,
-free-closure check, then plan deletion. This file is transient work state:
-when the script lands, move the durable behavior into `docs/cpu.md` and
-delete this file. Do not treat it as documentation.
+(`47d40f2`, found by a real min→soak collision). Free-closure check done
+(2026-12-25, see checklist). `full` mode intentionally skipped per user —
+not needed for the CO verdict. Remaining: delete this plan once satisfied
+with the docs page. This file is transient work state: when the script
+lands, move the durable behavior into `docs/cpu.md` and delete this file.
+Do not treat it as documentation.
 
 ## Baseline (recorded 2026-12-25, label `stock`, mode `min`)
 
@@ -208,8 +210,18 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
       `writeShellScriptBin`; add to `environment.systemPackages`.
 - [ ] `shellcheck` the script (passes, 2026-12-25) and run each mode for a
       short duration (`min` + `soak` + `perf` done 2026-12-25; `full` not yet).
-- [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`
-      (p7zip is free in nixpkgs: lgpl2Plus + bsd3).
+- [x] Verify free-tools-only closure (2026-12-25, evaluated via the repo's
+      pinned nixpkgs): all 11 injected deps free — stress-ng (GPL-2.0-or-later),
+      sysbench (GPL-2.0), p7zip (LGPL-2.0-or-later+BSD-3-Clause, as predicted),
+      zstd (BSD-3), openssl (Apache-2.0), util-linux (compound AND of 10 free
+      licenses — GPL-1/2/3, LGPL-2.1+, MIT, BSD-2/3, EUPL-1.2, PD; naive
+      license readers misreport it as non-free because compound records have
+      no top-level `free` field), rasdaemon (GPL-2.0-or-later), lm_sensors
+      (LGPL-2.1-or-later+GPL-2.0-or-later), bash (GPL-3.0-or-later),
+      linuxPackages.turbostat/cpupower (GPL-2.0-only). mprime: zero refs in
+      modules/hosts/flake (runtime PATH-detection only, not a dep) and absent
+      from the system closure. Belt-and-braces: `allowUnfreePredicate` only
+      permits steam*/veracrypt, so any unfree dep would fail the system build.
 - [x] Run `min` with label `stock` (2026-12-25, see Baseline above) and the
       30 min `soak` baseline; **`co20` done 2026-12-25**: reboot with BIOS CO
       −20, then `min` + 30 min `soak` + `perf` as `co20`. Verdict: **keep
