@@ -90,7 +90,8 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
 
 - Keep −20 if max Tctl drops ~5 °C or more, the sustained MT score is not
   lower, and stability is clean.
-- Treat <1–2 % score differences as noise (2 reps, shared machine).
+- Treat score differences as noise: <1 % for sysbench/zstd/openssl, <2.5 %
+  for 7z b (2 reps, shared machine).
 - Any verify failure, MCE, reboot or WHEA → back off 5 counts and rerun
   `soak`. **Never tune on a single `min` run.**
 - Do not compare to published benchmark numbers; this is a relative harness.
@@ -121,6 +122,38 @@ but 85.1 °C in the 30 min run — ~4 °C of ambient/hysteresis noise. The
 "keep −20 if ≥5 °C cooler" threshold is therefore near the noise floor:
 compare same-mode runs and prefer two runs per label before believing a
 small delta.
+
+Perf baseline, same day, label `stock`, `perf` mode (2 reps each; clean
+re-run after the zstd `-T` fix — the first run's zstd MT rows duplicated ST
+and were dropped):
+
+| test | threads | rep 1 | rep 2 | spread | max Tctl |
+| --- | --- | --- | --- | --- | --- |
+| sysbench cpu ST | 1 | 6029.77 | 6032.16 events/s | 0.0 % | 46 / 94 °C |
+| sysbench cpu MT | 16 | 49667.20 | 49611.22 events/s | 0.1 % | 70 / 69 °C |
+| 7z b ST | 1 | 7304 | 7152 MIPS | 2.1 % | 54 / 56 °C |
+| 7z b MT | 16 | 81743 | 80633 MIPS | 1.4 % | 81 / 79 °C |
+| zstd -b19 ST | 1 | 4.09 | 4.07 MB/s | 0.5 % | 58 / 57 °C |
+| openssl sha256 ST | 1 | 2 535 889 | 2 534 379 kB/s | 0.1 % | 58 / 56 °C |
+| openssl sha256 MT | 16 | 30 162 000 | 30 318 723 kB/s | 0.5 % | 93 / 92 °C |
+| openssl aes-256-gcm ST | 1 | 23 962 567 | 24 301 892 kB/s | 1.4 % | 70 / 70 °C |
+| openssl aes-256-gcm MT | 16 | 198 499 094 | 199 394 692 kB/s | 0.5 % | **95.2 / 95.1 °C** |
+
+Findings:
+
+- **AES-NI MT is thermally capped**: 95.1–95.2 °C = Tjmax in every rep of
+  every run — the hottest test in the suite, hotter than the all-core stress
+  soak (85–89 °C). This is where a negative CO offset should pay off most:
+  less voltage → less throttling at Tjmax → potentially a *higher* sustained
+  MT score, not just a lower temperature.
+- **ST scores are temperature-insensitive**: sysbench ST scored 6029.77 cold
+  (46 °C) and 6032.16 on a ~94 °C hot package — 0.0 % apart. Package heat
+  does not dent single-core throughput here; only the maxT column is
+  context-dependent (an ST test following an MT block starts hot).
+- **Scaling**: sysbench MT ≈ 8.2× ST (near-linear on 8 cores); 7z MT ≈ 11×.
+- **Noise floor**: ≤0.5 % for sysbench/zstd/openssl, ~1.4–2.1 % for 7z b.
+- zstd runs ST-only: `zstd -b` ignores `-T` (single-threaded benchmark
+  corpus); 7z b covers MT compression.
 
 ## Caveats
 

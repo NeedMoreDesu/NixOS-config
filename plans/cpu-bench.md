@@ -1,8 +1,8 @@
 # CPU bench harness for Curve Optimizer / thermal checks
 
 Status: **in progress** (2026-12-25): harness implemented and packaged;
-baseline `min` + `soak` / `stock` recorded. Pending: BIOS CO change +
-comparison run, `docs/cpu.md` completion, plan deletion. This file is
+baseline `min` + `soak` + `perf` / `stock` recorded. Pending: BIOS CO change
++ comparison run, `docs/cpu.md` completion, plan deletion. This file is
 transient work state: when the script lands, move the durable behavior into
 `docs/cpu.md` and delete this file. Do not treat it as documentation.
 
@@ -19,6 +19,14 @@ transient work state: when the script lands, move the durable behavior into
   run → ~4 °C run-to-run temperature noise; the ≥5 °C keep-threshold is near
   the noise floor, so compare same-mode runs and prefer two per label.
 - Results: `~/.local/share/cpu-bench/results.tsv` + per-run logs.
+- Perf baseline (same day, label `stock`, 2 reps each, clean re-run after the
+  zstd fix): sysbench ST 6029.77/6032.16, MT 49667/49611 events/s; 7z ST
+  7304/7152, MT 81743/80633 MIPS; zstd ST 4.09/4.07 MB/s; sha256 MT
+  ~30.2–30.3 G kB/s; aes-256-gcm MT ~198.5–199.4 G kB/s at **95.1–95.2 °C =
+  Tjmax every rep** (thermally capped — where CO −20 should pay off most).
+  ST scores temperature-insensitive (0.0 % cold vs hot). Noise ≤0.5 % except
+  7z (~1.4–2.1 %). First perf run dropped (zstd `-b` ignores `-T`; MT rows
+  duplicated ST) — zstd is now ST-only.
 - Docs started in `docs/cpu.md` (2026-12-25); layout + short_summary linked.
 
 ## Background: what "PBO Curve Optimizer −20" means
@@ -196,7 +204,7 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
 - [x] Wire `cpu-bench` in `modules/packages.nix` via `replaceVars` +
       `writeShellScriptBin`; add to `environment.systemPackages`.
 - [ ] `shellcheck` the script (passes, 2026-12-25) and run each mode for a
-      short duration (`min` + `soak` done 2026-12-25; `perf`/`full` not yet).
+      short duration (`min` + `soak` + `perf` done 2026-12-25; `full` not yet).
 - [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`
       (p7zip is free in nixpkgs: lgpl2Plus + bsd3).
 - [x] Run `min` with label `stock` (2026-12-25, see Baseline above) and the
