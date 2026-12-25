@@ -37,6 +37,7 @@ This is the map. Detailed behaviour lives in the linked subject docs.
 | `agent-browser.sh` | Lazy front door for page commands. See [agent browser](agent-browser.md). |
 | `kde_restart.sh` | Re-apply Plasma config to the live session (`kde-restart`). See [rebuild](rebuild.md). |
 | `aoc-pixel-refresh.sh` | Standalone AG326UD Pixel Refresh DDC sender (`agon`). See [AOC monitor](aoc_agon_monitor.md). |
+| `cpu-bench.sh` | Repeatable CPU/thermal bench (Curve Optimizer A/B): min/perf/soak/full modes, Tctl + energy + clock sampling, result TSV. Packaged as `cpu-bench`. See [cpu](cpu.md). |
 | `fetch-qwen4.sh` | Pinned, sha256-checked 39.8 GiB Qwen4-35B-A3B IQ4R-V4 container (`fetch-qwen4`). See [radiance](radiance.md). |
 | `fetch-muse-glimmer.sh` | Pinned, sha256-checked 10.65 GB Muse-Glimmer-1.5-30B IQ3_S_RCO GGUF (`fetch-muse-glimmer`); target file only, no mmproj (vision deferred). See [muse-glimmer](muse-glimmer.md). |
 | `radiance-bench.sh` | 1 x 128k / 2 x 64k / 2 x 128k driver (corpus, configs, batches, metrics, decision); the deployed 2 x 128k shape is `c.yaml` with the cap raised. See [radiance](radiance.md). |

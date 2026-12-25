@@ -1,0 +1,129 @@
+# CPU bench (`cpu-bench`)
+
+Repeatable CPU / thermal / efficiency harness for A/B-ing BIOS settings —
+mainly AMD PBO **Curve Optimizer** — on this machine (Ryzen 7 9800X3D,
+8C/16T, Tjmax 95 °C). It is *not* a benchmark for publishing scores: every
+test runs under sustained load while a background sampler records Tctl/Tccd1,
+package energy (when readable) and effective clock, so each run yields score,
+wall time, joules, score/W, max/avg temperature and avg/max watts. Standard
+benchmarks (Cinebench, Geekbench, …) are short, boost-dominated and rarely
+report sustained clocks or temps, and Curve Optimizer failures can be silent
+— so stability and perf are measured together here.
+
+Script: [`scripts/cpu-bench.sh`](../scripts/cpu-bench.sh), packaged as
+`cpu-bench` in `modules/packages.nix`. Design history: `plans/cpu-bench.md`
+(transient; deleted once this page is complete).
+
+## Curve Optimizer in one paragraph
+
+Every core has a firmware voltage/frequency curve. PBO Curve Optimizer applies
+a per-core offset to it; a **negative** offset (e.g. −20 counts, a few mV per
+count) requests less voltage at every frequency. Since P ≈ C·V²·f, less
+voltage at the same clock means less power and heat — and at a fixed
+PPT/thermal budget the freed headroom goes into higher sustained clocks, so
+all-core loads (compiles) benefit, not just idle. Too much negative offset
+causes instability: reboots, WHEA/MCE errors, or *silent wrong results*.
+CO lives in BIOS (Asus: PBO → Curve Optimizer → Negative, all-core or
+per-core); the OS can only measure it. −20 is a conservative start, −30 is
+aggressive.
+
+## Usage
+
+```
+cpu-bench [min|perf|soak|full] [options]
+```
+
+| Mode | Default time | Contents |
+| --- | --- | --- |
+| `min` (default) | ~2–3 min | 60 s all-core `stress-ng --cpu N --verify`, 2× (sysbench ST + MT) |
+| `perf` | ~5–8 min | all perf tests, 2 reps each, sampler; no soak |
+| `soak` | 30 min (`-t`) | stability soak only (stress-ng; mprime if available), sampler, MCE check |
+| `full` | ~1–2 h | `soak` + all perf ×2 + per-core light load (2 min per physical core) |
+
+| Flag | Meaning |
+| --- | --- |
+| `-t, --time DUR` | soak duration (`Ns`/`Nm`/`Nh`; default 30m) |
+| `-l, --label NAME` | result label, e.g. `stock`, `co20` |
+| `-c, --cores N` | MT threads (default `nproc`) |
+| `-p, --cpu N` | ST pin CPU (default first online) |
+| `--engine E` | `auto`\|`stressng`\|`mprime` (soak/full; default auto) |
+| `--real-cmd 'CMD'` | time an arbitrary command (e.g. a real compile) as one test |
+| `--no-confirm` | skip the confirmation prompt for long modes |
+| `--list` | print modes/tests and exit |
+
+ST tests run pinned to one CPU (`taskset`); MT uses all threads. Modes over
+~5 min ask for confirmation unless `--no-confirm` (or a non-tty stdin, which
+proceeds with a note). A `flock` on the results file refuses concurrent runs;
+a non-trivial system load warns but does not block.
+
+Inside the box (tools not in the system closure until the next `nyx`):
+
+```
+nix shell nixpkgs#stress-ng nixpkgs#sysbench nixpkgs#p7zip nixpkgs#openssl \
+    nixpkgs#zstd -c bash ~/nixos_config/scripts/cpu-bench.sh min -l stock
+```
+
+## What a run records
+
+- **TSV**: `~/.local/share/cpu-bench/results.tsv`, columns
+  `utc, label, mode, test, threads, score, unit, wall_s, joules, score_per_W,
+  max_Tctl_C, avg_W, max_W, status`. Accumulates across reboots — A/B is
+  label vs label.
+- **Per run**: `<utc>-<label>-<mode>.log` (human table + environment),
+  `-sampler.csv` (0.5 s samples: `ts, mhz_avg, Tctl_mC, tccd1_mC, energy_uj`),
+  `-raw/<test>.txt` (tool output).
+- **Stability**: stress-ng verify exit status per test; after the run,
+  `journalctl -k` is grepped for `machine check|mce:|hardware error|edac`
+  since the run started, and `ras-mc-ctl --errors` is consulted if
+  rasdaemon is active.
+
+Sampler sources: k10temp found **by name** (Tctl/Tccd1 located via their
+labels, `temp1`/`temp3` fallback); package energy from powercap
+`intel-rapl:*/energy_uj` (on AMD the driver is still named `intel-rapl`),
+with `max_energy_range_uj` wrap handling; effective clock from
+`/proc/cpuinfo` (always available). turbostat/cpupower are used when present
+(turbostat needs root).
+
+## Interpreting results
+
+Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
+
+- Keep −20 if max Tctl drops ~5 °C or more, the sustained MT score is not
+  lower, and stability is clean.
+- Treat <1–2 % score differences as noise (2 reps, shared machine).
+- Any verify failure, MCE, reboot or WHEA → back off 5 counts and rerun
+  `soak`. **Never tune on a single `min` run.**
+- Do not compare to published benchmark numbers; this is a relative harness.
+
+## Baseline (this machine)
+
+Recorded 2026-12-25, stock BIOS (no CO offset), `min` mode, label `stock`:
+
+| test | threads | score | max Tctl | status |
+| --- | --- | --- | --- | --- |
+| stress-ng all-core 60 s | 16 | — | **89.2 °C** | ok |
+| sysbench cpu ST | 1 | 6052.75 / 6057.91 events/s | 82.6 / 56.0 °C | ok |
+| sysbench cpu MT | 16 | 49741.04 / 49810.88 events/s | 57.1 / 54.5 °C | ok |
+
+Rep-to-rep spread <0.2 %. 0 verify failures, 0 MCE/EDAC lines. Under the
+60 s all-core load Tccd1 spikes first (41→80 °C in 0.5 s) and Tctl lags ~1 s
+before peaking — max Tctl is the headline number. Soak baseline: pending
+(first run in progress at time of writing).
+
+## Caveats
+
+- **Power needs root.** powercap `energy_uj` is 0400 root, so unprivileged
+  runs leave `joules`/`score_per_W`/watt columns empty; temps, clocks and
+  scores work fine. The harness picks the counter up automatically once it
+  is readable (e.g. a udev rule or a root run) — if you want watts, add one.
+- `stress-ng --verify` is a *flag* (result verification), not a worker-count
+  stressor; the all-core load is `--cpu N --verify`.
+- Tctl ≥ Tccd1 normally; a brief inversion at load onset is sensor lag during
+  the steepest part of the ramp, not a bug.
+- In the box, `journalctl -k` has no journal and `dmesg` is restricted — the
+  MCE check degrades to "unavailable". Run on the host for the real check.
+- `mprime` is unfree and **not** a declared dependency: soak/full use it only
+  if already on PATH (`--engine auto`), else stress-ng. Its output lands in
+  the raw dir; check `prime95.txt` for completed rounds.
+- No fan control (the `asus` hwmon exposes none), no EPP/frequency writes, no
+  services or daemons — the harness touches nothing but its own result files.

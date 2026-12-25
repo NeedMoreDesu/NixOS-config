@@ -68,6 +68,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [agent browser](docs/agent-browser.md) | Dedicated CDP Chromium, `ab`, skill copy. |
 | [sandbox](docs/sandbox.md) | `box` project/system modes, pasta network, secrets. |
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
+| [cpu](docs/cpu.md) | `cpu-bench` harness: Curve Optimizer A/B — sustained all-core load with Tctl/watt/clock sampling, stability checks, stock baseline. |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
