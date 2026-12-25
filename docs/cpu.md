@@ -107,8 +107,20 @@ Recorded 2026-12-25, stock BIOS (no CO offset), `min` mode, label `stock`:
 
 Rep-to-rep spread <0.2 %. 0 verify failures, 0 MCE/EDAC lines. Under the
 60 s all-core load Tccd1 spikes first (41→80 °C in 0.5 s) and Tctl lags ~1 s
-before peaking — max Tctl is the headline number. Soak baseline: pending
-(first run in progress at time of writing).
+before peaking — max Tctl is the headline number.
+
+Soak baseline, same day, label `stock`, 30 min:
+
+| test | threads | wall | max Tctl | max Tccd1 | status |
+| --- | --- | --- | --- | --- | --- |
+| stress-ng `--cpu 16 --verify` | 16 | 1800 s | **85.1 °C** | 87.6 °C | ok |
+
+0 verify failures over 30 min, 0 MCE/EDAC lines. Note the run-to-run
+temperature spread: the same load peaked at 89.2 °C (Tctl) in the 60 s run
+but 85.1 °C in the 30 min run — ~4 °C of ambient/hysteresis noise. The
+"keep −20 if ≥5 °C cooler" threshold is therefore near the noise floor:
+compare same-mode runs and prefer two runs per label before believing a
+small delta.
 
 ## Caveats
 

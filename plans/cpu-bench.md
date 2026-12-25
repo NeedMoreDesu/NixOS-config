@@ -1,10 +1,10 @@
 # CPU bench harness for Curve Optimizer / thermal checks
 
 Status: **in progress** (2026-12-25): harness implemented and packaged;
-baseline `min`/`stock` recorded. Pending: BIOS CO change + comparison run,
-`docs/cpu.md`, plan deletion. This file is transient work state: when the
-script lands, move the durable behavior into `docs/cpu.md` and delete this
-file. Do not treat it as documentation.
+baseline `min` + `soak` / `stock` recorded. Pending: BIOS CO change +
+comparison run, `docs/cpu.md` completion, plan deletion. This file is
+transient work state: when the script lands, move the durable behavior into
+`docs/cpu.md` and delete this file. Do not treat it as documentation.
 
 ## Baseline (recorded 2026-12-25, label `stock`, mode `min`)
 
@@ -14,7 +14,12 @@ file. Do not treat it as documentation.
   49810.88 events/s — run-to-run spread <0.2 %.
 - 0 MCE/EDAC journal lines. powercap `energy_uj` is root-only (0400), so
   joules/W columns are empty for unprivileged runs; temps/clocks/scores work.
+- Soak baseline (same day, 30 min, `--cpu 16 --verify`): max Tctl **85.1 °C**
+  (Tccd1 87.6), 0 verify failures, 0 MCE. Same load peaked at 89.2 in the 60 s
+  run → ~4 °C run-to-run temperature noise; the ≥5 °C keep-threshold is near
+  the noise floor, so compare same-mode runs and prefer two per label.
 - Results: `~/.local/share/cpu-bench/results.tsv` + per-run logs.
+- Docs started in `docs/cpu.md` (2026-12-25); layout + short_summary linked.
 
 ## Background: what "PBO Curve Optimizer −20" means
 
@@ -191,11 +196,12 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
 - [x] Wire `cpu-bench` in `modules/packages.nix` via `replaceVars` +
       `writeShellScriptBin`; add to `environment.systemPackages`.
 - [ ] `shellcheck` the script (passes, 2026-12-25) and run each mode for a
-      short duration (`min` done; `perf`/`soak`/`full` not yet run).
+      short duration (`min` + `soak` done 2026-12-25; `perf`/`full` not yet).
 - [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`
       (p7zip is free in nixpkgs: lgpl2Plus + bsd3).
-- [x] Run `min` with label `stock` (2026-12-25, see Baseline above); still
-      pending: reboot, set CO −20, run `min` + `soak`.
+- [x] Run `min` with label `stock` (2026-12-25, see Baseline above) and the
+      30 min `soak` baseline; still pending: reboot, set CO −20, run `min` +
+      `soak` as `co20`.
 - [ ] Confirm samplers find k10temp/RAPL by name and compute sane watts.
 - [ ] Write `docs/cpu.md`: Tjmax/safety, CO explainer, `cpu-bench` usage/modes,
       interpreting perf/W and temps, mprime caveat.
