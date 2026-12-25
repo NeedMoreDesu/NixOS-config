@@ -92,7 +92,7 @@ long-term docs.
 
 Open: `plans/cpu-bench.md` (harness implemented, `co20` A/B landed — keep −20;
 free-closure verified; `full` mode intentionally skipped — plan ready to
-archive); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
+archive); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending); `plans/radiance-upstream-migration.md` (not implemented — Codeberg nuked the repo over its AI-code ToS ban; new home `git.radiance.stilldeadco.de/radiance/radiance-ro` located and verified, build currently broken on the dead tarball). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
 Qwen4/Radiance batching plan was measured. 1 x 128k at a 13 GiB cap is deployed
 since 2026-12-11: a second slot measured 12-45 % slower on every request for
