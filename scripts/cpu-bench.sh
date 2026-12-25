@@ -81,7 +81,7 @@ $PROG — repeatable CPU/thermal bench (A/B for BIOS Curve Optimizer etc.)
 Usage: $PROG [min|perf|soak|full] [options]
 
 Modes (no mode = min):
-  min    ~2-3 min  60 s all-core stress-ng --verify + 2x (sysbench ST, MT)
+  min    ~2-3 min  60 s all-core stress-ng (--cpu N --verify) + 2x (sysbench ST, MT)
   perf   ~5-8 min  all perf tests, 2 reps each, sampler; no soak
   soak   -t DUR    stability soak only (default 30m), MCE check
   full   ~1-2 h    soak + all perf x2 + per-core light load (2 min/core)
@@ -121,14 +121,14 @@ done
 if [ "$DO_LIST" = 1 ]; then
   cat <<EOF
 Modes:
-  min    ~2-3 min  stress-ng --verify 60s (all-core); 2x sysbench cpu ST + MT
+  min    ~2-3 min  stress-ng --cpu N --verify 60s (all-core); 2x sysbench cpu ST + MT
   perf   ~5-8 min  2 reps each of:
                      sysbench cpu   ST/MT  (events/s)
                      7z b          ST/MT  (MIPS rating)
                      zstd -b19     ST/MT  (compression MB/s, ~10 s window)
                      openssl sha256      ST/MT  (throughput, openssl units)
                      openssl aes-256-gcm ST/MT  (throughput, openssl units)
-  soak   -t DUR    stability soak (stress-ng --verify, or mprime if present)
+  soak   -t DUR    stability soak (stress-ng --cpu N --verify, or mprime if present)
   full             soak + perf x2 + per-core sysbench light load (2 min/core)
 Tests tagged ST run pinned to one CPU (taskset); MT uses -c threads.
 EOF
@@ -420,7 +420,7 @@ run_openssl() { # $1 = algo name, $2 = ST|MT
 
 run_stress() { # $1 = duration, $2 = test name (for RAW file)
   local dur=$1 name=$2 out rc=0
-  out=$("$STRESSNG" --verify "$THREADS" --metrics-brief --timeout "$dur" 2>&1) || rc=$?
+  out=$("$STRESSNG" --cpu "$THREADS" --verify --metrics-brief --timeout "$dur" 2>&1) || rc=$?
   if [ $rc -ne 0 ]; then
     if printf '%s\n' "$out" | grep -qiE 'verify.*fail|failed'; then
       RC=2 # correctness failure: the interesting kind
