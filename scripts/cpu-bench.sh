@@ -125,7 +125,7 @@ Modes:
   perf   ~5-8 min  2 reps each of:
                      sysbench cpu   ST/MT  (events/s)
                      7z b          ST/MT  (MIPS rating)
-                     zstd -b19     ST/MT  (compression MB/s, ~10 s window)
+                     zstd -b19     ST       (compression MB/s, ~10 s window; -b is single-threaded)
                      openssl sha256      ST/MT  (throughput, openssl units)
                      openssl aes-256-gcm ST/MT  (throughput, openssl units)
   soak   -t DUR    stability soak (stress-ng --cpu N --verify, or mprime if present)
@@ -481,7 +481,11 @@ do_perf_tests() { # one rep of every perf test
   for tag in ST MT; do
     name="sysbench-cpu-$tag";  begin_test; run_sysbench "$tag"; printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" "$([ "$tag" = MT ] && echo "$THREADS" || echo 1)" "$SCORE" "$UNIT" "$(status_of "$RC")"
     name="7z-b-$tag";          begin_test; run_7z "$tag";        printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" "$([ "$tag" = MT ] && echo "$THREADS" || echo 1)" "$SCORE" "$UNIT" "$(status_of "$RC")"
-    name="zstd-b19-$tag";      begin_test; run_zstd "$tag";      printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" "$([ "$tag" = MT ] && echo "$THREADS" || echo 1)" "$SCORE" "$UNIT" "$(status_of "$RC")"
+    # zstd -b ignores -T (single-threaded benchmark corpus), so an "MT" run
+    # would just duplicate ST — run zstd ST-only.
+    if [ "$tag" = ST ]; then
+      name="zstd-b19-$tag";      begin_test; run_zstd "$tag";      printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" 1 "$SCORE" "$UNIT" "$(status_of "$RC")"
+    fi
     name="openssl-sha256-$tag";  begin_test; run_openssl sha256 "$tag";      printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" "$([ "$tag" = MT ] && echo "$THREADS" || echo 1)" "$SCORE" "$UNIT" "$(status_of "$RC")"
     name="openssl-aes256gcm-$tag"; begin_test; run_openssl aes-256-gcm "$tag"; printf '%s\n' "$RAW" >"$RAW_OUT_DIR/$name.txt"; end_test "$name" "$([ "$tag" = MT ] && echo "$THREADS" || echo 1)" "$SCORE" "$UNIT" "$(status_of "$RC")"
   done
