@@ -265,7 +265,11 @@ start_sampler() {
       printf '%s,%s,%s,%s,%s\n' "$ts" "$mhz" "$tctl" "$tccd" "$energy" >>"$CSV"
       sleep 0.5
     done
-  ) &
+  ) 9>&- &   # don't leak the lock fd (9) into the sampler or its children:
+             # a lingering grandchild would keep the flock's open file
+             # description alive after the main script exits, making the
+             # next run's `flock -n` fail (seen 2026-12-25: soak refused
+             # right after a min run).
   SAMPLER_PID=$!
 }
 stop_sampler() {
