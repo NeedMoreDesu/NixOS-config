@@ -68,7 +68,7 @@ live session. See [rebuild](docs/rebuild.md) and
 | [agent browser](docs/agent-browser.md) | Dedicated CDP Chromium, `ab`, skill copy. |
 | [sandbox](docs/sandbox.md) | `box` project/system modes, pasta network, secrets. |
 | [packages](docs/packages.md) | System packages, Steam, LLM CLIs, Syncthing. |
-| [cpu](docs/cpu.md) | `cpu-bench` harness: Curve Optimizer A/B — sustained all-core load with Tctl/watt/clock sampling, stability checks, stock baseline. |
+| [cpu](docs/cpu.md) | `cpu-bench` harness: Curve Optimizer A/B — sustained all-core load with Tctl/watt/clock sampling, stability checks. Stock baseline + CO −20 A/B done: **keep −20** (−13–19 °C, AES-NI MT +4.8 % at Tjmax, stable). |
 | [AOC monitor](docs/aoc_agon_monitor.md) | AG326UD DDC/CI reverse engineering; exact Pixel Refresh packet and `i2ctransfer` command. |
 | [embeddings](docs/embeddings.md) | llama.cpp ROCm embedding server (EmbeddingGemma 2 Q8), omni input; activation pending; vLLM/SGLang for video later. |
 | [lfm-vl](docs/lfm-vl.md) | Local LFM2.5-VL-1.6B Q4_K_M vision-language sidecar on 8090, 5k context, `ai on lfm`; no autostart. |
@@ -90,7 +90,8 @@ When a plan lands, move the durable behavior and current state into the matching
 ideas are buried under `plans/bad_ideas/` instead. Don't link plans as
 long-term docs.
 
-Open: `plans/cpu-bench.md` (not implemented); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
+Open: `plans/cpu-bench.md` (harness implemented, `co20` A/B landed — keep −20;
+`full` mode test + closure check pending); `plans/boxxo-services-monitoring.md` (not implemented, open questions pending). The Inkling GPU-headroom plan was
 rejected and moved to `plans/bad_ideas/inkling-gpu-headroom.md`; the
 Qwen4/Radiance batching plan was measured. 1 x 128k at a 13 GiB cap is deployed
 since 2026-12-11: a second slot measured 12-45 % slower on every request for

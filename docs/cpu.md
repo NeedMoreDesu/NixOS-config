@@ -155,6 +155,50 @@ Findings:
 - zstd runs ST-only: `zstd -b` ignores `-T` (single-threaded benchmark
   corpus); 7z b covers MT compression.
 
+## CO −20 result (2026-12-25): keep it
+
+Same suite (`min` + 30 min `soak` + `perf`), same day, label `co20`, after a
+reboot with BIOS Curve Optimizer −20 (all-core). Stock medians of 2 reps vs
+cO −20 medians:
+
+| test | stock | co20 | Δ score | max Tctl stock → co20 |
+| --- | --- | --- | --- | --- |
+| stress-ng all-core 60 s (`min`) | — | — | — | **89.2 → 70.4 °C (−18.8)** |
+| stress-ng `--cpu 16 --verify` 30 min | — | — | — | **85.1 → 72.0 °C (−13.1)**; Tccd1 87.6 → 73.9 |
+| sysbench cpu ST | 6030.97 | 6037.78 events/s | +0.1 % | 46–94 → 50–93 °C |
+| sysbench cpu MT | 49639.21 | 49660.77 events/s | +0.0 % | 70/69 → 60/59 °C |
+| 7z b ST | 7228 | 7418 MIPS | +2.6 % | 54–56 → 51–54 °C |
+| 7z b MT | 81188 | 81208 MIPS | +0.0 % | 81/79 → 66/66 °C |
+| zstd -b19 ST | 4.08 | 4.13 MB/s | +1.2 % | 57–58 → 51 °C |
+| openssl sha256 ST | 2 535 134 | 2 533 194 kB/s | −0.1 % | 56–58 → 50–51 °C |
+| openssl sha256 MT | 30 240 362 | 30 344 271 kB/s | +0.3 % | **93/92 → 80 °C (−13)** |
+| openssl aes-256-gcm ST | 24 132 229 | 24 016 314 kB/s | −0.5 % | 70 → 60 °C |
+| openssl aes-256-gcm MT | 198 946 894 | **208 475 238 kB/s** | **+4.8 %** | 95.2/95.1 → 95.2/95.2 °C (both Tjmax) |
+
+Stability: 0 stress-ng verify failures (60 s + 1800 s), 0 MCE/EDAC lines in
+any of the three runs.
+
+Mechanism check from the samplers: during the 30 min soak the average
+`/proc/cpuinfo` clock is identical stock vs co20 (5200 vs 5202 MHz — the
+all-core boost ceiling is reached either way), so −20 buys **pure thermal
+headroom** under sustained all-core load: 13.1 °C cooler at the same clocks.
+Under the thermally capped tests the freed headroom converts to throughput:
+AES-NI MT — pinned at Tjmax 95.2 °C in every rep of every run — scores
+**+4.8 %** (well above the ≤0.5 % openssl noise floor), and sha256 MT drops
+13 °C (93 → 80 °C) at equal score. 7z MT also runs 15 °C cooler (81 → 66 °C).
+
+Verdict against the keep-thresholds: max Tctl down ≥5 °C — yes (−13 to −19 °C,
+3–5× the ~4 °C run-to-run noise floor); sustained MT scores not lower — yes
+(all within noise except AES MT +4.8 %); stability clean — yes. **Keep CO −20.**
+
+Caveats: one run per mode for `co20` (stock had 2 for `perf`); the deltas that
+matter (temperatures, AES MT) are far outside noise, so a single run settles
+the verdict — but re-run `soak` after any future BIOS change before trusting a
+smaller delta. The `co20` perf run started with a stale 1-min-load warning
+decaying from the soak that immediately preceded it; its rep spreads (<1 %)
+show the tests themselves ran clean. Ambient conditions: same day, hours
+apart, one reboot between — the same caveats as the baseline comparison.
+
 ## Caveats
 
 - **Power needs root.** powercap `energy_uj` is 0400 root, so unprivileged

@@ -1,10 +1,13 @@
 # CPU bench harness for Curve Optimizer / thermal checks
 
 Status: **in progress** (2026-12-25): harness implemented and packaged;
-baseline `min` + `soak` + `perf` / `stock` recorded. Pending: BIOS CO change
-+ comparison run, `docs/cpu.md` completion, plan deletion. This file is
-transient work state: when the script lands, move the durable behavior into
-`docs/cpu.md` and delete this file. Do not treat it as documentation.
+baseline `min` + `soak` + `perf` / `stock` recorded; **`co20` A/B done
+(min + soak + perf after BIOS CO −20 reboot) — verdict: keep −20**, recorded
+in `docs/cpu.md`. Harness fix committed: sampler no longer leaks the lock fd
+(`47d40f2`, found by a real min→soak collision). Pending: `full` mode test,
+free-closure check, then plan deletion. This file is transient work state:
+when the script lands, move the durable behavior into `docs/cpu.md` and
+delete this file. Do not treat it as documentation.
 
 ## Baseline (recorded 2026-12-25, label `stock`, mode `min`)
 
@@ -208,9 +211,18 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
 - [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`
       (p7zip is free in nixpkgs: lgpl2Plus + bsd3).
 - [x] Run `min` with label `stock` (2026-12-25, see Baseline above) and the
-      30 min `soak` baseline; still pending: reboot, set CO −20, run `min` +
-      `soak` as `co20`.
+      30 min `soak` baseline; **`co20` done 2026-12-25**: reboot with BIOS CO
+      −20, then `min` + 30 min `soak` + `perf` as `co20`. Verdict: **keep
+      −20** — max Tctl −13 to −19 °C (soak 85.1→72.0, 60 s run 89.2→70.4),
+      all scores within noise except AES-NI MT **+4.8 %** at the same Tjmax
+      cap, 0 verify failures / 0 MCE. Full table + mechanism (soak clocks
+      identical 5200→5202 MHz → pure headroom) in `docs/cpu.md`.
+      Found + fixed en route: sampler subshell inherited the flock fd, so a
+      lingering grandchild could make the next consecutive run refuse
+      (commit `47d40f2`).
 - [ ] Confirm samplers find k10temp/RAPL by name and compute sane watts.
+      (k10temp confirmed found-by-name in all four runs; RAPL counter found
+      but 0400 root → watts still unverified; needs a root run or udev rule.)
 - [ ] Write `docs/cpu.md`: Tjmax/safety, CO explainer, `cpu-bench` usage/modes,
       interpreting perf/W and temps, mprime caveat.
 - [ ] Update `docs/layout.md` (`scripts/cpu-bench.sh`, new docs page) and the
