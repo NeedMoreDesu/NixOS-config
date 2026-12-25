@@ -1,4 +1,19 @@
-{ config, pkgs, pi-radiance-vision, ... }:
+{ config, pkgs, lib, pi-radiance-vision, ... }:
+let
+  # agent-browser ships SKILL.md trees inside the CLI package. The version-
+  # matched core skill (which lists the specialized skills) is copied into the
+  # user-level Agent Skills dir (~/.agents/skills) that pi discovers — the same
+  # portable location that serves opencode's copy in home/opencode.nix. Real
+  # files, not store symlinks.
+  agentBrowserSkills = [ "core" ];
+
+  # Copy trees and record what was installed in ~/.nix_update_paths, so the
+  # next activation removes stale copies first. See scripts/nix-copy-tree.sh.
+  nixCopyTree = pkgs.writeShellScriptBin "nix-copy-tree" ''
+    export PATH=${pkgs.coreutils}/bin:$PATH
+    ${builtins.readFile ../scripts/nix-copy-tree.sh}
+  '';
+in
 {
   # Pi model catalog for the local Qwen4/Radiance (8092) and
   # Muse-Glimmer/llama.cpp (8093) services. assets/pi/models.json is policy;
@@ -63,6 +78,26 @@
   # force: a hand-created vision-bin.ts (made during the rename bridge)
   # would otherwise trip the clobber guard.
   home.file.".pi/agent/vision-bin.ts".force = true;
+
+  # agent-browser's core SKILL.md is copied out of the CLI package on every
+  # activation into the user-level Agent Skills dir pi discovers
+  # (~/.agents/skills), mirroring home/opencode.nix's copy for opencode. Same
+  # nix-copy-tree manifest (~/.nix_update_paths), keyed by dest-root+tag+name,
+  # so this and the opencode install coexist. Specialized skills stay
+  # runtime-only — core's SKILL.md lists them, fetched with
+  # `agent-browser skills get`. pi loads the skill lazily: name + description
+  # go into the system prompt at startup, the full SKILL.md is read only when
+  # a task matches (or via /skill:core).
+  home.activation.agent-browser-user-skills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    ${nixCopyTree}/bin/nix-copy-tree \
+      "$HOME/.nix_update_paths" \
+      "$HOME/.agents/skills" \
+      agent-browser \
+      ${lib.escapeShellArgs (lib.concatMap (name: [
+        "agent-browser-${name}"
+        "${pkgs.agent-browser}/skill-data/${name}"
+      ]) agentBrowserSkills)}
+  '';
 
   home.packages = [
     pkgs.ffmpeg
