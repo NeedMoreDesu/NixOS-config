@@ -30,7 +30,7 @@
       },
       "models": {
         "qwen4-35b-a3b-iq4r": {
-          "name": "Qwen4-35B-A3B IQ4R-V4 (3 x 128k)",
+          "name": "Qwen4-35B-A3B IQ4R-V4 (1 x 128k)",
           "attachment": true,
           "modalities": {
             "input": [ "text", "image" ],
