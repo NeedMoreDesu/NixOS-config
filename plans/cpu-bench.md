@@ -1,8 +1,20 @@
 # CPU bench harness for Curve Optimizer / thermal checks
 
-Status: **not implemented** (2026-11-25). This file is transient work state:
-when the script lands, move the durable behavior into `docs/cpu.md` and delete
-this file. Do not treat it as documentation.
+Status: **in progress** (2026-12-25): harness implemented and packaged;
+baseline `min`/`stock` recorded. Pending: BIOS CO change + comparison run,
+`docs/cpu.md`, plan deletion. This file is transient work state: when the
+script lands, move the durable behavior into `docs/cpu.md` and delete this
+file. Do not treat it as documentation.
+
+## Baseline (recorded 2026-12-25, label `stock`, mode `min`)
+
+- stress-ng all-core (`--cpu 16 --verify`) 60 s: max Tctl **89.2 °C**, no
+  verify failures; Tccd1 spikes first (41→80 °C in 0.5 s), Tctl lags ~1 s.
+- sysbench cpu ST: 6052.75 / 6057.91 events/s (reps); MT: 49741.04 /
+  49810.88 events/s — run-to-run spread <0.2 %.
+- 0 MCE/EDAC journal lines. powercap `energy_uj` is root-only (0400), so
+  joules/W columns are empty for unprivileged runs; temps/clocks/scores work.
+- Results: `~/.local/share/cpu-bench/results.tsv` + per-run logs.
 
 ## Background: what "PBO Curve Optimizer −20" means
 
@@ -87,7 +99,7 @@ work. It is worse in breadth:
 
 | Mode | Default time | Contents |
 | --- | --- | --- |
-| `min` | ~2–3 min | 60 s all-core `stress-ng --verify`, 2× sysbench ST + 2× MT, sampler |
+| `min` | ~2–3 min | 60 s all-core `stress-ng --cpu N --verify`, 2× sysbench ST + 2× MT, sampler |
 | `perf` | ~5–8 min | all perf tests, 2 reps each, sampler; no soak |
 | `soak` | 30 min (`-t`) | stability soak only (stress-ng; mprime if available), sampler, MCE check |
 | `full` | ~45–60 min | `soak` + all perf ×2 + per-core light load (8×2 min) |
@@ -113,8 +125,10 @@ cpu-bench [min|perf|soak|full] [options]
 
 - `sysbench cpu --threads=N --time=10` (integer prime sieve): ST and MT.
 - `7z b -mmt=N` (compress/decompress, memory-sensitive): ST and MT.
-- `zstd -b19 -T N` on a cached ~128 MiB file in `~/.cache/cpu-bench/input`
-  (generated once from `/dev/urandom`): ST and MT.
+- `zstd -b19 -T N` (zstd's own built-in benchmark corpus, looped in a ~10 s
+  window for a stable score): ST and MT. (The earlier idea of a cached 128 MiB
+  `/dev/urandom` input was dropped: random data is incompressible and makes the
+  test I/O-bound, and `-b` mode ignores stdin anyway.)
 - `openssl speed -seconds 5 -multi N sha256` and `aes-256-gcm`: ST and MT.
 - `sysbench memory --threads=N` (full mode only).
 - `--real-cmd` (optional): same wall-clock + energy treatment as the rest.
@@ -125,7 +139,10 @@ Reps: 2, interleaved per test where possible; report median. ST always under
 ### Measurements
 
 Background sampler (one shell loop, 0.5 s period) writes CSV:
-`ts, Tctl_mC, tccd1_mC, package_energy_uJ`.
+`ts, mhz_avg, Tctl_mC, tccd1_mC, package_energy_uJ`.
+
+- `mhz_avg` = mean `/proc/cpuinfo` clock; always available, used as the
+  sustained-clock column when turbostat (root-only) is not usable.
 
 - Tctl/Tccd1 from `k10temp` via `/sys/class/hwmon`; find by `name`, never by
   index.
@@ -168,12 +185,17 @@ Compare **label vs label** (e.g. `stock` vs `co20`) at similar ambient temp:
 
 ## Implementation checklist
 
-- [ ] Add `scripts/cpu-bench.sh` with modes, CLI, sampler, parsers, result TSV.
-- [ ] Wire `cpu-bench` in `modules/packages.nix` via `replaceVars` +
+- [x] Add `scripts/cpu-bench.sh` with modes, CLI, sampler, parsers, result TSV.
+      (2026-12-25; `--verify` is a stress-ng *flag*, all-core load is
+      `--cpu N --verify`.)
+- [x] Wire `cpu-bench` in `modules/packages.nix` via `replaceVars` +
       `writeShellScriptBin`; add to `environment.systemPackages`.
-- [ ] `shellcheck` the script and run each mode for a short duration.
-- [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`.
-- [ ] Run `min` with label `stock`; reboot, set CO −20, run `min` + `soak`.
+- [ ] `shellcheck` the script (passes, 2026-12-25) and run each mode for a
+      short duration (`min` done; `perf`/`soak`/`full` not yet run).
+- [ ] Verify free-tools-only closure (`nix path-info`); confirm no `mprime`
+      (p7zip is free in nixpkgs: lgpl2Plus + bsd3).
+- [x] Run `min` with label `stock` (2026-12-25, see Baseline above); still
+      pending: reboot, set CO −20, run `min` + `soak`.
 - [ ] Confirm samplers find k10temp/RAPL by name and compute sane watts.
 - [ ] Write `docs/cpu.md`: Tjmax/safety, CO explainer, `cpu-bench` usage/modes,
       interpreting perf/W and temps, mprime caveat.

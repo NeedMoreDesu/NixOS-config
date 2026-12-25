@@ -22,6 +22,25 @@ let
   agentBrowser = pkgs.writeShellScriptBin "agent-browser" ''
     exec ${pkgs.bash}/bin/bash ${agentBrowserScript} "$@"
   '';
+  # cpu-bench: repeatable CPU/thermal A/B harness for BIOS Curve Optimizer
+  # checks (scripts/cpu-bench.sh; design in plans/cpu-bench.md). replaceVars
+  # injects the tool store paths; anything not injected falls back to $PATH.
+  cpuBenchScript = pkgs.replaceVars ../scripts/cpu-bench.sh {
+    stress_ng = "${pkgs.stress-ng}/bin/stress-ng";
+    sysbench = "${pkgs.sysbench}/bin/sysbench";
+    "7z" = "${pkgs.p7zip}/bin/7z";
+    zstd = "${pkgs.zstd}/bin/zstd";
+    openssl = "${pkgs.openssl}/bin/openssl";
+    taskset = "${pkgs.util-linux}/bin/taskset";
+    flock = "${pkgs.util-linux}/bin/flock";
+    turbostat = "${pkgs.linuxPackages.turbostat}/bin/turbostat";
+    cpupower = "${pkgs.linuxPackages.cpupower}/bin/cpupower";
+    ras_mc_ctl = "${pkgs.rasdaemon}/bin/ras-mc-ctl";
+    sensors = "${pkgs.lm_sensors}/bin/sensors";
+  };
+  cpuBench = pkgs.writeShellScriptBin "cpu-bench" ''
+    exec ${pkgs.bash}/bin/bash ${cpuBenchScript} "$@"
+  '';
   # In-box TTY resize watcher. bwrap --new-session detaches the boxed
   # command from the PTY's foreground pgrp, so TUIs miss SIGWINCH; box.sh
   # wraps interactive commands with this helper.
@@ -114,6 +133,9 @@ in
     chromium
     agentBrowser
     agentChrome
+    # Repeatable CPU/thermal bench (A/B for Curve Optimizer, sustained-clock
+    # and perf/W checks). See docs/cpu.md once the plan in plans/ lands.
+    cpuBench
     # Namespace sandboxes for agent sessions (`box`, defined in
     # shell/box.sh): project mode mounts only runtime dirs + $PWD +
     # a random /tmp; -s/--system mounts / read-only plus a home allowlist.
