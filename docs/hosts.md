@@ -38,8 +38,12 @@ itself.
 **Tailscale** is enabled here too (`services.tailscale.enable` +
 `openFirewall`), but as a plain **client**: no IP forwarding, no advertised
 routes or subnets (`useRoutingFeatures` left at `"none"`). boxxo stays the
-exit node; to borrow it from the desktop, `sudo tailscale up
---exit-node=boxxo` ad hoc. Auth is one-time after the first switch:
+exit node; to borrow it from the desktop, `shell/vpn.sh` (sourced by
+`hosts/nixos/bashrc.sh` only) wraps it as `vpn on` / `vpn off` —
+`vpn on` is `sudo tailscale up --exit-node=boxxo
+--exit-node-allow-lan-access`, `vpn off` clears it, bare `vpn` shows status.
+Ad hoc, not declarative: the choice lives in `/var/lib/tailscale/` and
+nothing here resets it. Auth is one-time after the first switch:
 `sudo tailscale up`; the node key lives in `/var/lib/tailscale/` and
 survives reboots and rebuilds.
 
