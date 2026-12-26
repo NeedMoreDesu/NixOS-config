@@ -41,7 +41,10 @@ routes or subnets (`useRoutingFeatures` left at `"none"`). boxxo stays the
 exit node; to borrow it from the desktop, `shell/vpn.sh` (sourced by
 `hosts/nixos/bashrc.sh` only) wraps it as `vpn on` / `vpn off` —
 `vpn on` is `sudo tailscale up --exit-node=boxxo
---exit-node-allow-lan-access`, `vpn off` clears it, bare `vpn` shows status.
+--exit-node-allow-lan-access`, `vpn off` clears it. Bare `vpn` reports the
+selected exit node and prints the peer table; it reads the daemon prefs for
+that, because `tailscale status` only marks peers that *offer* an exit node
+and never says which one is selected.
 Ad hoc, not declarative: the choice lives in `/var/lib/tailscale/` and
 nothing here resets it. Auth is one-time after the first switch:
 `sudo tailscale up`; the node key lives in `/var/lib/tailscale/` and
