@@ -25,10 +25,10 @@
 vpn() {
   case "${1:-status}" in
     on)
-      sudo tailscale up --exit-node="${2:-boxxo}" --exit-node-allow-lan-access
+      sudo tailscale up --exit-node="${2:-boxxo}" --exit-node-allow-lan-access=true
       ;;
     off)
-      sudo tailscale up --exit-node=
+      sudo tailscale up --exit-node="" --exit-node-allow-lan-access=false
       ;;
     status)
       _vpn_status
