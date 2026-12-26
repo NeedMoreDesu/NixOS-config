@@ -21,9 +21,10 @@ thread — was hit on **2026-12-24**.
   *unauthorized* repos, and several commenters report the repo still loads
   **when logged in**. Do not rely on this — we have no account, the account
   looks locked/removed, and the author is migrating off Codeberg anyway.
-- The reddit thread itself is only reachable via a redlib frontend
-  (`red.artemislena.eu`); reddit hard-blocks this environment (reCAPTCHA +
-  403 on www/old/api/json and via reader proxies).
+- The reddit thread was read directly from reddit.com via agent-browser
+  (the live page loads fine; the reCAPTCHA interstitial seen on a cold
+  session was transient). The redlib mirror `red.artemislena.eu` works as a
+  fallback.
 
 ### The author's new home (the actionable lead)
 
