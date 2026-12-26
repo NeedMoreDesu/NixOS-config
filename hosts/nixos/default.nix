@@ -24,6 +24,34 @@
 
   networking.hostName = "nixos";
 
+  # Tailscale: mesh VPN client, so this desktop gets a stable tailnet identity
+  # and is reachable from anywhere (phone, laptop, boxxo) with no port
+  # forwarding and no public inbound. boxxo runs the same service as an
+  # advertised exit node — see hosts/boxxo/default.nix — but this host is
+  # deliberately a plain client: no IP forwarding, no advertised routes or
+  # subnets (useRoutingFeatures stays at its "none" default, so tailscaled
+  # touches neither sysctl nor the firewall's rp_filter here). Flip it to
+  # "client" only if this machine starts routing *through* an exit node or a
+  # subnet router; "server"/"both" are boxxo's business.
+  #
+  # openFirewall = true because networking.firewall is ON fleet-wide
+  # (modules/networking.nix) and the module's openFirewall defaults to false:
+  # without it our own firewall drops inbound WireGuard (UDP 41641) and
+  # connections degrade to slow DERP relays instead of direct UDP.
+  #
+  # The `tun` kernel module is already loaded by modules/networking.nix, so the
+  # TUN device needs nothing extra, and the module puts the `tailscale` CLI on
+  # PATH for us.
+  #
+  # Auth is a ONE-TIME step after the rebuild: `sudo tailscale up` (browser
+  # login). The node key persists in /var/lib/tailscale/ across reboots and
+  # rebuilds — never run it again. Check with `tailscale status` and
+  # `tailscale ping boxxo`; to route this machine's internet traffic through
+  # boxxo, `sudo tailscale up --exit-node=boxxo` (ad hoc, not declarative —
+  # `--exit-node=` clears it again).
+  services.tailscale.enable = true;
+  services.tailscale.openFirewall = true;
+
   # The local llama.cpp/Radiance services mlock large expert pools so the
   # desktop and opencode cannot evict their model pages. The user manager
   # starts with an 8 MiB memlock limit, so raise it for all user services.

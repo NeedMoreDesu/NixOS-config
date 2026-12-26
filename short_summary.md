@@ -38,7 +38,8 @@ module subset + SSH + Tailscale exit node; see [hosts](docs/hosts.md) and
 [boxxo](docs/boxxo_short_summary.md)); multi-host-ready:
 `nixosConfigurations.<name>` via `mkHost`.
 
-KDE Plasma 6 + SDDM (Wayland), PipeWire, CUPS, NetworkManager, Bluetooth.
+KDE Plasma 6 + SDDM (Wayland), PipeWire, CUPS, NetworkManager, Bluetooth,
+Tailscale (client — boxxo is the exit node; one-time `sudo tailscale up`).
 User `mika`; AI CLIs (`opencode`, `pi`) from numtide's
 `llm-agents.nix`. Emacs config is its own repo: a Prelude fork in
 `~/.emacs.d` (GitHub, auto-cloned by `home/emacs.nix` on first activation).

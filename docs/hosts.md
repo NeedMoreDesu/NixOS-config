@@ -32,7 +32,16 @@
 (see the comment in the file). Hostname lives here, not in
 `modules/networking.nix`. Firewall: on fleet-wide via that module; nixos
 opens nothing explicitly — syncthing's `openDefaultPorts` adds 22000/21027
-by itself.
+and Tailscale's `openFirewall` adds its WireGuard port (UDP 41641) by
+itself.
+
+**Tailscale** is enabled here too (`services.tailscale.enable` +
+`openFirewall`), but as a plain **client**: no IP forwarding, no advertised
+routes or subnets (`useRoutingFeatures` left at `"none"`). boxxo stays the
+exit node; to borrow it from the desktop, `sudo tailscale up
+--exit-node=boxxo` ad hoc. Auth is one-time after the first switch:
+`sudo tailscale up`; the node key lives in `/var/lib/tailscale/` and
+survives reboots and rebuilds.
 
 ## The second host: `boxxo`
 
