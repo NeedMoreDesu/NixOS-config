@@ -94,7 +94,7 @@ into three directories, all `boxxo:users`:
 | `/data/mika` | `0755` | mika's private area — never shared |
 
 The read/write split is enforced purely by these modes, not inside any daemon,
-so it holds for every transport — FTP, SFTP, sshfs, or local.
+so it holds for every transport — FTP, SFTP, or local.
 
 `/data/public/inbox` is the mountpoint of a **capped 300 GiB** area: a sparse
 ext4 loopback image (`/data/inbox.img`) that a `data-inbox` oneshot mounts and
@@ -116,9 +116,13 @@ No accounts, no passwords — two transports:
   `/home/boxxo/logs/ftp/xferlog` — one line per real upload/download, folder
   browsing never logged. Connection events go to `journalctl -u vsftpd`. From
   the desktop the guest view is `ftp://boxxo.minuet-liberty.ts.net`.
-- **`/data/mika`, plus a writable view of `/data/public` — sshfs**, mounted on
-  the desktop at `/mnt/boxxo-mika` and `/mnt/boxxo-public-wr` (see
-  `hosts/nixos/boxxo-data.nix`), both as `boxxo`.
+- **`/data/mika`, plus a writable view of `/data/public` — SFTP**, reached from
+  the desktop as Dolphin bookmarks: `sftp://boxxo@boxxo/data/mika` and
+  `sftp://boxxo@boxxo/data/public` (the same key-only `boxxo@boxxo` login as
+  `ssh boxxo`). Deliberately no mount: the sshfs mounts these replace made
+  Dolphin "delete" by moving files into a `.Trash-1000` directory on the
+  remote, which the read-only root of `/data/public` then refused; the SFTP KIO
+  slave removes files in place, so no trash directory is ever involved.
 
 ## Verification
 
