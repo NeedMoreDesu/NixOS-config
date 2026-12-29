@@ -422,6 +422,15 @@ in
     # 022 -> files 0644 / dirs 0755, so mika (as boxxo) can read what lands.
     anonymousUmask = "022";
     extraConfig = ''
+      # Deleting/renaming as an anonymous guest. The NixOS module has no option
+      # for this tunable and vsftpd defaults it to NO, so without it a guest may
+      # upload and mkdir but every DELE/RMD/RNFR/RNTO is refused in postlogin.c
+      # before the filesystem is ever consulted. Removal stays bounded by the
+      # modes above (0777 inbox removable, 0755 public root not). All anonymous
+      # sessions share the `ftp` uid, so a guest can remove any file in the
+      # inbox, not just its own - inherent to anonymous FTP; attribution is by
+      # client IP in the xferlog.
+      anon_other_write_enable=YES
       # Transfer log -> its own folder (created by ExecStartPre below).
       # xferlog_std_format=YES is what actually makes vsftpd open the xferlog
       # file at all (the xferlog_fd branch in vsf_log_init); it also selects the
