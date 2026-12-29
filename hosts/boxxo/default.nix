@@ -429,12 +429,19 @@ in
         "guest only" = "yes";
         "vfs objects" = "full_audit";
         "full_audit:prefix" = "%u|%I";
-        # Structural write history: creates, dir makes, deletes, renames.
-        # (Content-only overwrites of an existing file are not separately
-        # logged; add `write`/`open` here if that ever becomes necessary.)
-        "full_audit:success" = "create_file mkdirat unlinkat renameat";
-        # Every failure too — catches guests probing/writing the read-only area.
-        "full_audit:failure" = "all";
+        # File-access history. create_file is the op that fires when a client
+        # opens or creates a file (the SMB2 CREATE path), so it is the "start"
+        # of every read and write; its line carries the access mask and the
+        # create disposition, which together distinguish a read open from a
+        # write. close is the "finish". The per-chunk data transfer (pread /
+        # pwrite) is the "in-progress" noise and is deliberately not logged;
+        # deletes and renames are out of scope here — add unlinkat/renameat
+        # back if that ever matters.
+        "full_audit:success" = "create_file close";
+        # Failures of these same ops (e.g. a guest denied write access).
+        # The previous `all` logged every failed VFS call of every kind —
+        # probes, metadata misses, denied reads — and drowned the trail.
+        "full_audit:failure" = "create_file close";
         "full_audit:syslog" = "false";
       };
     };
