@@ -8,7 +8,7 @@
 # is now split into per-purpose directories on boxxo (see hosts/boxxo/default.nix
 # — data-layout), and only the two we actually want on the desktop are mounted.
 #
-# Why SSHFS + a systemd automount (rather than mounting the SMB share here):
+# Why SSHFS + a systemd automount (rather than using the FTP share here):
 #   * boxxo already runs sshd (key-only) and owns /data; SSH is already there,
 #     already encrypted, and already trusted from this host — no extra daemon,
 #     auth, or firewall rule on the desktop side.
@@ -19,9 +19,9 @@
 #     again, so there's never a stale, hanging mountpoint.
 #   * Both mounts run as `boxxo`, the owner of /data, so this side is fully
 #     read-write. The anonymous guest (read-only) view of /data/public is a
-#     separate thing, served over SMB by boxxo and reached as
-#     smb://boxxo/boxxo-public — the `-wr` suffix here marks this as the
-#     writable/admin view, not the guest one.
+#     separate thing, served over FTP by boxxo and reached as
+#     ftp://boxxo.minuet-liberty.ts.net — the `-wr` suffix here marks this as
+#     the writable/admin view, not the guest one.
 #
 # Identity — the mount unit runs as ROOT (systemd does the mounting), so it
 # cannot lean on mika's ~/.ssh/config or default keys. We therefore supply the
