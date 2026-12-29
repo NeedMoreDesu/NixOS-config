@@ -36,6 +36,24 @@ in
     options = [ "noatime" ];
   };
 
+  # /data is boxxo's data drive, so make it writable by him. ext4 stores
+  # ownership on the filesystem itself and mkfs leaves the root dir root:root,
+  # so this is really a one-time change; the oneshot just re-asserts it every
+  # boot so it survives the fs ever being recreated. Ordered after
+  # local-fs.target so /data is already mounted when it runs — otherwise it
+  # would chown the empty mountpoint dir in the root fs, which the mount then
+  # shadows. Non-recursive: subdirs boxxo creates later inherit his ownership.
+  systemd.services.data-ownership = {
+    description = "Make /data writable by boxxo";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.coreutils}/bin/chown boxxo:users /data";
+    };
+  };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its
