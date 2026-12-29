@@ -81,6 +81,45 @@ as root and uses the directory to stash orphaned inodes after a crash). The
 non-recursive chown deliberately leaves it alone; boxxo never needs to write to
 it.
 
+## What lives on it
+
+`data-layout` (a oneshot ordered after `local-fs.target`,
+`data-ownership.service`, and `systemd-tmpfiles-setup.service`) carves `/data`
+into three directories, all `boxxo:users`:
+
+| Directory | Mode | Purpose |
+| --- | --- | --- |
+| `/data/public` | `0755` | shared drop-box — read-only for guests |
+| `/data/public/inbox` | `0777` | the guest-writable corner of the drop-box |
+| `/data/mika` | `0755` | mika's private area — never shared |
+
+The read/write split is enforced purely by these modes, not inside any daemon,
+so it holds for every transport — FTP, SFTP, sshfs, or local.
+
+`/data/public/inbox` is the mountpoint of a **capped 300 GiB** area: a sparse
+ext4 loopback image (`/data/inbox.img`) that a `data-inbox` oneshot mounts and
+then `chmod 0777`s. The cap *is* the image size; `mke2fs` runs once
+(marker-guarded) and an already-present mount is skipped, so restarts never
+wipe the inbox.
+
+## How it's shared
+
+No accounts, no passwords — two transports:
+
+- **`/data/public` — anonymous FTP, tailnet-only.** Port 21 and the passive
+  range 50000-50100 open on `tailscale0` only, so the Tailscale ACL is the gate
+  and FTP never touches the LAN; Tailscale is WireGuard, so the plaintext
+  payload is already encrypted in transit — the only reason FTP is acceptable
+  here. vsftpd `chroot()`s every anonymous session to `/data/public`, so a guest
+  can't reach `/data/mika`. The Unix guest is `ftp`; attribution is by the
+  client's Tailscale IP, recorded per transfer in
+  `/home/boxxo/logs/ftp/xferlog` — one line per real upload/download, folder
+  browsing never logged. Connection events go to `journalctl -u vsftpd`. From
+  the desktop the guest view is `ftp://boxxo.minuet-liberty.ts.net`.
+- **`/data/mika`, plus a writable view of `/data/public` — sshfs**, mounted on
+  the desktop at `/mnt/boxxo-mika` and `/mnt/boxxo-public-wr` (see
+  `hosts/nixos/boxxo-data.nix`), both as `boxxo`.
+
 ## Verification
 
 ```sh
