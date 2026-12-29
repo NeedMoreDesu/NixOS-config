@@ -58,7 +58,7 @@ in
   #   /data/public        FTP root; read-only for guests (0755, boxxo-owned)
   #   /data/public/inbox  the one writable subdir (guests drop files here, capped below)
   #   /data/mika          mika's private area — never exported over FTP
-  # Owned by boxxo:users so SFTP/sshfs (as boxxo) can manage everything. The
+  # Owned by boxxo:users so SFTP (as boxxo) can manage everything. The
   # guest read/write split is enforced purely by these modes, NOT in vsftpd, so
   # it holds for any transport (FTP, SFTP, local). Ordered after local-fs.target
   # so /data is mounted first — otherwise the dirs would be created in the root
@@ -550,10 +550,6 @@ in
     pciutils
     usbutils
     dig
-    # Remote half of the desktop's sshfs mounts of /data (see
-    # hosts/nixos/boxxo-data.nix). sshfs runs a helper over SSH on the far end,
-    # so the binary must exist here too — sftp alone does not need it.
-    sshfs
   ];
 
   # This option defines the first version of NixOS you have installed on this particular machine,
