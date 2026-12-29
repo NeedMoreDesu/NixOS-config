@@ -50,4 +50,5 @@ page, and the quickest way to confirm the tailnet path works.
 | Config | `hosts/boxxo/default.nix` |
 | Host inventory, first deploy, shell init | [hosts](hosts.md) |
 | Exit node (NordVPN over Tailscale) | [boxxo/exit-node](boxxo/exit-node.md) |
+| Second SSD / `/data` data drive | [boxxo/storage](boxxo/storage.md) |
 | Secrets (not in git) | `/home/boxxo/secrets/` on boxxo |
