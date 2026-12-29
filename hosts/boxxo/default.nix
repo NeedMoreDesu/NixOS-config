@@ -55,18 +55,21 @@ in
   };
 
   # /data layout — three directories under the drive:
-  #   /data/public        SMB share root; read-only for guests (0755, boxxo-owned)
+  #   /data/public        FTP root; read-only for guests (0755, boxxo-owned)
   #   /data/public/inbox  the one writable subdir (guests drop files here, capped below)
-  #   /data/mika          mika's private area — never exported over SMB
+  #   /data/mika          mika's private area — never exported over FTP
   # Owned by boxxo:users so SFTP/sshfs (as boxxo) can manage everything. The
-  # guest read/write split is enforced purely by these modes, NOT in Samba, so
-  # it holds for any transport (SMB, SFTP, local). Ordered after local-fs.target
+  # guest read/write split is enforced purely by these modes, NOT in vsftpd, so
+  # it holds for any transport (FTP, SFTP, local). Ordered after local-fs.target
   # so /data is mounted first — otherwise the dirs would be created in the root
-  # fs and the mount would shadow them.
+  # fs and the mount would shadow them. Also after systemd-tmpfiles-setup: the
+  # vsftpd module drops a tmpfiles rule making /data/public 0555 ftp:ftp, and
+  # install -d re-asserts 0755 boxxo:users on an existing dir, so running last
+  # here is what keeps boxxo the owner.
   systemd.services.data-layout = {
     description = "Lay out /data (public, public/inbox, mika)";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" "data-ownership.service" ];
+    after = [ "local-fs.target" "data-ownership.service" "systemd-tmpfiles-setup.service" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -89,9 +92,9 @@ in
   # 300 GiB. mkfs runs once (marker-guarded) — re-running it would wipe the
   # inbox. The mount is skipped if already present, so restarts are safe.
   #
-  # 0777 on the mounted root lets any tailnet guest (nobody) drop files; files
-  # they create are owned by nobody, which is fine — attribution is by client IP
-  # in the Samba audit log below, not by Unix ownership.
+  # 0777 on the mounted root lets any tailnet guest (ftp) drop files; files
+  # they create are owned by ftp, which is fine — attribution is by client IP
+  # in the FTP xferlog below, not by Unix ownership.
   systemd.services.data-inbox = {
     description = "Capped (300 GiB) loopback inbox at /data/public/inbox";
     wantedBy = [ "multi-user.target" ];
@@ -114,7 +117,7 @@ in
         fi
         # Mount if not already mounted (idempotent across restarts/reboots).
         mountpoint -q "$mnt" || mount -o loop "$img" "$mnt"
-        # Writable by the guest account (nobody); dropped files land owned by nobody.
+        # Writable by the guest account (ftp); dropped files land owned by ftp.
         chmod 0777 "$mnt"
       '';
     };
@@ -147,14 +150,18 @@ in
   # Tailscale's WireGuard port via openFirewall. Outbound unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 80 ];
 
-  # SMB (445) is opened on the Tailscale interface ONLY — never on the physical
-  # NIC. "All who can see the server" means every tailnet peer that can reach
-  # boxxo's Tailscale IP; the tailnet ACL (configured in the admin console,
-  # outside this repo) is the access gate. On the LAN, 445 stays closed because
-  # it is not in allowedTCPPorts above. This is the per-interface form rather
-  # than services.samba.openFirewall, which would open 139/445/137/138 on every
-  # interface (i.e. onto the LAN too).
-  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 445 ];
+  # FTP (21/tcp control + the passive data range) is opened on the Tailscale
+  # interface ONLY — never on the physical NIC. FTP is plaintext, so this is the
+  # one place that matters: only the WireGuard-encrypted tailnet hop protects
+  # it, and the tailnet ACL (configured in the admin console, outside this repo)
+  # is the access gate. On the LAN, 21 stays closed because it is not in
+  # allowedTCPPorts above. vsftpd has no openFirewall option, so the control
+  # port and the passive range (pinned in the extraConfig below) are opened
+  # here, per-interface — data connections then ride the tailnet too.
+  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 21 ];
+  networking.firewall.interfaces."tailscale0".allowedTCPPortRanges = [
+    { from = 50000; to = 50100; }
+  ];
 
   # Tailscale: mesh VPN so this headless box is reachable from anywhere —
   # the whole point of a remote-access VPN on a server with no GUI and no
@@ -380,83 +387,69 @@ in
     };
   };
 
-  # Where the Samba per-file-write audit trail lands (see full_audit below).
-  # Created boxxo-owned so mika can read/manage the logs; smbd (root) writes the
-  # file itself. NixOS's samba module only creates /var/log/samba, not this.
-  systemd.tmpfiles.rules = [ "d /home/boxxo/logs/smb 0755 boxxo users -" ];
-
-  # Samba: serve /data/public to anyone on the tailnet as an anonymous (guest)
-  # SMB share — no SMB accounts, no passwords. The tailnet ACL is the gate; the
-  # Unix guest account is `nobody`. Read/write is NOT enforced here but by the
-  # filesystem modes set in data-layout above (public = 0755 read-only for
-  # nobody, inbox = 0777 writable), so the split holds for every transport.
+  # FTP: serve /data/public to anyone on the tailnet as an anonymous guest —
+  # no FTP accounts, no passwords. The tailnet ACL is the gate; the Unix guest
+  # account is `ftp`. Read/write is NOT enforced here but by the filesystem
+  # modes above (public = 0755 read-only for ftp via data-layout; inbox =
+  # 0777 writable via data-inbox's chmod on the mounted image), so the split
+  # holds for every transport.
   #
-  #   guest ok / guest only / map to guest  -> anonymous tailnet clients land as
-  #                                            `nobody` with no credential prompt
-  #   read only = no                        -> Samba allows writes; the fs modes
-  #                                            are what actually block them outside inbox/
-  #   vfs objects = full_audit              -> per-file-write history (below)
+  # vsftpd chroot()s every anonymous session to anon_root (=/data/public) — the
+  # anon login path sets do_chroot=1 and chroots to anon_root before dropping to
+  # the ftp user — so a guest cannot wander up into /data/mika no matter what
+  # the modes on /data itself allow. The private area stays private.
   #
-  # full_audit has no "write to this file" option of its own — it logs to syslog
-  # by default. Two knobs together redirect it to a file: `full_audit:syslog =
-  # false` makes it emit debug-level messages instead of syslog(3), and the
-  # global `log level = 1 full_audit:1@<file>` routes those messages to
-  # /home/boxxo/logs/smb/full_audit.log (the `module:level@path` syntax is
-  # documented in smb.conf(5)). The prefix %u|%I stamps each line with the user
-  # (nobody) and the client's Tailscale IP — the IP is the real attribution.
-  services.samba = {
+  # Logging is deliberately quiet and lands in its own folder:
+  #   * The xferlog records ONE line per actual upload/download, stamped with
+  #     the client's Tailscale IP (the real attribution — the wuftpd format in
+  #     logging.c carries the remote IP). Directory browsing (LIST/NLST) is not
+  #     a transfer and is never logged, so "open a folder a few times + drop one
+  #     file" is a single-digit trail — versus the 300+ line Samba full_audit
+  #     firehose this replaces.
+  #   * log_ftp_protocol stays OFF (the default): it would log every FTP
+  #     command, which is exactly the noise being avoided.
+  #   * Connection/login events still go to syslog (the module hardcodes
+  #     syslog_enable=YES); read them with `journalctl -u vsftpd`.
+  services.vsftpd = {
     enable = true;
-    # Guest-only share, reached by hostname/IP over Tailscale: no NetBIOS
-    # browsing (nmbd) and no AD/domain integration (winbindd). Both default to
-    # enabled; disabling them drops two daemons that have nothing to do here
-    # (winbindd would otherwise idle-log about a nonexistent domain controller).
-    nmbd.enable = false;
-    winbindd.enable = false;
-    settings = {
-      global = {
-        security = "user";
-        "map to guest" = "Bad User";
-        "guest account" = "nobody";
-        "invalid users" = [ "root" ];
-        "log level" = "1 full_audit:1@/home/boxxo/logs/smb/full_audit.log";
-      };
-      "boxxo-public" = {
-        comment = "boxxo public drop-box";
-        path = "/data/public";
-        "read only" = "no";
-        "browseable" = "yes";
-        "guest ok" = "yes";
-        "guest only" = "yes";
-        "vfs objects" = "full_audit";
-        "full_audit:prefix" = "%u|%I";
-        # File-access history. create_file is the op that fires when a client
-        # opens or creates a file (the SMB2 CREATE path), so it is the "start"
-        # of every read and write; its line carries the access mask and the
-        # create disposition, which together distinguish a read open from a
-        # write. close is the "finish". The per-chunk data transfer (pread /
-        # pwrite) is the "in-progress" noise and is deliberately not logged;
-        # deletes and renames are out of scope here — add unlinkat/renameat
-        # back if that ever matters.
-        "full_audit:success" = "create_file close";
-        # Failures of these same ops (e.g. a guest denied write access).
-        # The previous `all` logged every failed VFS call of every kind —
-        # probes, metadata misses, denied reads — and drowned the trail.
-        "full_audit:failure" = "create_file close";
-        "full_audit:syslog" = "false";
-      };
-    };
+    anonymousUser = true;
+    anonymousUserNoPassword = true;      # no_anon_password: no credential prompt
+    anonymousUserHome = "/data/public";  # anon_root + the chroot() jail
+    anonymousUploadEnable = true;        # anon_upload_enable
+    anonymousMkdirEnable = true;         # anon_mkdir_write_enable (subdirs in inbox)
+    writeEnable = true;                  # write_enable: gates ALL write activity
+    # The module default (077) would make uploads 0600 — unreadable by boxxo.
+    # 022 -> files 0644 / dirs 0755, so mika (as boxxo) can read what lands.
+    anonymousUmask = "022";
+    extraConfig = ''
+      # Transfer log -> its own folder (created by ExecStartPre below).
+      # xferlog_std_format=YES is what actually makes vsftpd open the xferlog
+      # file at all (the xferlog_fd branch in vsf_log_init); it also selects the
+      # wuftpd format, which carries the client IP. The file is opened O_APPEND,
+      # so restarts append rather than wipe it.
+      xferlog_enable=YES
+      xferlog_file=/home/boxxo/logs/ftp/xferlog
+      xferlog_std_format=YES
+      # Passive mode: the module opens no firewall ports and vsftpd's default
+      # passive range is min=5001/max=0, so pin an explicit range and open the
+      # same range on tailscale0 above. Data connections then ride the tailnet.
+      pasv_enable=YES
+      pasv_min_port=50000
+      pasv_max_port=50100
+    '';
   };
 
-  # smbd opens the full_audit log file at startup but has no ordering
-  # dependency on systemd-tmpfiles-setup (it only waits for network), and the
-  # tmpfiles `d` rule above does not reliably create the intermediate
-  # /home/boxxo/logs. Without the directory smbd logs "reopen_one_log: Unable
-  # to open new log file ... No such file or directory" and the audit trail is
-  # silently lost. Create it — plus any missing parents — right before smbd
-  # starts, so the log always opens.
-  systemd.services.samba-smbd.serviceConfig.ExecStartPre =
-    pkgs.writeShellScript "smbd-audit-logdir" ''
-      ${pkgs.coreutils}/bin/install -d -m 0755 -o boxxo -g users /home/boxxo/logs/smb
+  # vsftpd opens the xferlog per-session as ROOT (vsf_log_init runs in the
+  # forked child before privileges drop to ftp), and the fd is inherited — so
+  # the file must pre-exist with boxxo ownership, or the first client to
+  # transfer would create it root:root 0600 and mika could never read it.
+  # touch never truncates, so restarts don't wipe the trail.
+  systemd.services.vsftpd.serviceConfig.ExecStartPre =
+    pkgs.writeShellScript "vsftpd-xferlog" ''
+      ${pkgs.coreutils}/bin/install -d -m 0755 -o boxxo -g users /home/boxxo/logs /home/boxxo/logs/ftp
+      ${pkgs.coreutils}/bin/touch /home/boxxo/logs/ftp/xferlog
+      ${pkgs.coreutils}/bin/chmod 0600 /home/boxxo/logs/ftp/xferlog
+      ${pkgs.coreutils}/bin/chown boxxo:users /home/boxxo/logs/ftp/xferlog
     '';
 
   users.users.boxxo = {
