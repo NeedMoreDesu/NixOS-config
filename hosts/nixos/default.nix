@@ -1,7 +1,6 @@
 {
   imports = [
     ./hardware-configuration.nix
-    ./boxxo-data.nix
     ./kscreen.nix
     ./monitor.nix
     ../../modules/audio.nix
