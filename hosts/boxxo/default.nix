@@ -23,6 +23,19 @@ in
     ../../modules/nix.nix
   ];
 
+  # Second SSD — Kingston SNV3S4000G (3.6 TiB), a plain Linux data drive.
+  # It arrived as a leftover NTFS "D:" partition from a Windows machine; on
+  # 2026-12-29 it was wiped, re-partitioned (GPT, one whole-disk partition)
+  # and formatted ext4 (label "data"). No encryption on purpose: the key
+  # would have to sit on this same always-on server anyway, so LUKS would add
+  # friction without adding real protection. `noatime` skips access-time
+  # writes — this is a data store, not something that needs atime semantics.
+  fileSystems."/data" = {
+    device = "/dev/disk/by-uuid/a5be6724-0e74-47e9-8763-da275ceca582";
+    fsType = "ext4";
+    options = [ "noatime" ];
+  };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its
