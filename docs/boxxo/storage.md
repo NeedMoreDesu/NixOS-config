@@ -2,12 +2,9 @@
 
 boxxo's second disk — a **Kingston SNV3S4000G** NVMe (nominally 4 TB, 3.6 TiB
 usable) — is mounted at `/data` as a plain, unencrypted ext4 data drive owned by
-the `boxxo` user. It's bulk storage; nothing bootable lives on it.
-
-The drive arrived from a Windows machine as NTFS with a leftover 16 MiB
-`msftres` partition. It was wiped and re-laid out as a single Linux-filesystem
-partition — the simplest "linux-style" drive: the whole disk is one ext4
-filesystem, no boot bits, no reschedules.
+the `boxxo` user. It's bulk storage; nothing bootable lives on it. The whole
+disk is a single ext4 filesystem: one GPT partition filling the drive, no boot
+bits, no reschedules — the simplest "linux-style" data-drive layout.
 
 ## Layout
 
@@ -52,9 +49,9 @@ fileSystems."/data" = {
 
 ## Ownership: writable by `boxxo`
 
-ext4 records ownership on the filesystem itself, and `mkfs.ext4` leaves the root
-directory `root:root` — so a freshly made drive is *not* writable by `boxxo`. A
-oneshot service re-asserts ownership on every boot:
+ext4 records ownership on the filesystem itself, and a fresh `mkfs.ext4` leaves
+the root directory `root:root` — so the drive isn't writable by `boxxo` out of
+the box. A oneshot service re-asserts ownership on every boot:
 
 ```nix
 systemd.services.data-ownership = {
@@ -77,27 +74,12 @@ systemd.services.data-ownership = {
   `boxxo` creates underneath inherit his ownership, and the service never stomps
   on nested contents.
 - The chown is idempotent and re-runs every boot, so ownership survives the
-  filesystem ever being recreated. In practice it's a one-time change that is
-  re-asserted.
+  filesystem ever being recreated.
 
-## How it was set up
-
-One-time, as root on the booted boxxo system, wiping the Windows NTFS layout:
-
-```sh
-# 1. Erase the old GPT + NTFS signatures, then lay a fresh single-partition GPT.
-#    The `name=` line is what makes sfdisk create one partition filling the disk.
-sudo wipefs -a /dev/nvme0n1
-printf 'label: gpt\nname="data"\n' | sudo sfdisk /dev/nvme0n1
-
-# 2. Clear any residual fs signature on the new partition, then make ext4.
-sudo wipefs -a /dev/nvme0n1p1
-sudo mkfs.ext4 -L data /dev/nvme0n1p1
-```
-
-`sfdisk` (util-linux) is used because `sgdisk`/`parted` aren't installed on the
-stock boxxo system. After this, the `fileSystems` and `data-ownership` entries
-above are committed and applied with a normal rebuild (`nyx`).
+`lost+found` stays `root:root 0700` — that's the ext4/fsck convention (fsck runs
+as root and uses the directory to stash orphaned inodes after a crash). The
+non-recursive chown deliberately leaves it alone; boxxo never needs to write to
+it.
 
 ## Verification
 
