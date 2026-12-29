@@ -440,6 +440,18 @@ in
     };
   };
 
+  # smbd opens the full_audit log file at startup but has no ordering
+  # dependency on systemd-tmpfiles-setup (it only waits for network), and the
+  # tmpfiles `d` rule above does not reliably create the intermediate
+  # /home/boxxo/logs. Without the directory smbd logs "reopen_one_log: Unable
+  # to open new log file ... No such file or directory" and the audit trail is
+  # silently lost. Create it — plus any missing parents — right before smbd
+  # starts, so the log always opens.
+  systemd.services.samba-smbd.serviceConfig.ExecStartPre =
+    pkgs.writeShellScript "smbd-audit-logdir" ''
+      ${pkgs.coreutils}/bin/install -d -m 0755 -o boxxo -g users /home/boxxo/logs/smb
+    '';
+
   users.users.boxxo = {
     isNormalUser = true;
     description = "boxxo";
