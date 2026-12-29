@@ -54,6 +54,72 @@ in
     };
   };
 
+  # /data layout — three directories under the drive:
+  #   /data/public        SMB share root; read-only for guests (0755, boxxo-owned)
+  #   /data/public/inbox  the one writable subdir (guests drop files here, capped below)
+  #   /data/mika          mika's private area — never exported over SMB
+  # Owned by boxxo:users so SFTP/sshfs (as boxxo) can manage everything. The
+  # guest read/write split is enforced purely by these modes, NOT in Samba, so
+  # it holds for any transport (SMB, SFTP, local). Ordered after local-fs.target
+  # so /data is mounted first — otherwise the dirs would be created in the root
+  # fs and the mount would shadow them.
+  systemd.services.data-layout = {
+    description = "Lay out /data (public, public/inbox, mika)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" "data-ownership.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "data-layout" ''
+        set -euo pipefail
+        install -d -o boxxo -g users -m 0755 /data/public /data/mika
+        install -d -o boxxo -g users -m 0755 /data/public/inbox
+      '';
+    };
+  };
+
+  # The inbox is a capped drop area: a 300 GiB ext4 image mounted at
+  # /data/public/inbox. The cap IS the image size. ext4 project quotas would be
+  # the cleaner tool but need the `quota` feature turned on for the live /data
+  # (plus a prjquota remount) — a mount-breaking risk not worth taking on the
+  # one drive that holds everything. A loopback image keeps the limit fully
+  # self-contained, and if it ever fails the blast radius is just the inbox.
+  #
+  # The image is sparse: it consumes real space only as the inbox fills, up to
+  # 300 GiB. mkfs runs once (marker-guarded) — re-running it would wipe the
+  # inbox. The mount is skipped if already present, so restarts are safe.
+  #
+  # 0777 on the mounted root lets any tailnet guest (nobody) drop files; files
+  # they create are owned by nobody, which is fine — attribution is by client IP
+  # in the Samba audit log below, not by Unix ownership.
+  systemd.services.data-inbox = {
+    description = "Capped (300 GiB) loopback inbox at /data/public/inbox";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" "data-layout.service" ];
+    requires = [ "data-layout.service" ];
+    path = [ pkgs.coreutils pkgs.e2fsprogs pkgs.util-linux ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "data-inbox" ''
+        set -euo pipefail
+        img=/data/inbox.img
+        mnt=/data/public/inbox
+        # Sparse 300 GiB backing file, created once.
+        [ -e "$img" ] || truncate -s 300GiB "$img"
+        # Filesystem once; the marker stops a later boot from re-mkfs (a wipe).
+        if [ ! -e /var/lib/data-inbox.mkfs ]; then
+          mke2fs -q -t ext4 -L inbox "$img"
+          touch /var/lib/data-inbox.mkfs
+        fi
+        # Mount if not already mounted (idempotent across restarts/reboots).
+        mountpoint -q "$mnt" || mount -o loop "$img" "$mnt"
+        # Writable by the guest account (nobody); dropped files land owned by nobody.
+        chmod 0777 "$mnt"
+      '';
+    };
+  };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its
@@ -80,6 +146,15 @@ in
   # only as needed: SSH (22/tcp), the boxxo home page (80/tcp, below), plus
   # Tailscale's WireGuard port via openFirewall. Outbound unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 80 ];
+
+  # SMB (445) is opened on the Tailscale interface ONLY — never on the physical
+  # NIC. "All who can see the server" means every tailnet peer that can reach
+  # boxxo's Tailscale IP; the tailnet ACL (configured in the admin console,
+  # outside this repo) is the access gate. On the LAN, 445 stays closed because
+  # it is not in allowedTCPPorts above. This is the per-interface form rather
+  # than services.samba.openFirewall, which would open 139/445/137/138 on every
+  # interface (i.e. onto the LAN too).
+  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 445 ];
 
   # Tailscale: mesh VPN so this headless box is reachable from anywhere —
   # the whole point of a remote-access VPN on a server with no GUI and no
@@ -305,6 +380,66 @@ in
     };
   };
 
+  # Where the Samba per-file-write audit trail lands (see full_audit below).
+  # Created boxxo-owned so mika can read/manage the logs; smbd (root) writes the
+  # file itself. NixOS's samba module only creates /var/log/samba, not this.
+  systemd.tmpfiles.rules = [ "d /home/boxxo/logs/smb 0755 boxxo users -" ];
+
+  # Samba: serve /data/public to anyone on the tailnet as an anonymous (guest)
+  # SMB share — no SMB accounts, no passwords. The tailnet ACL is the gate; the
+  # Unix guest account is `nobody`. Read/write is NOT enforced here but by the
+  # filesystem modes set in data-layout above (public = 0755 read-only for
+  # nobody, inbox = 0777 writable), so the split holds for every transport.
+  #
+  #   guest ok / guest only / map to guest  -> anonymous tailnet clients land as
+  #                                            `nobody` with no credential prompt
+  #   read only = no                        -> Samba allows writes; the fs modes
+  #                                            are what actually block them outside inbox/
+  #   vfs objects = full_audit              -> per-file-write history (below)
+  #
+  # full_audit has no "write to this file" option of its own — it logs to syslog
+  # by default. Two knobs together redirect it to a file: `full_audit:syslog =
+  # false` makes it emit debug-level messages instead of syslog(3), and the
+  # global `log level = 1 full_audit:1@<file>` routes those messages to
+  # /home/boxxo/logs/smb/full_audit.log (the `module:level@path` syntax is
+  # documented in smb.conf(5)). The prefix %u|%I stamps each line with the user
+  # (nobody) and the client's Tailscale IP — the IP is the real attribution.
+  services.samba = {
+    enable = true;
+    # Guest-only share, reached by hostname/IP over Tailscale: no NetBIOS
+    # browsing (nmbd) and no AD/domain integration (winbindd). Both default to
+    # enabled; disabling them drops two daemons that have nothing to do here
+    # (winbindd would otherwise idle-log about a nonexistent domain controller).
+    nmbd.enable = false;
+    winbindd.enable = false;
+    settings = {
+      global = {
+        security = "user";
+        "map to guest" = "Bad User";
+        "guest account" = "nobody";
+        "invalid users" = [ "root" ];
+        "log level" = "1 full_audit:1@/home/boxxo/logs/smb/full_audit.log";
+      };
+      "boxxo-public" = {
+        comment = "boxxo public drop-box";
+        path = "/data/public";
+        "read only" = "no";
+        "browseable" = "yes";
+        "guest ok" = "yes";
+        "guest only" = "yes";
+        "vfs objects" = "full_audit";
+        "full_audit:prefix" = "%u|%I";
+        # Structural write history: creates, dir makes, deletes, renames.
+        # (Content-only overwrites of an existing file are not separately
+        # logged; add `write`/`open` here if that ever becomes necessary.)
+        "full_audit:success" = "create_file mkdirat unlinkat renameat";
+        # Every failure too — catches guests probing/writing the read-only area.
+        "full_audit:failure" = "all";
+        "full_audit:syslog" = "false";
+      };
+    };
+  };
+
   users.users.boxxo = {
     isNormalUser = true;
     description = "boxxo";
@@ -394,6 +529,10 @@ in
     pciutils
     usbutils
     dig
+    # Remote half of the desktop's sshfs mounts of /data (see
+    # hosts/nixos/boxxo-data.nix). sshfs runs a helper over SSH on the far end,
+    # so the binary must exist here too — sftp alone does not need it.
+    sshfs
   ];
 
   # This option defines the first version of NixOS you have installed on this particular machine,
