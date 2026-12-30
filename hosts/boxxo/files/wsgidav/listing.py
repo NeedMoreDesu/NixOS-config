@@ -233,6 +233,10 @@ th{
   text-transform:uppercase; letter-spacing:.05em; padding:.6rem .75rem;
   border-bottom:1px solid var(--border);
 }
+/* Sort headers are links, but must read as part of the header, not as a
+   default-blue hyperlink: inherit the muted header colour, accent on hover. */
+th a{color:inherit; text-decoration:none}
+th a:hover{color:var(--accent)}
 td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
 tbody tr:hover td{background:var(--hover)}
 tbody tr.rowlink{cursor:pointer}
@@ -341,6 +345,9 @@ def _query_flag(qs, key):
 
 # Columns the listing can be sorted by (the ``?sort=`` values).
 SORT_KEYS = ("name", "size", "date")
+# Direction applied when a column is first clicked: alphabetical for names,
+# but biggest-first / newest-first for size and modified.
+SORT_DEFAULT_DIR = {"name": "asc", "size": "desc", "date": "desc"}
 
 
 def _sort_params(qs):
@@ -772,7 +779,7 @@ class Listing:
                 href = _url_with(qs, dir="asc" if desc else "desc")
                 arrow = " ↓" if desc else " ↑"
             else:
-                href = _url_with(qs, sort=column, dir="asc")
+                href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
                 arrow = ""
             cls = f' class="{css}"' if css else ""
             return f'<th{cls}><a href="{href}">{label}{arrow}</a></th>'
