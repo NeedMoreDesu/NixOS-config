@@ -174,9 +174,10 @@ the authenticator. Per request it:
   check the `Destination`, so a file can't be moved into a directory the user
   can't write to. Path traversal (`..`) is rejected as defense in depth.
 
-The 403 **is** the security boundary. The browser listing is filtered to match
-it — an entry the gate would 403 is not rendered at all, so its existence isn't
-leaked either (see [Web interface](#web-interface)). A path under a
+The 403 **is** the security boundary. Listings are filtered to match
+it — both the browser page and the `PROPFIND` responses WebDAV clients
+(Dolphin) receive — so an entry the gate would 403 is not shown at all, and its
+existence isn't leaked either (see [Web interface](#web-interface)). A path under a
 **world-writable** prefix (`public/inbox`) is read-write for *everyone*,
 identified users and unknown devices alike, overriding folder rights.
 
@@ -240,7 +241,9 @@ protocol were kept.
   the gate uses for its 403, against the identity the gate stashed for the
   request. The listing therefore only shows folders you can actually enter and
   never leaks that a denied one exists: `goneweird/` is invisible to everyone
-  but goneweird, and `lost+found` / `inbox.img` are invisible to all. The 403
+  but goneweird, and `lost+found` / `inbox.img` are invisible to all. The same
+  filter is applied to `PROPFIND` responses, so WebDAV clients such as Dolphin
+  get the same filtered set. The 403
   remains the boundary — this only stops *showing* what would be refused.
 - **Dark by default** with a light toggle remembered in `localStorage` (dark is
   the default regardless of OS, not `prefers-color-scheme`).
