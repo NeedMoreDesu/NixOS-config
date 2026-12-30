@@ -137,6 +137,79 @@ in
     };
   };
 
+  # --- WebDAV identity backbone (slice 1) -------------------------------
+  # See plans/boxxo-tailscale-identity-file-access.md. This slice is only the
+  # identity plumbing: seed the user-managed privileges file and keep a
+  # {tailscale_ip -> username} map fresh. Nothing is served yet (that is
+  # slice 2), so it is safe to land on its own.
+  #
+  # Privileges live in a USER-MANAGED /home/boxxo/user_privileges/settings.json
+  # (Q1/Q4): NOT in the flake, NOT git-tracked — the user edits it (and backs
+  # it up) to add people or flip read/write, with no `nyx` rebuild. The flake
+  # ships only a SEED, written only when the file is absent and never
+  # overwritten, so a fresh boxxo starts sane.
+  system.activationScripts.wsgidav-privileges-seed =
+    let
+      seed = pkgs.writeText "user_privileges-settings.json" ''
+        {
+          "mika": {
+            "login": "desudesudesu1919@gmail.com",
+            "folders": { "mika": "rw", "public": "ro" }
+          },
+          "goneweird": {
+            "login": "dev.gone.weird@gmail.com",
+            "folders": { "goneweird": "rw", "public": "ro" }
+          }
+        }
+      '';
+      dir = "/home/boxxo/user_privileges";
+    in
+    lib.stringAfter [ "users" ] ''
+      # Seed the privileges file only if absent — the user owns this file from
+      # here on; a rebuild must never clobber a live one. install -d sets the
+      # directory owner; the [ ! -e ] guard makes the seed idempotent.
+      install -d -o boxxo -g users -m 0755 ${dir}
+      if [ ! -e ${dir}/settings.json ]; then
+        install -m 0644 -o boxxo -g users ${seed} ${dir}/settings.json
+      fi
+    '';
+
+  # {tailscale_ip -> username} map: `tailscale status --json` joined with the
+  # privileges file by hosts/boxxo/files/wsgidav/gen_ipmap.py. The gate
+  # middleware (slice 2) reads this to resolve a request's REMOTE_ADDR to a
+  # username. Runs as root so `tailscale status` can reach the tailscaled
+  # socket; gen_ipmap writes the map 0644 (and creates /run/wsgidav itself) so
+  # the wsgidav service can read it regardless of which user it runs as.
+  # wantedBy gives a map at boot; the timer keeps it fresh for new devices
+  # (Tailscale IPs are stable per device, so in practice this rarely matters).
+  systemd.services.wsgidav-ipmap = {
+    description = "wsgidav Tailscale identity map (IP -> username)";
+    wantedBy = [ "multi-user.target" ];
+    # Run after tailscaled so `tailscale status` has a daemon to talk to on the
+    # first boot; the timer below retries regardless.
+    after = [ "tailscaled.service" ];
+    path = [ pkgs.tailscale ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = pkgs.writeShellScript "wsgidav-ipmap" ''
+        set -euo pipefail
+        ${pkgs.tailscale}/bin/tailscale status --json | \
+          ${pkgs.python3}/bin/python3 ${./files/wsgidav/gen_ipmap.py} \
+            /home/boxxo/user_privileges/settings.json \
+            /run/wsgidav/ip-map.json
+      '';
+    };
+  };
+
+  systemd.timers.wsgidav-ipmap = {
+    description = "Refresh the wsgidav Tailscale identity map";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "1min";
+      OnUnitActiveSec = "5min";
+    };
+  };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its
