@@ -27,7 +27,10 @@ What this page does differently:
   never show a folder the gate would refuse, and never leaks that it exists.
   The 403 remains the security boundary; this only stops *showing* what would
   be denied. Root-only entries (``lost+found``, ``inbox.img``) are not in
-  anyone's folder rules, so they are hidden for everyone.
+  anyone's folder rules, so they are hidden for everyone. The same filter is
+  applied to ``PROPFIND`` responses -- how WebDAV clients such as Dolphin
+  enumerate a share -- so a mounted view never shows entries the HTML view
+  hides either.
 - **Identity hand-off.** The gate stashes the resolved identity in
   ``environ["tailscale.identity"]``; this middleware reads it (no duplicated
   cache or ip→user→folders logic). If it is ever missing the page falls back
@@ -48,13 +51,21 @@ needs the class to be importable and honour the
 """
 
 import logging
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from html import escape
-from urllib.parse import quote, parse_qs
+from urllib.parse import quote, parse_qs, unquote
 
 from tailscale_identity import resolve_permission
 
 logger = logging.getLogger("wsgidav.listing")
+
+# wsgidav serialises PROPFIND multistatus with the "D" prefix bound to the DAV
+# namespace; register it so a re-serialised (filtered) body keeps that prefix.
+ET.register_namespace("D", "DAV:")
+_DAV_RESPONSE = "{DAV:}response"
+_DAV_HREF = "{DAV:}href"
+_DAV_MULTISTATUS = "{DAV:}multistatus"
 
 # Mirrors tailscale_identity.DEFAULT_WORLD_WRITABLE; the listing only needs it
 # to hand resolve_permission the same inputs the gate uses.
@@ -283,6 +294,8 @@ class Listing:
     # -- request handling --------------------------------------------------
     def __call__(self, environ, start_response):
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        if method == "PROPFIND":
+            return self._handle_propfind(environ, start_response)
         if method not in ("GET", "HEAD"):
             return self.next_app(environ, start_response)
 
@@ -324,6 +337,106 @@ class Listing:
         if method == "HEAD":
             return []
         return [body]
+
+    # -- PROPFIND filtering -------------------------------------------------
+    def _handle_propfind(self, environ, start_response):
+        """Pass a PROPFIND through, then drop responses the viewer may not open.
+
+        Dolphin and other WebDAV clients enumerate with PROPFIND, which the
+        HTML rendering above never sees: RequestResolver lists the raw
+        filesystem, so without this a client would show folders (and root-only
+        entries) that the gate 403s -- the same visible-but-denied leak the HTML
+        listing already avoids. The gate has already allowed the request itself
+        (a denied path never reaches a 207), so only the *children* are filtered.
+        """
+        captured = {}
+
+        def capture(status, headers, exc_info=None):
+            captured["status"] = status
+            captured["headers"] = list(headers)
+            # The real start_response is deferred until the body is filtered so
+            # Content-Length can be recomputed; nothing is streamed to the
+            # client before that. Return a no-op writer (RequestResolver hands
+            # the body back via the iterator, not through write()).
+            return lambda data: None
+
+        body = b"".join(self.next_app(environ, capture))
+        status = captured.get("status", "")
+        if status.startswith("207"):
+            body = self._filter_propfind(body, environ)
+        headers = [
+            (k, v)
+            for (k, v) in captured.get("headers", [])
+            if k.lower() != "content-length"
+        ]
+        headers.append(("Content-Length", str(len(body))))
+        start_response(status, headers)
+        return [body]
+
+    @staticmethod
+    def _href_segments(href, script):
+        """Share-relative segments for a multistatus ``href``.
+
+        The href is the full server path (``/data/goneweird/``, possibly
+        percent-encoded); strip the mount prefix (``SCRIPT_NAME``) and decode so
+        the result lines up with what ``resolve_permission`` expects.
+        """
+        decoded = unquote(href or "")
+        if script and decoded.startswith(script):
+            rel = decoded[len(script):]
+        else:
+            rel = decoded
+        return [seg for seg in rel.split("/") if seg and seg != "."]
+
+    def _filter_propfind(self, body, environ):
+        """Remove ``<D:response>`` entries the viewer has no privilege for.
+
+        Drops a response when ``resolve_permission`` returns None for its path
+        -- exactly the set the gate would 403 -- so a client never sees an entry
+        it cannot open. The collection being listed is always kept (the gate
+        allowed the PROPFIND that produced it). Anything unparseable, or not a
+        multistatus, is passed through untouched; so is a body with nothing to
+        drop, which stays byte-identical to what RequestResolver produced.
+        """
+        try:
+            root = ET.fromstring(body)
+        except ET.ParseError:
+            return body
+        if root.tag != _DAV_MULTISTATUS:
+            return body
+        identity = environ.get("tailscale.identity") or {}
+        folders = identity.get("folders") or GUEST_FOLDERS
+        script = environ.get("SCRIPT_NAME") or ""
+        coll_segs = [
+            seg
+            for seg in (environ.get("PATH_INFO") or "").split("/")
+            if seg and seg != "."
+        ]
+        kept = []
+        dropped = 0
+        for child in list(root):
+            if child.tag != _DAV_RESPONSE:
+                kept.append(child)  # not a response; leave it alone
+                continue
+            href_el = child.find(_DAV_HREF)
+            segs = self._href_segments(
+                href_el.text if href_el is not None else "", script
+            )
+            if segs == coll_segs:  # the collection itself
+                kept.append(child)
+                continue
+            perm, _ = resolve_permission(self._world_writable, folders, segs)
+            if perm is None:
+                dropped += 1  # would 403 -> do not show (and do not leak)
+            else:
+                kept.append(child)
+        if not dropped:
+            return body
+        root.clear()
+        for child in kept:
+            root.append(child)
+        xml = ET.tostring(root, encoding="unicode")
+        return ("<?xml version='1.0' encoding='UTF-8'?>\n" + xml).encode("utf-8")
 
     # -- listing -----------------------------------------------------------
     def _visible_entries(self, dav_res, path, show_hidden, folders):
