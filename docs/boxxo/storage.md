@@ -241,13 +241,16 @@ protocol were kept.
   remains the boundary — this only stops *showing* what would be refused.
 - **Dark by default** with a light toggle remembered in `localStorage` (dark is
   the default regardless of OS, not `prefers-color-scheme`).
-- **Mobile-friendly**: a real viewport and a reflowing layout; the date column
-  drops out on narrow screens.
-- **Readable metadata**: sizes as KiB/MiB/GiB (directories show `–`); timestamps
-  as `<time datetime>` upgraded to the *viewer's* locale by a few lines of
-  progressive-enhancement JS (a server-rendered fallback works without JS).
-  Directories sort first, are colour-highlighted and carry a trailing `/` — the
-  old `Type` column is gone. A clickable breadcrumb and a `..` link give context.
+- **Mobile-friendly**: a real viewport and a reflowing layout; on narrow
+  screens the size/date columns collapse into a muted metadata line under each
+  name, so the info stays reachable without a toggle.
+- **Readable metadata**: sizes as KiB/MiB/GiB (directories show `–`); dates as
+  `30 Dec 2026` (`<time datetime>` upgraded to the *viewer's* locale and
+  timezone by a few lines of progressive-enhancement JS, with a server-rendered
+  fallback that works without JS). Directories sort first, are colour-highlighted
+  and carry a trailing `/` — the old `Type` column is gone. A clickable
+  breadcrumb and a `..` link give context, and the whole row is a click target
+  (not just the name).
 - **Quiet by default**: dot-files are hidden, revealed by a `?hidden=1` link
   (server-rendered, zero JS); entries you have no right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
@@ -255,7 +258,7 @@ protocol were kept.
 - **No version, realm, generator or trailer** in the page, and the `Server`
   response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
 
-The page is rendered in Python with its CSS and two tiny JS snippets
+The page is rendered in Python with its CSS and three tiny JS snippets
 **inlined** — no template engine, no separate asset server, one response per
 page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
