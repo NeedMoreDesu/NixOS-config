@@ -99,6 +99,31 @@ def _read_json(path):
         return None
 
 
+def resolve_permission(world_writable, folders, segments):
+    """Return ``(perm, matched_prefix)`` for the most specific rule covering
+    ``segments``, or ``(None, None)`` if there is no rule for the path.
+
+    ``world_writable`` is a collection of share-relative path prefixes (e.g.
+    ``("public/inbox",)``) that are read-write for *everyone* — identified
+    users and unknown devices alike — and it wins over per-folder rights.
+    Otherwise the longest folder-prefix match in ``folders`` wins, so a nested
+    key such as ``public/inbox`` can refine its read-only parent ``public``.
+
+    This is the single source of truth for the access decision: the gate
+    middleware and the read-only web listing (``listing.py``) both call it, so
+    the listing can never show a folder the gate would 403.
+    """
+    for i in range(1, len(segments) + 1):
+        prefix = "/".join(segments[:i])
+        if prefix in world_writable:
+            return "rw", prefix
+    for i in range(len(segments), 0, -1):
+        prefix = "/".join(segments[:i])
+        if prefix in folders:
+            return folders[prefix], prefix
+    return None, None
+
+
 class TailscaleIdentity:
     """WSGI middleware: resolve REMOTE_ADDR -> username -> folder rights and
     403 anything the user may not touch."""
@@ -186,6 +211,17 @@ class TailscaleIdentity:
         # keeping dir_browser's is_authenticated correct.
         environ["wsgidav.auth.user_name"] = username or ""
 
+        # Hand the resolved identity to downstream middleware (the read-only
+        # web listing) so it can show only the folders this user may actually
+        # enter, without re-deriving ip -> user -> folders. Purely additive:
+        # nothing on the allow/deny path reads it.
+        environ["tailscale.identity"] = {
+            "username": username,
+            "login": login,
+            "who": who,
+            "folders": folders,
+        }
+
         # wsgidav already normalised PATH_INFO (no `..`, collapsed `//`);
         # re-check defensively.
         if ".." in path.split("/"):
@@ -236,25 +272,9 @@ class TailscaleIdentity:
         return self._allow(environ, start_response, who, perm, login)
 
     def _resolve(self, folders, segments):
-        """Return ``(perm, matched_prefix)`` for the most specific rule that
-        covers ``segments``, or ``(None, None)`` if the user has no rule for
-        the path at all.
-
-        A *world-writable* prefix (e.g. ``public/inbox``, the shared drop box)
-        wins over the user's folder rights, so it is read-write for everyone —
-        identified users and unknown devices alike. Otherwise the longest
-        folder-prefix match applies, which lets a nested key such as
-        ``public/inbox`` refine its read-only parent ``public``.
-        """
-        for i in range(1, len(segments) + 1):
-            prefix = "/".join(segments[:i])
-            if prefix in self._world_writable:
-                return "rw", prefix
-        for i in range(len(segments), 0, -1):
-            prefix = "/".join(segments[:i])
-            if prefix in folders:
-                return folders[prefix], prefix
-        return None, None
+        # Delegates to the module-level resolve_permission so the web listing
+        # shares this exact algorithm (single source of truth for the boundary).
+        return resolve_permission(self._world_writable, folders, segments)
 
     def _destination_segments(self, destination):
         """Segment list of a MOVE/COPY Destination URL, relative to the share,
