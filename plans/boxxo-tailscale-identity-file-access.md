@@ -1,13 +1,13 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
-Status: **implementing — slices 0–3 done and live-tested** (decisions locked
-2026-12-30; see "Decision log" below). Post-live-test refinements landed:
-`public/inbox` world-writable (D7), mika gets `public: rw` as owner (Q7
-resolved), and settings.json now accepts multiple tailnet logins per user
-(D8).
-This file is transient work state: when the design lands, move the durable
-behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
-and delete this file. Do not treat it as documentation.
+Status: **code complete — all slices landed; folding into `docs/` now**
+(decisions locked 2026-12-30; see "Decision log" below). Slice 4 finished the
+job: the dedicated `sftp` account and anonymous FTP are torn down (WebDAV is
+now the only network file protocol, Q3 resolved, `9b01963`), and an append-only
+audit log records every mutation with the client's IP *and* tailnet login
+(D9–D11, `02b1a76`). The durable behaviour is being moved into
+`docs/boxxo/storage.md`; this file is then deleted. Do not treat it as
+documentation.
 
 ## Decision log (2026-12-30, user answered Q1–Q6)
 
@@ -18,7 +18,11 @@ and delete this file. Do not treat it as documentation.
 - **Q2 — unknown IP:** falls through to the **public** folder (same as today's
   anonymous FTP). No per-account entry needed for public-only users. (Tailnet
   lock makes the network itself the trust boundary.)
-- **Q3 — SFTP/FTP:** keep for now; deprecate once WebDAV proves out.
+- **Q3 — SFTP/FTP (RESOLVED 2026-12-30):** torn down. The dedicated `sftp`
+  account, the sshd `Match User sftp` block and `services.vsftpd` are all gone
+  (`9b01963`); WebDAV is the only network file protocol. `boxxo@boxxo` stock
+  SFTP (serves boxxo's home) remains. Anonymous-guest behaviour is preserved by
+  the gate's `world_writable` + `default_folders` logic.
 - **Q5 — undo root:** DONE first (own commit). `/data` is now `boxxo:users 0755`
   (was `root:root 0755`); the `safely_chroot`-dependent SFTP `ChrootDirectory`
   jail is removed (it was security theatre — the `sftp` account shares boxxo's
@@ -127,6 +131,25 @@ account system.
   gen_ipmap.py reads these fields; the gate reads `folders` only. Ordering
   matters: rebuild (nyx) before switching the live file to the `logins` form,
   or the old generator (which reads only `login`) briefly drops the user.
+- **D9 — the audit log is its own module** (`webdav_audit.py`), separate from
+  the security-critical gate: the gate decides *what*/*when* to log (mutations
+  and denied writes; a PUT bracketed by start/finish; reads never logged —
+  "don't log that the user saw something"), the module owns the on-disk format,
+  timestamp and best-effort I/O.
+- **D10 — the ip-map records EVERY tailnet peer as `{ip: {user, login}}`**, not
+  just the logins present in settings.json, so the audit log can attribute a
+  request from an unknown peer that drops a file in the shared inbox and then
+  leaves the tailnet (hit-and-run defence). `user` is null for logins with no
+  settings.json entry; the gate treats those IPs as guests (Q2). The gate parses
+  both this object form and the legacy `{ip: username}` string form, so an old
+  map on disk still resolves during the transition.
+- **D11 — logging is best-effort and never fatal:** a failed audit write logs a
+  warning to journald (`wsgidav.webdav_audit`) and the request proceeds; the
+  log dir is seeded boxxo:users at activation and also created lazily as a
+  safety net. The finish record is emitted from a wrapper around the response
+  iterator (wsgidav's `RequestServer.__call__` is a generator, so
+  `start_response` only fires during iteration), and the status for a mutation
+  wsgidav rejects itself (a `DAVError`) is recovered from the exception.
 
 ## Chosen design
 
@@ -347,12 +370,19 @@ Slice 3 — expose on tailscale0 + firewall:
       **(e2e: PUT public → 403, PUT mika → 201, PUT inbox → 201; 30/30 unit.)**
 
 Slice 4 — polish + docs:
-- [ ] Hardening (ProtectSystem, etc.), log attribution (xferlog-style: which IP
-      wrote what), restart-on-change.
+- [x] Hardening: kept at `NoNewPrivileges` + `PrivateTmp` — hardening must not
+      be the thing that breaks the service, and the 403 gate (not the sandbox)
+      is the boundary, so `ProtectSystem=strict` is deferred indefinitely.
+      Restart-on-change: out of scope (the lazy 2 s TTL re-read covers it).
+- [x] Log attribution: append-only audit log (`webdav_audit.py` + gate hooks) —
+      every mutation and denied write stamped with the client's IP *and*
+      tailnet login, PUT bracketed by start/finish, reads never logged
+      (D9–D11, `02b1a76`).
 - [ ] Update `docs/boxxo/storage.md` + `docs/hosts.md`; update
-      `short_summary.md` docs table.
-- [ ] Resolve Q3 (tear down SFTP/FTP if chosen) in a follow-up commit.
-- [ ] Delete this plan; commit.
+      `short_summary.md` docs table. **(next commit)**
+- [x] Resolve Q3: dedicated `sftp` account + FTP torn down (`9b01963`);
+      WebDAV is the only network file protocol.
+- [ ] Delete this plan; commit. **(with the docs commit)**
 
 ## Testing / procedure
 
