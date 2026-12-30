@@ -35,10 +35,11 @@ What this page does differently:
 - **Modern, minimal, mobile-friendly.** viewport meta + responsive layout,
   dark by default with a light toggle, human-readable sizes (KiB/MiB),
   directories colour-highlighted with a trailing ``/`` (no Type column),
-  clickable breadcrumb, ``<time datetime>`` upgraded to the viewer's locale by
-  a few lines of progressive-enhancement JS, and hidden (dot) entries behind a
-  ``?hidden=1`` toggle (server-rendered, zero JS). No version, realm or
-  generator string is emitted anywhere.
+  clickable breadcrumb, whole-row click targets, dates as ``30 Dec 2026``
+  (``<time datetime>`` upgraded to the viewer's locale/timezone by a few lines
+  of progressive-enhancement JS; on phones the date moves under the name), and
+  hidden (dot) entries behind a ``?hidden=1`` toggle (server-rendered, zero
+  JS). No version, realm or generator string is emitted anywhere.
 
 The module imports nothing from wsgidav (only the stdlib and the sibling
 ``resolve_permission``), so it can be unit-tested standalone; WsgiDAV only
@@ -125,10 +126,12 @@ th{
 }
 td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
 tbody tr:hover td{background:var(--hover)}
+tbody tr.rowlink{cursor:pointer}
 td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
   font-variant-numeric:tabular-nums}
 td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
 td.name{word-break:break-word}
+.meta{display:none}
 a.file,a.dir,a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
 a.file{color:var(--fg)}
 a.file:hover{color:var(--accent); text-decoration:underline}
@@ -152,7 +155,9 @@ footer .count{margin-right:auto}
 @media (max-width:40rem){
   body{font-size:16px}
   .wrap{padding:0 .5rem 1.5rem}
-  td.date,th.date{display:none}
+  td.size,th.size,td.date,th.date{display:none}
+  .meta{display:block;color:var(--muted);font-size:.8rem;margin-top:.2rem;
+    font-variant-numeric:tabular-nums}
   td,th{padding:.6rem .5rem}
 }
 """
@@ -178,8 +183,19 @@ b.textContent=t==='dark'?'light mode':'dark mode';})();
 # viewer's own locale / timezone. Without JS the server-local fallback stays.
 JS_TIME = """
 (function(){var l=document.querySelectorAll('time[datetime]');
-for(var i=0;i<l.length;i++){try{l[i].textContent=
-new Date(l[i].getAttribute('datetime')).toLocaleString();}catch(e){}}})();
+for(var i=0;i<l.length;i++){try{l[i].textContent=new Date(
+l[i].getAttribute('datetime')).toLocaleDateString(undefined,
+{day:'numeric',month:'short',year:'numeric'});}catch(e){}}})();
+"""
+
+# Progressive enhancement: make each listing row a click target, not just the
+# name link. The rowlink class (and thus the pointer cursor) is only added when
+# JS is running, so without JS nothing looks clickable that isn't.
+JS_ROW = """
+(function(){var r=document.querySelectorAll('tbody tr[data-href]');
+for(var i=0;i<r.length;i++){(function(row){row.classList.add('rowlink');
+row.addEventListener('click',function(ev){if(ev.target.closest('a,button'))
+return;window.location=row.getAttribute('data-href');});})(r[i]);}})();
 """
 
 
@@ -231,7 +247,8 @@ def _time_attrs(epoch):
     """``(iso_z, fallback_text)`` for a ``<time>`` element from epoch seconds.
 
     ``iso_z`` is the machine-readable UTC instant the JS localiser consumes;
-    ``fallback_text`` is a server-local rendering shown when JS is off.
+    ``fallback_text`` is a server-local ``30 Dec 2026`` rendering shown when
+    JS is off.
     """
     try:
         iso = datetime.fromtimestamp(float(epoch), tz=timezone.utc).strftime(
@@ -240,7 +257,8 @@ def _time_attrs(epoch):
     except (ValueError, OSError, OverflowError, TypeError):
         return "", ""
     try:
-        fb = datetime.fromtimestamp(float(epoch)).strftime("%Y-%m-%d %H:%M")
+        dt = datetime.fromtimestamp(float(epoch))
+        fb = f"{dt.day} {dt.strftime('%b')} {dt.year}"
     except (ValueError, OSError, OverflowError, TypeError):
         fb = iso
     return iso, fb
@@ -362,7 +380,8 @@ class Listing:
         # Rows: a ".." parent link (when not at root), then the entries.
         rows = []
         if segments:
-            parent_rel = "/" + "/".join(segments[:-1]) + "/"
+            parent_segs = segments[:-1]
+            parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
             rows.append(
                 f'<tr class="parent"><td colspan="3">'
                 f'<a class="up" href="{_abs(environ, parent_rel)}">{ICON_UP} ..</a>'
@@ -383,10 +402,14 @@ class Listing:
                 f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
             )
             title = ' title="symlink"' if e["is_link"] else ""
+            # On phones the size/date columns are hidden; this muted line under
+            # the name keeps that metadata reachable (date, plus size for files).
+            meta = time_html if e["is_dir"] else f"{time_html} · {size_txt}"
             rows.append(
-                f'<tr class="{"dir" if e["is_dir"] else "file"}">'
+                f'<tr class="{"dir" if e["is_dir"] else "file"}" data-href="{url}">'
                 f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
-                f'{icon}<span class="nm">{disp}</span></a></td>'
+                f'{icon}<span class="nm">{disp}</span></a>'
+                f'<span class="meta">{meta}</span></td>'
                 f'<td class="size">{size_txt}</td>'
                 f'<td class="date">{time_html}</td>'
                 f"</tr>"
@@ -435,5 +458,6 @@ class Listing:
             "</div>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
+            f"<script>{JS_ROW}</script>\n"
             "</body>\n</html>\n"
         )
