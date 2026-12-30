@@ -114,9 +114,12 @@ ext4 loopback image (`/data/inbox.img`) that a `data-inbox` oneshot mounts and
 then `chmod 0777`s. The cap *is* the image size; `mke2fs` runs once
 (marker-guarded) and an already-present mount is skipped, so restarts never wipe
 the inbox. Files dropped here land owned by `boxxo` (the WebDAV service runs as
-boxxo); attribution is by the audit log, not by Unix ownership. The loopback
-image (`/data/inbox.img`) and `lost+found` also appear at the top of listings
-but are not shares — the gate 403s them.
+boxxo); attribution is by the audit log, not by Unix ownership. The loopback image (`/data/inbox.img`) sits at the `/data` root but matches no
+folder rule, so it is hidden from the listing and the gate 403s it. The
+`lost+found` that `mke2fs` seeds into the inbox filesystem is removed by the
+oneshot — under the world-writable `public/inbox` prefix it would otherwise
+render and count as read-write, yet be unreadable by the service user, so
+opening it 403s.
 
 ## How it's shared
 
@@ -245,7 +248,7 @@ protocol were kept.
   screens the size/date columns collapse into a muted metadata line under each
   name, so the info stays reachable without a toggle.
 - **Readable metadata**: sizes as KiB/MiB/GiB (directories show `–`); dates as
-  `30 Dec 2026` (`<time datetime>` upgraded to the *viewer's* locale and
+  `30 Dec 2026 16:57` (`<time datetime>` upgraded to the *viewer's* locale and
   timezone by a few lines of progressive-enhancement JS, with a server-rendered
   fallback that works without JS). Directories sort first, are colour-highlighted
   and carry a trailing `/` — the old `Type` column is gone. A clickable
