@@ -1,0 +1,192 @@
+# boxxo: /data WebDAV — file-manager UI (listing polish, folder sizes, rich view)
+
+**Status:** in progress — 2026-12-30
+
+> Transient work state. When the design lands, fold the durable behaviour into
+> `docs/boxxo/storage.md` (the "Web interface" section) and delete this file.
+> Decision log and slices live here only until then.
+
+## Background
+
+`/data` is served over WebDAV by wsgidav 4.4.1 with the `TailscaleIdentity`
+gate as the security boundary (see `docs/boxxo/storage.md`). The `Listing`
+middleware (landed) renders a near-zero-JS, permission-filtered HTML listing —
+dark by default, `30 Dec 2026 16:57` dates, a `?hidden=1` toggle, and a filtered
+PROPFIND so Dolphin matches the browser. Owner's verdict on the minimal listing:
+**"Clean. Works great."**
+
+What the minimal listing deliberately does *not* do: upload, file operations
+(copy/move/rename/delete), file-type icons, folder sizes, grid view. This plan
+adds those in two tracks — polish the zero-JS listing where possible, then a
+separate richer JS view for the genuinely interactive parts.
+
+The insight that shapes everything: **the server side is already done.** WebDAV
+natively supports every mutation the UI needs, and the gate already
+permission-checks and audits all of them (read
+`hosts/boxxo/files/wsgidav/tailscale_identity.py`):
+
+- `PUT` → upload/overwrite; permission-checked; audited `PUT-START`/`PUT-END`.
+- `DELETE` → delete; permission-checked; audited.
+- `MOVE`/`COPY` → rename/move/copy; the gate checks the *destination* is
+  writable (`_destination_segments`); audited `MOVE src -> dest -> status`.
+- `MKCOL` → mkdir; permission-checked; audited.
+
+So upload and file operations are **purely client-side work** — the 403 boundary
+and the audit log automatically cover any new UI, with zero changes to the gate
+or the audit code.
+
+## Problem
+
+Give the browser view upload, file operations, and richer browsing (type icons,
+folder sizes, grid view) while:
+
+- not weakening the security model (the gate stays the boundary),
+- not JS-bloating the minimal listing (track 1 stays zero-JS),
+- not leaking existence, version, or auth information.
+
+And decide what *not* to build — search, inline preview, folder upload — so the
+effort goes where it pays.
+
+## Evidence / what is verified (wsgidav 4.4.1; gate + listing source read; live tests)
+
+- **Every mutation verb is gated + audited** (read `tailscale_identity.py`):
+  `PUT-START`/`PUT-END`, the `MOVE`/`COPY` destination check, `DELETE`/`MKCOL`
+  via the catch-all branch. No gate change is needed for upload/editing.
+- **`Overwrite: T/F` is native** (`request_server.py:879-880`): invalid header →
+  400; existing destination with `Overwrite: F` → 412. Gives the UI a safe
+  conflict story for PUT/MOVE/COPY.
+- **`get_content_type()` returns a real MIME** (`fs_dav_provider.py:56` →
+  `util.guess_mime_type`), and `{DAV:}getcontenttype` is requestable in PROPFIND
+  — usable for type-specific icons.
+- **No native zip/archive support anywhere in wsgidav** — folder-as-zip download
+  would need custom streaming code (per-file local headers + central directory);
+  Python's `zipfile` needs seek, so a streaming writer would be required.
+- **`.folder_metadata` access is rule-driven, not dot-driven** (live test): a
+  dot-dir *under a rule* (`mika/.folder_metadata/`) → 200/207 (owner can read,
+  hidden from listings); a path with *no rule* (central
+  `/data/.folder_metadata/`) → **403 whether it exists or not** (the gate denies
+  on the rule before touching the filesystem → no existence oracle).
+- The listing already has generic `ICON_DIR`/`ICON_FILE`/`ICON_UP` inline SVGs;
+  dirs render `–` for size, files render `human_size(stat)`. Precomputed folder
+  sizes slot straight into the `–`.
+
+## Chosen design
+
+Two tracks. Track 1 polishes the existing minimal listing (zero/near-zero JS);
+track 2 is a separate richer view over the same WebDAV.
+
+### Track 1 — minimal-listing polish (zero JS)
+
+**1a — sort + type-specific icons** (pure `listing.py`):
+
+- *Sort*: clickable column headers emit `?sort=name|size|date&dir=asc|desc`,
+  sorted **server-side** (dirs-first preserved). No JS.
+- *Type icons*: extend the generic icons to type-specific inline SVGs chosen
+  server-side from the extension / `get_content_type()` MIME (image, video,
+  audio, archive, code, text, pdf, generic). Zero JS.
+
+**1b — folder sizes via per-folder `.folder_metadata/`**:
+
+- Each folder gets a hidden `.folder_metadata/` holding its size metadata (and,
+  later, `thumbs/`). **No root `.folder_metadata`** — the root is folders-only
+  (the only file there, `inbox.img`, matches no rule → hidden + 403).
+- A reconciler (systemd timer) walks `/data`, computes folder sizes
+  incrementally (a per-folder manifest of `path → {mtime, size}`), writes each
+  folder's `.folder_metadata/`, and **deletes metadata for folders it no longer
+  sees** (no orphans). Idempotent, so any cadence is safe.
+- The listing reads each child directory's `.folder_metadata/` **server-side**
+  (it runs as `boxxo` and reads the filesystem directly, not over WebDAV) to fill
+  the size column. **Pillow lives on the reconciler service, not in wsgidav** —
+  the server stays dependency-free.
+- Thumbnails (track 2) reuse the same `.folder_metadata/thumbs/` — directly
+  linkable because they sit under the folder's own rule.
+
+### Track 2 — the rich file-manager view (separate, opt-in)
+
+A separate view (own route or `?ui=rich`) talking to the same WebDAV, for the
+features that genuinely need JS:
+
+- grid view,
+- multi-select + bulk operations (delete / move / copy / download),
+- drag-and-drop upload with progress,
+- image thumbnails (via 1b's `.folder_metadata/thumbs/`, direct `<img>` links),
+- delete confirmation dialog ("this can't be undone"),
+- view-state persistence (localStorage).
+
+The minimal listing stays the default/baseline; the rich view is opt-in.
+
+### Explicitly out / deferred
+
+- **Search** — dropped. Owner plans *semantic* search as a separate project; a
+  throwaway client-side filter would be wasted work.
+- **Inline text/PDF preview, image lightbox** — dropped. Link the file; the
+  browser's native viewer opens it.
+- **Undo toast** — dropped. Delete gets a confirm dialog and nothing more (an
+  undo would show `MOVE` in the audit log where a `DELETE` belongs).
+- **Folder upload** — deferred. Browsers won't PUT directories; needs manual
+  zip+extract, and folder *download* is the more common need.
+- **Folder-as-zip download** — optional, via streaming zip (no temp file); not
+  in phase 1.
+- **Client-side filter + number-key navigation** — deferred to track 2,
+  desktop-only, optional.
+
+## Open questions (leanings noted — implement the leaning unless vetoed)
+
+1. **Track 2 packaging:** separate route/page vs progressive enhancement of the
+   existing listing? *Leaning: separate opt-in view, keeping the minimal listing
+   as the clean baseline.*
+2. **Reconciler cadence:** systemd timer (every ~15 min) vs a path-unit trigger?
+   *Leaning: a plain timer — simpler, predictable, and idempotency makes the
+   cadence irrelevant.*
+3. **Track 2 first slice:** which feature lands first? *Leaning: grid view +
+   selection (the visible win), then upload, then thumbnails.*
+
+## Slices
+
+Slice 1 — **1a: sort + type icons** (pure `listing.py`):
+
+- [ ] Clickable sort headers + server-side sort (dirs-first preserved).
+- [ ] Type-specific inline-SVG icons chosen server-side.
+- [ ] Unit-test the sort/icon helpers; e2e via the test server.
+- [ ] Commit.
+
+Slice 2 — **1b: folder sizes + reconciler**:
+
+- [ ] Reconciler service (walks `/data`, incremental sizes, writes
+      `.folder_metadata/`, removes orphans) as a oneshot + systemd timer.
+- [ ] Listing reads `.folder_metadata/` to fill the size column; graceful `–`
+      fallback when metadata is absent.
+- [ ] Verify sizes against `du`; confirm orphan cleanup.
+- [ ] Commit (code), then docs.
+
+Slice 3+ — **track 2: rich view** (sub-slices per the leaning above; pick the
+first slice when slice 2 lands).
+
+Landing:
+
+- [ ] Move durable behaviour into `docs/boxxo/storage.md`; update
+      `docs/boxxo_short_summary.md`.
+- [ ] Delete this plan; commit.
+
+## Testing / procedure
+
+- **1a**: render the listing with each `?sort=`/`?dir=` combo → correct order,
+  dirs-first; icons match file types; guest isolation + the 403 boundary
+  unchanged; leak scan clean.
+- **1b**: reconciler creates `.folder_metadata/`; listing shows folder sizes
+  matching `du -s`; deleting a folder removes its metadata (no orphans); wsgidav
+  still has no new deps.
+- **track 2**: e2e via the test server — PUT (upload), DELETE (with confirm),
+  MOVE/COPY (rename/move), MKCOL (mkdir), `Overwrite: F` → 412 conflict; each
+  audited. Browser check on desktop + phone.
+- After each slice that changes `default.nix`: the user runs `sudo bash
+  rebuild.sh` (the assistant never runs `nyx`).
+
+## Rollback
+
+- **1a**: revert `listing.py` — sort params and icons are additive.
+- **1b**: disable the reconciler timer; remove `.folder_metadata/` dirs; the
+  listing falls back to `–` (graceful when metadata is absent). wsgidav is
+  untouched (no deps added), so the server is unaffected.
+- **track 2**: remove the view/route; the minimal listing is unaffected.
+- Nothing here touches the gate, the audit log, or the filesystem layout.
