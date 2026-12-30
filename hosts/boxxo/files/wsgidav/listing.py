@@ -289,6 +289,60 @@ footer .count{margin-right:auto}
 }
 """
 
+# Rich view (?ui=rich): a grid of cards instead of a table. Appended after the
+# base CSS, so it reuses the same custom properties; only the presentation
+# differs — the data, permission filtering and sorting are identical.
+RICH_CSS = """
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));
+  gap:.75rem; padding:.9rem 0}
+.card{position:relative; border:1px solid var(--border); border-radius:.5rem;
+  background:var(--surface); overflow:hidden;
+  transition:border-color .12s, box-shadow .12s}
+.card:hover{border-color:var(--accent)}
+.card.selected{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent)}
+.card.up{background:transparent; border-style:dashed}
+.cardlink{display:flex; flex-direction:column; color:inherit;
+  text-decoration:none; padding:.8rem .8rem .9rem}
+.thumb{display:flex; align-items:center; justify-content:center; height:6rem;
+  margin-bottom:.55rem; color:var(--muted)}
+.thumb .ic{width:2.6rem; height:2.6rem}
+.thumb .timg{max-width:100%; max-height:6rem; object-fit:contain;
+  border-radius:.25rem}
+.cname{font-weight:600; word-break:break-word; line-height:1.3}
+.card.dir .cname{color:var(--dir)}
+.cmeta{color:var(--muted); font-size:.75rem; margin-top:.3rem;
+  font-variant-numeric:tabular-nums}
+.card .sel{position:absolute; top:.5rem; left:.5rem; z-index:2;
+  width:1.05rem; height:1.05rem; cursor:pointer; accent-color:var(--accent)}
+.toolbar{display:flex; align-items:center; gap:.75rem; flex-wrap:wrap;
+  padding:.65rem 0; border-bottom:1px solid var(--border); font-size:.85rem}
+.toolbar .spacer{margin-left:auto}
+.toolbar label{display:flex; align-items:center; gap:.4rem; cursor:pointer;
+  color:var(--muted)}
+.selcount{color:var(--muted)}
+.status{color:var(--accent)}
+.toolbar button,.modalbtns button{font:inherit; cursor:pointer;
+  border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
+  color:var(--fg); padding:.3rem .8rem}
+.toolbar button:hover,.modalbtns button:hover{border-color:var(--accent)}
+.toolbar button:disabled{opacity:.45; cursor:default}
+.toolbar button:disabled:hover{border-color:var(--border)}
+button.danger{color:#f85149}
+.toolbar button.danger:hover,.modalbtns button.danger:hover{border-color:#f85149}
+.viewlink{color:var(--muted); text-decoration:none}
+.viewlink:hover{color:var(--accent); text-decoration:underline}
+.empty{grid-column:1/-1; padding:2.5rem 1rem; text-align:center;
+  color:var(--muted); font-style:italic}
+.modal{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20;
+  display:flex; align-items:center; justify-content:center; padding:1rem}
+.modal[hidden]{display:none}
+.modalbox{background:var(--bg); border:1px solid var(--border);
+  border-radius:.5rem; padding:1.25rem 1.25rem 1rem; max-width:24rem; width:100%}
+.modalbox p{margin:.25rem 0}
+.modalbox .warn{color:#f85149; font-size:.85rem}
+.modalbtns{display:flex; justify-content:flex-end; gap:.5rem; margin-top:1.1rem}
+"""
+
 # Theme: apply the saved choice before first paint (no flash), then the toggle
 # button persists it. Dark is the default. ~10 lines, no dependencies.
 JS_THEME = """
@@ -327,6 +381,64 @@ JS_ROW = """
 for(var i=0;i<r.length;i++){(function(row){row.classList.add('rowlink');
 row.addEventListener('click',function(ev){if(ev.target.closest('a,button'))
 return;window.location=row.getAttribute('data-href');});})(r[i]);}})();
+"""
+
+# Rich-view interactivity: multi-select over the server-rendered cards, and
+# delete behind a confirm dialog. The cards and their data-href URLs are
+# already in the HTML; this only tracks selection and issues WebDAV DELETEs —
+# the gate permission-checks and audits each one, exactly as a manual client
+# would. Without JS the page is still a browsable grid (the cards are links);
+# only selection/acting is lost.
+JS_RICH = """
+(function(){
+var grid=document.getElementById('grid');if(!grid)return;
+var cards=[].slice.call(grid.querySelectorAll('.card[data-name]'));
+var selall=document.getElementById('selall');
+var count=document.getElementById('selcount');
+var delbtn=document.getElementById('btn-delete');
+var modal=document.getElementById('modal-delete');
+var deltitle=document.getElementById('del-title');
+var delok=document.getElementById('del-ok');
+var delcancel=document.getElementById('del-cancel');
+var status=document.getElementById('status');
+function sels(){return cards.filter(function(c){return c.querySelector('.sel').checked;});}
+function refresh(){
+  var n=sels().length;
+  cards.forEach(function(c){c.classList.toggle('selected',c.querySelector('.sel').checked);});
+  count.textContent=n?(n+' selected'):'';
+  delbtn.disabled=!n;
+  var all=cards.length>0&&n===cards.length;
+  selall.checked=all;selall.indeterminate=n>0&&!all;
+}
+cards.forEach(function(c){c.querySelector('.sel').addEventListener('change',refresh);});
+selall.addEventListener('change',function(){
+  cards.forEach(function(c){c.querySelector('.sel').checked=selall.checked;});
+  refresh();});
+function setStatus(t){status.textContent=t||'';}
+delbtn.addEventListener('click',function(){
+  var n=sels().length;if(!n)return;
+  deltitle.textContent='Delete '+n+' item'+(n===1?'':'s')+'?';
+  modal.hidden=false;delok.focus();});
+function closeModal(){modal.hidden=true;}
+delcancel.addEventListener('click',closeModal);
+modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&!modal.hidden)closeModal();});
+delok.addEventListener('click',function(){
+  var targets=sels().map(function(c){return c.getAttribute('data-href').split('?')[0];});
+  delok.disabled=true;delcancel.disabled=true;setStatus('Deleting\u2026');
+  Promise.all(targets.map(function(u){
+    return fetch(u,{method:'DELETE'}).then(function(r){return r.ok;},
+      function(){return false;});
+  })).then(function(res){
+    var ok=res.filter(Boolean).length,fail=res.length-ok;
+    if(fail){setStatus(fail+' of '+res.length+' could not be deleted');
+      delok.disabled=false;delcancel.disabled=false;
+      setTimeout(function(){setStatus('');},4000);return;}
+    window.location.reload();
+  });});
+refresh();
+})();
 """
 
 
@@ -473,6 +585,33 @@ def _read_folder_size(fs_root, segments):
     return size if isinstance(size, (int, float)) else None
 
 
+def _has_thumb(fs_root, segments, name):
+    """True when the reconciler has already written a thumbnail for ``name``.
+
+    The listing never guesses which files *can* be thumbnailed — it only asks
+    whether ``.folder_metadata/thumbs/<name>`` exists, so the set of
+    thumbnailed formats stays owned by the reconciler alone. A missing thumb
+    makes the caller fall back to the file-type icon.
+    """
+    if not fs_root or not name:
+        return False
+    path = os.path.join(fs_root, *segments, ".folder_metadata", "thumbs", name)
+    return os.path.isfile(path)
+
+
+def _is_rich(qs):
+    """True when ``?ui=rich`` selects the rich (grid) view.
+
+    The minimal listing stays the default; anything else (absent, ``simple``,
+    a typo) renders the table.
+    """
+    try:
+        found = parse_qs(qs or "", keep_blank_values=True)
+    except Exception:  # noqa: BLE001 - a malformed query must not 500 the page
+        return False
+    return (found.get("ui") or [""])[0].strip().lower() == "rich"
+
+
 def _time_attrs(epoch):
     """``(iso_z, fallback_text)`` for a ``<time>`` element from epoch seconds.
 
@@ -541,8 +680,12 @@ class Listing:
             )
             return [b""]
 
-        show_hidden = _query_flag(environ.get("QUERY_STRING") or "", "hidden")
-        body = self._render_page(environ, dav_res, path, show_hidden).encode("utf-8")
+        qs = environ.get("QUERY_STRING") or ""
+        show_hidden = _query_flag(qs, "hidden")
+        # ?ui=rich opts into the grid view; anything else is the minimal
+        # listing. Both render the same permission-filtered entries.
+        render = self._render_rich_page if _is_rich(qs) else self._render_page
+        body = render(environ, dav_res, path, show_hidden).encode("utf-8")
         headers = [
             ("Content-Type", "text/html; charset=utf-8"),
             ("Content-Length", str(len(body))),
@@ -784,6 +927,9 @@ class Listing:
             toggle = f'<a href="{base}{_url_with(qs, hidden=None)}">hide hidden</a>'
         else:
             toggle = f'<a href="{base}{_url_with(qs, hidden="1")}">show hidden</a>'
+        # Link to the opt-in rich (grid) view, carrying the same sort/dir/hidden
+        # state so switching views never loses context.
+        gridlink = f'<a href="{base}{_url_with(qs, ui="rich")}">grid view</a>'
 
         # Sortable column headers: clicking sorts server-side; the active column
         # shows its direction and clicking it again flips. The hidden flag rides
@@ -854,11 +1000,179 @@ class Listing:
             "<footer>\n"
             f'<span class="count">{count_txt}</span>\n'
             f"{toggle}\n"
+            f"{gridlink}\n"
             '<button id="theme-toggle" type="button">light mode</button>\n'
             "</footer>\n"
             "</div>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
             f"<script>{JS_ROW}</script>\n"
+            "</body>\n</html>\n"
+        )
+
+    def _render_rich_page(self, environ, dav_res, path, show_hidden):
+        """The opt-in ``?ui=rich`` view: a grid of cards over the same entries.
+
+        The data and permission filtering are identical to :meth:`_render_page`
+        (same :meth:`_visible_entries`, dir-size pre-pass and sort); only the
+        presentation differs — cards with thumbnails instead of a table, plus
+        the selection/delete toolbar. The interactive parts are progressive
+        enhancement: with JS off the cards are still plain links, so the grid
+        stays browsable and only selection/acting is lost.
+        """
+        identity = environ.get("tailscale.identity") or {}
+        folders = identity.get("folders") or GUEST_FOLDERS
+        who_label = identity.get("username") or "guest"
+        qs = environ.get("QUERY_STRING") or ""
+        entries = self._visible_entries(dav_res, path, show_hidden, folders)
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        provider = environ.get("wsgidav.provider")
+        fs_root = getattr(provider, "root_folder_path", "") if provider else ""
+        # Directories display (and sort by) their precomputed recursive size,
+        # exactly as the table view does; "–" until the reconciler fills it in.
+        for e in entries:
+            if e["is_dir"]:
+                e["size"] = _read_folder_size(fs_root, segments + [e["name"]])
+        sort_key, desc = _sort_params(qs)
+        _sort_entries(entries, sort_key, desc)
+
+        script = environ.get("SCRIPT_NAME") or ""
+        root_label = script.rstrip("/").rsplit("/", 1)[-1] or "root"
+
+        # Every navigation link in this view carries ?ui=rich (plus the current
+        # sort/dir/hidden state) so browsing stays in the rich view.
+        def rurl(rel):
+            return _abs(environ, rel) + _url_with(qs, ui="rich")
+
+        crumbs = [f'<a href="{rurl("/")}">{escape(root_label)}</a>']
+        for i, seg in enumerate(segments):
+            if i == len(segments) - 1:
+                crumbs.append(f'<span class="cur">{escape(seg)}</span>')
+            else:
+                rel = "/" + "/".join(segments[: i + 1]) + "/"
+                crumbs.append(f'<a href="{rurl(rel)}">{escape(seg)}</a>')
+        crumb_html = '<span class="sep">/</span>'.join(crumbs)
+
+        # "list view" drops back to the minimal listing: same path and state,
+        # minus ui=rich.
+        simple_url = _abs(environ, path) + _url_with(qs, ui=None)
+
+        cards = []
+        if segments:
+            parent_segs = segments[:-1]
+            parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
+            purl = rurl(parent_rel)
+            cards.append(
+                f'<div class="card up" data-href="{purl}">'
+                f'<a class="cardlink" href="{purl}">'
+                f'<span class="thumb">{ICON_UP}</span>'
+                f'<span class="cname">..</span></a></div>'
+            )
+        for e in entries:
+            name = e["name"]
+            is_dir = e["is_dir"]
+            if is_dir:
+                url = rurl(path + name + "/")
+                thumb = ICON_DIR
+                disp = escape(name) + "/"
+            else:
+                url = _abs(environ, path + name)
+                if _has_thumb(fs_root, segments, name):
+                    turl = _abs(
+                        environ, path + ".folder_metadata/thumbs/" + name
+                    )
+                    thumb = (
+                        f'<img class="timg" src="{turl}" alt="" loading="lazy">'
+                    )
+                else:
+                    thumb = _icon_for(name)
+                disp = escape(name)
+            iso, fb = _time_attrs(e["last_modified"])
+            time_html = (
+                f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
+            )
+            size_txt = human_size(e["size"])
+            meta = time_html
+            if size_txt != "–":
+                meta = f"{time_html} · {size_txt}"
+            link_title = ' title="symlink"' if e["is_link"] else ""
+            cards.append(
+                f'<div class="card {"dir" if is_dir else "file"}"'
+                f' data-href="{url}" data-name="{escape(name, quote=True)}"'
+                f' data-isdir="{"1" if is_dir else "0"}">'
+                f'<input type="checkbox" class="sel"'
+                f' aria-label="select {escape(name)}">'
+                f'<a class="cardlink" href="{url}"{link_title}>'
+                f'<span class="thumb">{thumb}</span>'
+                f'<span class="cname">{disp}</span>'
+                f'<span class="cmeta">{meta}</span></a></div>'
+            )
+        if not entries:
+            cards.append(
+                '<div class="empty">empty'
+                + ("" if show_hidden else " (no visible items)")
+                + "</div>"
+            )
+
+        n = len(entries)
+        count_txt = f"{n} item{'s' if n != 1 else ''}"
+        base = _abs(environ, path)
+        if show_hidden:
+            toggle = (
+                f'<a href="{base}{_url_with(qs, hidden=None, ui="rich")}">'
+                f"hide hidden</a>"
+            )
+        else:
+            toggle = (
+                f'<a href="{base}{_url_with(qs, hidden="1", ui="rich")}">'
+                f"show hidden</a>"
+            )
+
+        title = escape((script + path).rstrip("/") + "/")
+        return (
+            "<!DOCTYPE html>\n"
+            '<html lang="en" data-theme="dark">\n<head>\n'
+            '<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f"<title>{title}</title>\n"
+            f'<link rel="icon" href="{FAVICON}">\n'
+            f"<script>{JS_THEME}</script>\n"
+            f"<style>{CSS}{RICH_CSS}</style>\n"
+            "</head>\n<body>\n"
+            '<div class="wrap">\n'
+            "<header>\n"
+            f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
+            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
+            "</header>\n"
+            '<div class="toolbar">\n'
+            '<label><input type="checkbox" id="selall"> all</label>\n'
+            '<span class="selcount" id="selcount"></span>\n'
+            '<span class="status" id="status"></span>\n'
+            '<span class="spacer"></span>\n'
+            '<button type="button" id="btn-delete" class="danger"'
+            ' disabled>delete</button>\n'
+            f'<a class="viewlink" href="{simple_url}">list view</a>\n'
+            "</div>\n"
+            '<div class="grid" id="grid">\n'
+            + "\n".join(cards)
+            + "\n</div>\n"
+            "<footer>\n"
+            f'<span class="count">{count_txt}</span>\n'
+            f"{toggle}\n"
+            '<button id="theme-toggle" type="button">light mode</button>\n'
+            "</footer>\n"
+            "</div>\n"
+            '<div class="modal" id="modal-delete" hidden>\n'
+            '<div class="modalbox" role="dialog" aria-modal="true"'
+            ' aria-labelledby="del-title">\n'
+            '<p id="del-title">Delete items?</p>\n'
+            '<p class="warn">This cannot be undone.</p>\n'
+            '<div class="modalbtns">\n'
+            '<button type="button" id="del-cancel">cancel</button>\n'
+            '<button type="button" id="del-ok" class="danger">delete</button>\n'
+            "</div>\n</div>\n</div>\n"
+            f"<script>{JS_RICH}</script>\n"
+            f"<script>{JS_TOGGLE}</script>\n"
+            f"<script>{JS_TIME}</script>\n"
             "</body>\n</html>\n"
         )
