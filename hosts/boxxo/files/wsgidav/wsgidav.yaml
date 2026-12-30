@@ -9,10 +9,12 @@
 
 server: cheroot
 
-# Slice 2 binds loopback only, so the server can be verified locally (and the
-# gate exercised with curl) before it is exposed. Slice 3 moves this onto the
-# tailscale0 address and opens 8080 on the tailscale0 firewall interface.
-host: 127.0.0.1
+# Bind all interfaces. The NixOS firewall exposes 8080 on tailscale0 ONLY
+# (never on the physical NIC — see hosts/boxxo/default.nix), and the
+# TailscaleIdentity gate is the real access boundary. Tailscale is a mesh (no
+# NAT), so cheroot sees each peer's real 100.x / fd7a:: source address — which
+# is exactly what the gate maps to a tailnet identity.
+host: 0.0.0.0
 port: 8080
 
 # Only the /data share is routed; anything else falls through to 404, so there

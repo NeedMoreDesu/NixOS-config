@@ -245,6 +245,12 @@ in
           "${pkgs.python3Packages.wsgidav}/bin/wsgidav --config ${./files/wsgidav/wsgidav.yaml}";
         Restart = "on-failure";
         RestartSec = 3;
+        # Minimal, zero-risk hardening for a now-network-exposed service (the
+        # repo uses no other systemd sandboxing). Stronger options
+        # (ProtectSystem=strict etc.) are deliberately deferred until after a
+        # live test, so hardening is never the thing that breaks it.
+        NoNewPrivileges = true;
+        PrivateTmp = true;
       };
       environment = {
         PYTHONPATH = "${mwDir}";
@@ -311,7 +317,11 @@ in
   # allowedTCPPorts above. vsftpd has no openFirewall option, so the control
   # port and the passive range (pinned in the extraConfig below) are opened
   # here, per-interface — data connections then ride the tailnet too.
-  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 21 ];
+  # 8080 = the wsgidav /data WebDAV share. Same tailscale0-only placement as
+  # FTP: the firewall keeps it off the physical NIC, and the TailscaleIdentity
+  # gate inside wsgidav is the real access boundary (per-user, per-folder 403s).
+  # wsgidav binds 0.0.0.0; this rule is what makes tailscale0 the only way in.
+  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 21 8080 ];
   networking.firewall.interfaces."tailscale0".allowedTCPPortRanges = [
     { from = 50000; to = 50100; }
   ];
