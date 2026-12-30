@@ -134,6 +134,15 @@ in
         # World-writable drop box; over WebDAV the wsgidav service (boxxo)
         # writes here, so dropped files land owned by boxxo.
         chmod 0777 "$mnt"
+        # mke2fs seeds the filesystem root with a root-owned lost+found. In a
+        # world-writable drop box it is useless, and because it is 0700
+        # root:root the wsgidav service user (boxxo) cannot read it — yet it
+        # sits under the world-writable "public/inbox" prefix, so the gate and
+        # the listing both treat it as rw and it renders as a visible,
+        # clickable entry that 403s on open. Remove it; e2fsck only recreates
+        # it if a recovery ever needs somewhere to park orphaned inodes, and
+        # this runs on every boot so it stays gone.
+        rm -rf "$mnt/lost+found"
       '';
     };
   };
