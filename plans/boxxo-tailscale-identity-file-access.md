@@ -1,8 +1,9 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
-Status: **implementing — slices 0–3 landed in code** (decisions locked
-2026-12-30; see "Decision log" below). Slice 3's code is committed; its
-desktop-side checks are the user's live test.
+Status: **implementing — slices 0–3 done and live-tested** (decisions locked
+2026-12-30; see "Decision log" below). After the slice-3 live test the user
+asked for `public/inbox` to be world-writable (D7, landed) and floated a
+per-device "full rw" idea that is still open (Q7).
 This file is transient work state: when the design lands, move the durable
 behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
 and delete this file. Do not treat it as documentation.
@@ -108,6 +109,15 @@ account system.
 - **D6 — Relationship to the SFTP/FTP:** **additive**, not a replacement (Q3).
   Anonymous FTP for `public` keeps working. The SFTP jail is **gone** (Q5:
   undoing root forced it out); SFTP is stock again. WebDAV is added alongside.
+- **D7 — `public/inbox` is a world-writable drop box** (2026-12-30, user
+  feedback after the slice-3 live test). `public` stays read-only for
+  everyone, but the `inbox` subdir (the 300 GiB loopback mount, already
+  `0777` on the filesystem for FTP guests) becomes read-write for *everyone*
+  — identified users and unknown devices alike. Implemented as a
+  `world_writable` prefix list in the gate config (checked before the
+  per-user folders), not per-user `settings.json` entries, so it propagates
+  with `nyx` and needs no privileges edit. The gate's path→right lookup is
+  now a longest-segment-prefix match, so a nested rule refines its parent.
 
 ## Chosen design
 
@@ -148,13 +158,18 @@ Placed in `middleware_stack` where `HTTPAuthenticator` would go. Per request:
 3. `path = environ["PATH_INFO"]`, normalized (collapse `//`, reject `..`
    segments — defense in depth; wsgidav's fs provider already confines to the
    root, but the gate must not be the weak link).
-4. First path segment = top-level dir under `/data` (e.g. `mika`, `public`).
-   Look up `user_privileges.json[username].dirs[segment]`:
-   - missing → **403** (user has no privilege for that dir).
+4. Resolve the most specific folder rule covering the path (longest
+   segment-prefix match — a nested key like `public/inbox` refines `public`).
+   A path under a **world-writable** prefix (`world_writable`, default
+   `public/inbox`) is read-write for everyone, unknown devices included (D7),
+   and wins over folder rights. Otherwise look up the user's folder right:
+   - no rule matches → **403** (user has no privilege for that dir).
    - `ro` and method is a write verb (`PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`,
-     `LOCK`, `UNLOCK`) → **405/403**.
+     `LOCK`, `UNLOCK`) → **403**.
    - else → allow: set `environ["wsgidav.auth.user_name"] = username` (for
      logging) and `return self.next_app(environ, start_response)`.
+   `MOVE`/`COPY` resolve `HTTP_DESTINATION` the same way, so a file can never
+   be moved into a dir the user cannot write to.
 
 Read verbs allowed on `ro`: `GET`, `HEAD`, `OPTIONS`, `PROPFIND` (browsing/
 reading must work on read-only shares). Write verbs denied.
@@ -254,6 +269,13 @@ a sane starting point, but never overwrites an existing one.
    like `mika`/`public`.
 6. **Q6 — Port + hostname.** Pick the port (e.g. 8080) and confirm clients use
    the MagicDNS name `boxxo.minuet-liberty.ts.net` vs. the raw tailscale IP.
+7. **Q7 — Per-device "full rw" (OPEN, raised 2026-12-30 after the live test).**
+   User: "For nixos machine it should be fully rw." The nixos machine is one of
+   mika's devices, and identity is currently per-*login* (all of mika's devices
+   collapse to the single `mika` user), so this needs a decision: (a) make mika
+   an admin with rw over *everything* on every device, (b) grant full rw only to
+   the nixos machine's specific IP(s) (a per-device override), or (c) something
+   else. Not implemented until answered.
 
 ## Implementation checklist (sliced; each slice = its own commit)
 
@@ -309,10 +331,12 @@ Slice 3 — expose on tailscale0 + firewall:
       interfaces and `networking.firewall.interfaces."tailscale0"` opens 8080
       and nothing else. `NoNewPrivileges`+`PrivateTmp` added; `ProtectSystem`
       deferred until after the live test.)**
-- [ ] From the desktop over tailscale: Dolphin `webdav://…` opens as a folder;
+- [x] From the desktop over tailscale: Dolphin `webdav://…` opens as a folder;
       mika sees `mika`+`public`, not `goneweird`; browser `http://…` shows the
-      read-only HTML view.
-- [ ] Verify write enforcement: `ro` dir rejects PUT/DELETE; `rw` dir allows.
+      read-only HTML view. **(Live-tested 2026-12-30: mika's group visible on
+      the nixos machine; 403 on the devgoneweird phone.)**
+- [x] Verify write enforcement: `ro` dir rejects PUT/DELETE; `rw` dir allows.
+      **(e2e: PUT public → 403, PUT mika → 201, PUT inbox → 201; 30/30 unit.)**
 
 Slice 4 — polish + docs:
 - [ ] Hardening (ProtectSystem, etc.), log attribution (xferlog-style: which IP
