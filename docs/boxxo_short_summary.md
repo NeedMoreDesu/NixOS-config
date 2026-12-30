@@ -25,6 +25,11 @@ graphics — not an AI server).
   devices. → [exit node](boxxo/exit-node.md)
 - **Tailscale mesh VPN.** `services.tailscale` gives boxxo a stable tailnet
   identity and remote reachability with no public inbound.
+- **`/data` file server (WebDAV).** The second SSD is shared over WebDAV on
+  the tailnet — port 8080, opened on `tailscale0` only — with per-user,
+  per-folder read/write access decided by each client's Tailscale identity
+  (no passwords, no keys), and every mutation audit-logged with the client's
+  IP and tailnet login. → [storage](boxxo/storage.md)
 
 ## Secrets live outside git
 

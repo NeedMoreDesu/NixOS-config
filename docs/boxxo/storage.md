@@ -1,13 +1,16 @@
 # boxxo: the `/data` SSD
 
 boxxo's second disk — a **Kingston SNV3S4000G** NVMe (nominally 4 TB, 3.6 TiB
-usable) — is mounted at `/data` as a plain, unencrypted ext4 data drive. The
-drive root is **`root:root 0755`**: it is the `chroot()` jail for boxxo's SFTP
-account (see [How it's shared](#how-its-shared)), and sshd refuses a jail that
-isn't root-owned. The writable areas are subdirectories owned by `boxxo`.
-It's bulk storage; nothing bootable lives on it. The whole disk is a single
-ext4 filesystem: one GPT partition filling the drive, no boot bits, no
-reschedules — the simplest "linux-style" data-drive layout.
+usable) — is mounted at `/data` as a plain, unencrypted ext4 data drive. It's
+bulk storage; nothing bootable lives on it. The whole disk is a single ext4
+filesystem: one GPT partition filling the drive, no boot bits, no reschedules —
+the simplest "linux-style" data-drive layout.
+
+The drive root is **`boxxo:users 0755`** — boxxo owns it, so boxxo (and the
+WebDAV service that runs as boxxo) can create top-level directories without
+root. `/data` is shared over **WebDAV**, and who can read or write what is
+decided by each client's **Tailscale identity** (see
+[How it's shared](#how-its-shared)).
 
 ## Layout
 
@@ -50,31 +53,31 @@ fileSystems."/data" = {
   drive is up early in boot (before multi-user services). Confirm with
   `systemctl list-dependencies local-fs.target`.
 
-## Ownership: root-owned root, writable subdirectories
+## Ownership: boxxo-owned root, writable subdirectories
 
-`/data` is the `ChrootDirectory` jail for the SFTP account (below), and sshd
-checks the jail **unconditionally** (StrictModes or not): every component of
-the path must be a root-owned directory that is not writable by group or
-others (`session.c` `safely_chroot`, fatal `bad ownership or modes` — the test
-is `st_uid != 0 || mode & 022`). So the drive root stays `root:root 0755`.
-A oneshot service re-asserts that on every boot:
+`/data` is owned by **`boxxo:users`**, mode `0755`. A oneshot service re-asserts
+that on every boot:
 
 ```nix
 systemd.services.data-ownership = {
-  description = "Keep /data root:root 0755 (sshd SFTP jail)";
+  description = "Keep /data owned by boxxo (0755)";
   wantedBy = [ "multi-user.target" ];
   after = [ "local-fs.target" ];
   serviceConfig = {
     Type = "oneshot";
     RemainAfterExit = true;
     ExecStart = pkgs.writeShellScript "data-ownership" ''
-      ${pkgs.coreutils}/bin/chown root:root /data
+      ${pkgs.coreutils}/bin/chown boxxo:users /data
       ${pkgs.coreutils}/bin/chmod 0755 /data
     '';
   };
 };
 ```
 
+- **boxxo owns the root** so top-level directories can be created without root —
+  by boxxo over SSH, or by the WebDAV service (which runs as `boxxo:users`).
+  The old `root:root` mode only existed to satisfy sshd's `ChrootDirectory` jail
+  check; with that jail gone there is nothing left to satisfy.
 - **Ordered after `local-fs.target`** so `/data` is already mounted when the
   chown runs. Otherwise it would chown the empty mountpoint directory in the root
   filesystem, which the mount then shadows — a silent no-op. (`data.mount` is
@@ -82,11 +85,7 @@ systemd.services.data-ownership = {
 - **Non-recursive**: only the mountpoint itself is reset; the service never
   stomps on nested contents.
 - Idempotent and re-runs every boot, so it survives the filesystem ever being
-  recreated (mkfs leaves `root:root` anyway).
-
-Consequence: **creating top-level entries directly under `/data` is a root-only
-operation** now — the layout/inbox services own that. `boxxo`'s writable areas
-are `/data/public` and `/data/mika` (below).
+  recreated.
 
 `lost+found` stays `root:root 0700` — that's the ext4/fsck convention (fsck runs
 as root and uses the directory to stash orphaned inodes after a crash). The
@@ -95,75 +94,159 @@ it.
 
 ## What lives on it
 
-`data-layout` (a oneshot ordered after `local-fs.target`,
-`data-ownership.service`, and `systemd-tmpfiles-setup.service`) carves `/data`
-into three directories, all `boxxo:users`:
+`data-layout` (a oneshot ordered after `local-fs.target` and
+`data-ownership.service`) carves `/data` into three directories, all
+`boxxo:users`:
 
 | Directory | Mode | Purpose |
 | --- | --- | --- |
-| `/data/public` | `0775` | shared drop-box — read-only for guests |
-| `/data/public/inbox` | `0777` | the guest-writable corner of the drop-box |
+| `/data/public` | `0775` | the shared WebDAV folder — read-only for guests |
+| `/data/public/inbox` | `0777` | the one guest-writable corner (capped, below) |
 | `/data/mika` | `0775` | mika's private area — never shared |
 
-`public` and `mika` are **group-writable**: group `users` holds exactly the two
-accounts that manage `/data` — `boxxo` (shell) and `sftp` (the jailed SFTP
-account below) — so the SFTP account keeps the same write access `boxxo` had
-when SFTP ran as `boxxo` itself. Guests are unaffected either way: FTP
-sessions are chrooted to `/data/public` and run as `ftp`, who is not in group
-`users`, so they only ever see the `other` `r-x` bits.
-
-The read/write split is enforced purely by these modes, not inside any daemon,
-so it holds for every transport — FTP, SFTP, or local.
+The **modes are a backstop, not the boundary.** Who may read or write which
+folder is decided by the wsgidav identity gate (below), not by these modes; the
+group bits only let members of group `users` list/traverse the directories over
+local/SSH access.
 
 `/data/public/inbox` is the mountpoint of a **capped 300 GiB** area: a sparse
 ext4 loopback image (`/data/inbox.img`) that a `data-inbox` oneshot mounts and
 then `chmod 0777`s. The cap *is* the image size; `mke2fs` runs once
-(marker-guarded) and an already-present mount is skipped, so restarts never
-wipe the inbox.
+(marker-guarded) and an already-present mount is skipped, so restarts never wipe
+the inbox. Files dropped here land owned by `boxxo` (the WebDAV service runs as
+boxxo); attribution is by the audit log, not by Unix ownership. The loopback
+image (`/data/inbox.img`) and `lost+found` also appear at the top of listings
+but are not shares — the gate 403s them.
 
 ## How it's shared
 
-No accounts, no passwords — two transports:
+**WebDAV only.** `/data` is served by
+[WsgiDAV](https://github.com/mar10/wsgidav) on port **8080**, opened on the
+**`tailscale0` interface only** — never on the physical NIC — so the Tailscale
+ACL is the network gate and the share never touches the LAN. Tailscale is a
+WireGuard mesh with no NAT, so the server sees each peer's real `100.x` source
+address, which is how identity is derived.
 
-- **`/data/public` — anonymous FTP, tailnet-only.** Port 21 and the passive
-  range 50000-50100 open on `tailscale0` only, so the Tailscale ACL is the gate
-  and FTP never touches the LAN; Tailscale is WireGuard, so the plaintext
-  payload is already encrypted in transit — the only reason FTP is acceptable
-  here. vsftpd `chroot()`s every anonymous session to `/data/public`, so a guest
-  can't reach `/data/mika`. The Unix guest is `ftp`; attribution is by the
-  client's Tailscale IP, recorded per transfer in
-  `/home/boxxo/logs/ftp/xferlog` — one line per real upload/download, folder
-  browsing never logged. Connection events go to `journalctl -u vsftpd`. From
-  the desktop the guest view is `ftp://boxxo.minuet-liberty.ts.net`.
-- **`/data` over SFTP — jailed to a dedicated account.** SFTP on boxxo exists
-  *only* as the `sftp` account's session, whose filesystem root **is** `/data`
-  (sshd `Match User sftp` + `ChrootDirectory /data` + `ForceCommand
-  internal-sftp`; the session starts at the jail root, so the drive shows up
-  as `/public` and `/mika`). Desktop bookmarks: `sftp://sftp@boxxo/mika` and
-  `sftp://sftp@boxxo/public` — same key as `ssh boxxo` (the boxxo-specific
-  ed25519 key; a leak reaches `/data` and nothing else). The `boxxo` account
-  itself is **shell-only**: `allowSFTP = false` removes the module's global
-  subsystem and a gate script takes its place that refuses every session, so
-  there is no unjailed SFTP path left to bypass the jail. (sshd `Match` blocks
-  key on user/host/address only — a `ChrootDirectory` can't be scoped to the
-  subsystem alone, which is exactly why the jail needs its own account:
-  jailing `boxxo` would chroot its shell sessions too.) Deliberately no mount:
-  the sshfs mounts these replace made Dolphin "delete" by moving files into a
-  `.Trash-1000` directory on the remote, which the read-only root of
-  `/data/public` then refused; the SFTP KIO slave removes files in place, so
-  no trash directory is ever involved.
+The dedicated `sftp` account and anonymous FTP that used to expose `/data` are
+**gone** (removed 2026-12-30; WebDAV is the only network file protocol now).
+`boxxo@boxxo`'s stock SFTP remains, but it serves boxxo's *home directory*, not
+`/data`. `/data` is reached over WebDAV, or locally / over SSH as boxxo.
+
+### Identity — the tailnet is the account system
+
+There are **no per-user passwords or SSH keys** for the share. A client's
+identity is its Tailscale address, derived entirely on-box:
+
+1. `tailscale status --json` maps each peer's IP → `UserID`, and a top-level
+   `User` map resolves `UserID → LoginName`. So `client IP → UserID → login` is
+   fully derivable, with no admin API.
+2. A root oneshot (`wsgidav-ipmap`, plus a 5-minute timer) joins that with the
+   privileges file and renders `/run/wsgidav/ip-map.json`:
+   `{ "<tailscale-ip>": { "user": <name|null>, "login": <login|null> } }`.
+   **Every** tailnet peer is in the map, not just configured users, so even an
+   unknown device's login is recorded.
+3. The gate resolves each request's `REMOTE_ADDR` against that map.
+
+Tailscale IPs are stable per device, so the map rarely changes; the timer is
+belt-and-braces for newly-appeared devices. Editing a user's folder rights in
+the privileges file takes effect within ~2 s (the gate re-reads lazily); a
+*login* change needs the map regenerated (`sudo systemctl restart
+wsgidav-ipmap`).
+
+### Access control — the identity gate
+
+A custom WsgiDAV middleware (`TailscaleIdentity`) sits in the middleware stack
+where an `HTTPAuthenticator` would go — there is deliberately none; the gate *is*
+the authenticator. Per request it:
+
+- resolves the source IP to a username; an unknown IP gets the **default**
+  rights — `public`, read-only — the same as the old anonymous FTP. There is no
+  hard 403 for tailnet members; the tailnet (with tailnet lock) is the trust
+  boundary.
+- matches the request path against the user's folder rights by **longest
+  segment-prefix match**, so a nested rule like `public/inbox` refines its
+  read-only parent `public`.
+- **403s** any write the user has no right to. Read verbs (`GET`, `HEAD`,
+  `OPTIONS`, `PROPFIND`) always pass on a read-only share; `MOVE`/`COPY` also
+  check the `Destination`, so a file can't be moved into a directory the user
+  can't write to. Path traversal (`..`) is rejected as defense in depth.
+
+The 403 **is** the security boundary — directory listings are deliberately not
+filtered. A path under a **world-writable** prefix (`public/inbox`) is read-write
+for *everyone*, identified users and unknown devices alike, overriding folder
+rights.
+
+### Privileges — a user-managed file
+
+Who can read/write which top-level folder lives in
+`/home/boxxo/user_privileges/settings.json` **on boxxo** — deliberately *not* in
+the flake and *not* git-tracked. The user edits it (and backs it up) to add
+people or flip read/write, with **no `nyx` rebuild**. The flake ships only a
+**seed**, written when the file is absent and never overwritten, so a fresh
+boxxo starts sane.
+
+```json
+{
+  "mika":      { "logins": ["desudesudesu1919@gmail.com", "NeedMoreDesu@github"],
+                 "folders": { "mika": "rw", "public": "rw" } },
+  "goneweird": { "login": "dev.gone.weird@gmail.com",
+                 "folders": { "goneweird": "rw", "public": "ro" } }
+}
+```
+
+Keys are short usernames; `login`/`logins` are the Tailscale join keys (a user
+may have several, e.g. a backup login); `folders` maps a top-level directory
+under `/data` to `ro`/`rw`. mika is the owner and may write `public` too;
+everyone else gets `public: ro` plus the inbox. To add a person: add an entry
+here and create their `/data/<name>` directory (or let the first write create
+it). No rebuild.
+
+### Audit log
+
+Every **mutation** — and every **denied write** — is appended to
+`/home/boxxo/logs/webdav/webdav.log`, one line per event, stamped with the
+client's **IP and tailnet login** so a peer that later leaves the tailnet is
+still attributable. Paths are relative to the share root (the `/data` mount
+prefix goes into the WSGI `SCRIPT_NAME`):
+
+```
+2026-12-30 16:01:47 user=mika login=desudesudesu1919@gmail.com ip=100.93.12.85 PUT-END /mika/notes.txt 15 bytes 0.3s -> 201 Created
+2026-12-30 16:02:07 user=goneweird login=dev.gone.weird@gmail.com ip=100.124.239.113 PUT-DENIED /public/x.txt -> 403 (/public is read-only)
+```
+
+A `PUT` is bracketed by `PUT-START` (bytes expected) and `PUT-END` (bytes,
+elapsed, final status), so a large upload carries two distinct timestamps.
+**Reads are never logged** — "don't log that the user saw something." Logging is
+best-effort: a failed write warns to journald (`wsgidav.webdav_audit`) and the
+request proceeds. The log directory is seeded `boxxo:users` at activation (and
+created lazily as a safety net).
+
+### Clients
+
+- **Dolphin / KDE**: add a placement →
+  `webdav://boxxo.minuet-liberty.ts.net:8080/data/` (fallback
+  `webdav://100.119.169.91:8080/data/`). Opens as a real folder; you see only
+  the directories you're privileged for, and drag-drop upload works in `rw`
+  directories. (The WebDAV KIO slave removes files in place, so no `.Trash-*`
+  directory is ever involved — the problem the old sshfs mounts had.)
+- **Browser**: `http://boxxo.minuet-liberty.ts.net:8080/data/` → HTML listing
+  (WsgiDAV's dir_browser) of what you can read; download works. Firefox cannot
+  open a `webdav://` scheme, so the browser face is the `http://` view.
+- **davfs2** (optional, NFS-like local folder): `mount -t davfs`.
 
 ## Verification
 
 ```sh
 findmnt /data                          # /dev/nvme0n1p1 on /data, ext4, rw,noatime
-ls -ld /data                           # drwxr-xr-x root root ... (the sshd jail)
-ls -ld /data/public /data/mika         # drwxrwxr-x boxxo users ... (group-writable)
-systemctl status data-ownership        # active (exited)
-sftp sftp@boxxo                        # lands in the jail: ls -> public mika
-sftp boxxo@boxxo                       # refused: gate script points to sftp@boxxo
+ls -ld /data                           # drwxr-xr-x boxxo users ...
+ls -ld /data/public /data/mika         # drwxrwxr-x boxxo users ...
+systemctl status data-ownership data-layout wsgidav wsgidav-ipmap  # all active
+cat /run/wsgidav/ip-map.json           # { "<ip>": { "user": ..., "login": ... }, ... }
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/data/public/  # 200 (guest)
+tail -n5 /home/boxxo/logs/webdav/webdav.log                             # audit trail
 ```
 
-If `/data` is ever not root-owned (e.g. the filesystem was recreated and the
-service hasn't run yet), `sudo systemctl start data-ownership` re-asserts the
-jail ownership without a reboot.
+If `/data` is ever not boxxo-owned (e.g. the filesystem was recreated and the
+service hasn't run yet), `sudo systemctl start data-ownership` re-asserts
+ownership without a reboot. The `sftp@boxxo` account no longer exists — use
+`boxxo@boxxo` (stock SFTP, serves boxxo's home) or WebDAV.
