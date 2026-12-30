@@ -1,6 +1,7 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
-Status: **decisions locked 2026-12-30 — implementing** (see "Decision log" below).
+Status: **implementing — slices 0–2 done in code** (decisions locked
+2026-12-30; see "Decision log" below).
 This file is transient work state: when the design lands, move the durable
 behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
 and delete this file. Do not treat it as documentation.
@@ -277,13 +278,28 @@ Slice 1 — identity backbone (no exposure yet, safe):  **DONE in code (aabcd96)
       `cat /run/wsgidav/ip-map.json` and
       `tailscale status --json | jq '.User, (.Peer|to_entries|map({(.value.TailscaleIPs[0]): .value.UserID}))'`.
 
-Slice 2 — wsgidav service (localhost-only first):
-- [ ] Package the `TailscaleIdentity` middleware + config template.
-- [ ] Add `systemd.services.wsgidav` bound to **127.0.0.1** (not exposed yet),
-      with the middleware in `middleware_stack`.
-- [ ] `nyx`; `curl -s http://127.0.0.1:<port>/` from boxxo → check it serves
-      and the gate 403s an unknown IP and allows a mapped one (test via a
-      temporary map entry / ssh -L).
+Slice 2 — wsgidav service (localhost-only first):  **DONE in code (b5de7fd)**
+- [x] Package the `TailscaleIdentity` middleware + config template
+      (`hosts/boxxo/files/wsgidav/tailscale_identity.py` + `wsgidav.yaml`).
+      The module imports nothing from wsgidav; wsgidav resolves the stack entry
+      with a plain `importlib` import and the nixpkgs python wrapper only
+      *appends* site-packages (never sets PYTHONHOME/PYTHONPATH;
+      PYTHONNOUSERSITE only affects the user site), so exporting the module in
+      a store dir on `PYTHONPATH` makes it importable. Confirmed against the
+      real built binary, not just in theory.
+- [x] Add `systemd.services.wsgidav` bound to **127.0.0.1:8080** (not exposed
+      yet), gate placed in `middleware_stack` before `RequestResolver`. There
+      is **no HTTPAuthenticator** — the gate *is* the authenticator; it sets
+      `wsgidav.auth.user_name` on every request (real username, or `""` for an
+      unknown device, matching `http_authenticator`'s convention) so the access
+      log attributes even denied attempts. `follow_symlinks: false`.
+- [ ] `nyx`; `curl -s http://127.0.0.1:8080/data/` from boxxo → serves, and the
+      gate 403s an unmapped IP while a mapped one is allowed. **user step**;
+      verified locally instead: 21/21 standalone unit cases **plus** end-to-end
+      curl against the built wsgidav binary + real config — allow 200/201,
+      ro-write / cross-user / traversal 403, root PROPFIND 207 vs MKCOL 403,
+      MOVE own→own 201 vs →ro/→other-user 403, no stolen files landed, and the
+      access log attributing every request (incl. the 403s) to the user.
 
 Slice 3 — expose on tailscale0 + firewall:
 - [ ] Bind tailscale0 (or 0.0.0.0 + firewall to tailscale0 only); open the port
