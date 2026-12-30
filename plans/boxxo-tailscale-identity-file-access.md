@@ -1,7 +1,8 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
-Status: **implementing — slices 0–2 done in code** (decisions locked
-2026-12-30; see "Decision log" below).
+Status: **implementing — slices 0–3 landed in code** (decisions locked
+2026-12-30; see "Decision log" below). Slice 3's code is committed; its
+desktop-side checks are the user's live test.
 This file is transient work state: when the design lands, move the durable
 behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
 and delete this file. Do not treat it as documentation.
@@ -302,8 +303,12 @@ Slice 2 — wsgidav service (localhost-only first):  **DONE in code (b5de7fd)**
       access log attributing every request (incl. the 403s) to the user.
 
 Slice 3 — expose on tailscale0 + firewall:
-- [ ] Bind tailscale0 (or 0.0.0.0 + firewall to tailscale0 only); open the port
-      on `tailscale0` in the firewall.
+- [x] Bind tailscale0 (or 0.0.0.0 + firewall to tailscale0 only); open the port
+      on `tailscale0` in the firewall. **(18886db — took the `0.0.0.0` +
+      firewall route, matching how FTP's 21 is exposed: wsgidav binds all
+      interfaces and `networking.firewall.interfaces."tailscale0"` opens 8080
+      and nothing else. `NoNewPrivileges`+`PrivateTmp` added; `ProtectSystem`
+      deferred until after the live test.)**
 - [ ] From the desktop over tailscale: Dolphin `webdav://…` opens as a folder;
       mika sees `mika`+`public`, not `goneweird`; browser `http://…` shows the
       read-only HTML view.
