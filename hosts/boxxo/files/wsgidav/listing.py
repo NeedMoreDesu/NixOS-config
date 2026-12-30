@@ -237,6 +237,9 @@ th{
    default-blue hyperlink: inherit the muted header colour, accent on hover. */
 th a{color:inherit; text-decoration:none}
 th a:hover{color:var(--accent)}
+/* Mobile-only sort bar (styled in the media query below): hidden on desktop,
+   where the sortable <th> headers already provide this. */
+.sortbar{display:none}
 td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
 tbody tr:hover td{background:var(--hover)}
 tbody tr.rowlink{cursor:pointer}
@@ -268,10 +271,21 @@ footer .count{margin-right:auto}
 @media (max-width:40rem){
   body{font-size:16px}
   .wrap{padding:0 .5rem 1.5rem}
-  td.size,th.size,td.date,th.date{display:none}
+  /* Size/Modified don't fit on a phone, so their metadata moves into each
+     row's .meta line. The whole <thead> goes with them — its sort links would
+     be stranded — and .sortbar below becomes the only sort control. */
+  thead{display:none}
+  td.size,td.date{display:none}
   .meta{display:block;color:var(--muted);font-size:.8rem;margin-top:.2rem;
     font-variant-numeric:tabular-nums}
   td,th{padding:.6rem .5rem}
+  .sortbar{display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .9rem;
+    padding:.65rem 0; border-bottom:1px solid var(--border);
+    color:var(--muted); font-size:.8rem}
+  .sortbar .lbl{text-transform:uppercase; letter-spacing:.05em}
+  .sortbar a{color:var(--muted); text-decoration:none; white-space:nowrap}
+  .sortbar a:hover{color:var(--accent)}
+  .sortbar a.active{color:var(--fg); font-weight:600}
 }
 """
 
@@ -792,6 +806,30 @@ class Listing:
             + "</tr></thead>"
         )
 
+        # Mobile sort bar: the Size/Modified <th>s that carry the sort links are
+        # hidden on narrow screens (and the whole <thead> with them), so a phone
+        # would otherwise be able to sort by Name only. This compact bar offers
+        # all three columns and is the sole sort control on mobile.
+        def sortbar_link(column, label):
+            if sort_key == column:
+                href = _url_with(qs, dir="asc" if desc else "desc")
+                arrow = " ↓" if desc else " ↑"
+                cls = ' class="active"'
+            else:
+                href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
+                arrow = ""
+                cls = ""
+            return f'<a href="{href}"{cls}>{label}{arrow}</a>'
+
+        sortbar = (
+            '<nav class="sortbar" aria-label="sort">'
+            '<span class="lbl">sort</span>'
+            + sortbar_link("name", "name")
+            + sortbar_link("size", "size")
+            + sortbar_link("date", "date")
+            + "</nav>"
+        )
+
         title = escape((script + path).rstrip("/") + "/")
         return (
             "<!DOCTYPE html>\n"
@@ -808,7 +846,8 @@ class Listing:
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
             f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
             "</header>\n"
-            "<table>\n"
+            + sortbar
+            + "<table>\n"
             + thead
             + "\n"
             "<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>\n"
