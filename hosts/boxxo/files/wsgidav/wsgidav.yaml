@@ -4,10 +4,18 @@
 # gate middleware (tailscale_identity.py, beside this file). There is deliberately
 # NO HTTPAuthenticator in the stack: the gate IS the authenticator, resolving
 # each request's REMOTE_ADDR to a tailnet identity and 403ing anything the user
-# has no right to. (Listings are intentionally NOT filtered -- option A: the 403
-# is the security boundary.)
+# has no right to. The 403 remains the security boundary; the Listing middleware
+# only stops *showing* (and thus leaking) entries the gate would deny.
 
 server: cheroot
+
+# Suppress version disclosure. Cheroot would otherwise advertise
+# "WsgiDAV/4.4.1 Cheroot/11.1.2 Python/3.14.10" in every response's Server
+# header; server_args overrides the server_name wsgidav hands it (server_cli.py
+# does server_args.update(custom_args)). An empty value would NOT work — cheroot
+# falls back to its own version — so we set a benign, version-free string.
+server_args:
+  server_name: boxxo
 
 # Bind all interfaces. The NixOS firewall exposes 8080 on tailscale0 ONLY
 # (never on the physical NIC — see hosts/boxxo/default.nix), and the
@@ -33,7 +41,11 @@ middleware_stack:
   - wsgidav.mw.cors.Cors
   - wsgidav.error_printer.ErrorPrinter
   - tailscale_identity.TailscaleIdentity
-  - wsgidav.dir_browser.WsgiDavDirBrowser
+  # Permission-aware HTML listing (listing.py, beside this file). Replaces the
+  # stock wsgidav.dir_browser: it renders only the entries this viewer may enter
+  # (reusing the gate's resolve_permission + identity hand-off), is mobile-friendly
+  # and dark-by-default, and emits no version / realm / generator strings.
+  - listing.Listing
   - wsgidav.request_resolver.RequestResolver # this must be the last middleware item
 
 # Settings for the gate middleware (read by tailscale_identity.py).

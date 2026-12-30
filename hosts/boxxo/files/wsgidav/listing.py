@@ -1,0 +1,439 @@
+"""Listing — the read-only web interface for the boxxo ``/data`` share.
+
+This middleware replaces ``wsgidav.dir_browser.WsgiDavDirBrowser`` in the
+``middleware_stack`` (same position: after the ``TailscaleIdentity`` gate,
+before ``RequestResolver``). It renders a directory listing as a small,
+self-contained HTML page — the CSS and a couple of lines of JavaScript are
+inlined, so there is no asset routing, no template engine and no extra
+dependency (one small response per page; appropriate for a tailnet-only tool).
+
+Why not keep the stock dir_browser (verified against wsgidav 4.4.1):
+
+- its template has no ``<meta viewport>`` and a fixed table → unusable on a
+  phone;
+- ``response_trailer`` / ``show_user`` default to true, so every page footer
+  leaks the exact server version (``WsgiDAV/4.4.1``) and prints a misleading
+  ``Authenticated user … realm: "None" … access: read-write`` line (the realm
+  is an HTTPAuthenticator concept we deliberately do not use; the "access"
+  flag is the *provider* readonly flag, not the per-folder right);
+- sizes render as raw ``2,097,152 Bytes`` and dates are hardcoded GMT;
+- the listing is unfiltered, so a guest sees folders (``mika/``,
+  ``goneweird/``) that would 403 — leaking that they exist.
+
+What this page does differently:
+
+- **Permission-aware.** Each child is run through ``resolve_permission`` — the
+  *same* function the gate uses for its 403 decision — so the listing can
+  never show a folder the gate would refuse, and never leaks that it exists.
+  The 403 remains the security boundary; this only stops *showing* what would
+  be denied. Root-only entries (``lost+found``, ``inbox.img``) are not in
+  anyone's folder rules, so they are hidden for everyone.
+- **Identity hand-off.** The gate stashes the resolved identity in
+  ``environ["tailscale.identity"]``; this middleware reads it (no duplicated
+  cache or ip→user→folders logic). If it is ever missing the page falls back
+  to the guest view (public only) rather than leaking.
+- **Modern, minimal, mobile-friendly.** viewport meta + responsive layout,
+  dark by default with a light toggle, human-readable sizes (KiB/MiB),
+  directories colour-highlighted with a trailing ``/`` (no Type column),
+  clickable breadcrumb, ``<time datetime>`` upgraded to the viewer's locale by
+  a few lines of progressive-enhancement JS, and hidden (dot) entries behind a
+  ``?hidden=1`` toggle (server-rendered, zero JS). No version, realm or
+  generator string is emitted anywhere.
+
+The module imports nothing from wsgidav (only the stdlib and the sibling
+``resolve_permission``), so it can be unit-tested standalone; WsgiDAV only
+needs the class to be importable and honour the
+``(wsgidav_app, next_app, config)`` / ``(environ, start_response)`` contract.
+"""
+
+import logging
+from datetime import datetime, timezone
+from html import escape
+from urllib.parse import quote, parse_qs
+
+from tailscale_identity import resolve_permission
+
+logger = logging.getLogger("wsgidav.listing")
+
+# Mirrors tailscale_identity.DEFAULT_WORLD_WRITABLE; the listing only needs it
+# to hand resolve_permission the same inputs the gate uses.
+DEFAULT_WORLD_WRITABLE = ("public/inbox",)
+# Folders used when the gate's identity hand-off is missing (defensive): the
+# guest view, so a misconfiguration degrades to "public only", never a leak.
+GUEST_FOLDERS = {"public": "ro"}
+
+# Feather-style inline icons (stroke = currentColor, so they pick up the link
+# colour). Kept tiny and dependency-free.
+ICON_DIR = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8'
+    'a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+)
+ICON_FILE = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14'
+    'a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>'
+)
+ICON_UP = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/>'
+    '<path d="M5 12l7-7 7 7"/></svg>'
+)
+
+# Inline favicon (a folder), so the page needs no extra request and 404s nothing.
+FAVICON = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E"
+    "%3Cpath fill='%2358a6ff' d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 "
+    "1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"
+)
+
+CSS = """
+:root{
+  --bg:#0d1117; --surface:#161b22; --fg:#e6edf3; --muted:#7d8590;
+  --border:#30363d; --hover:#161b22; --accent:#58a6ff; --dir:#79c0ff;
+}
+[data-theme="light"]{
+  --bg:#ffffff; --surface:#f6f8fa; --fg:#1f2328; --muted:#59636e;
+  --border:#d1d9e0; --hover:#f6f8fa; --accent:#0969da; --dir:#0550ae;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 2rem}
+header{
+  display:flex; justify-content:space-between; align-items:center; gap:1rem;
+  flex-wrap:wrap; padding:1rem 0 .75rem; border-bottom:1px solid var(--border);
+}
+.crumbs{font-size:1rem; word-break:break-word}
+.crumbs a{color:var(--accent); text-decoration:none}
+.crumbs a:hover{text-decoration:underline}
+.crumbs .sep{color:var(--muted); margin:0 .4rem}
+.crumbs .cur{color:var(--fg); font-weight:600}
+.who{color:var(--muted); font-size:.85rem; white-space:nowrap}
+.who b{color:var(--fg); font-weight:600}
+table{width:100%; border-collapse:collapse; margin-top:.25rem}
+th{
+  text-align:left; color:var(--muted); font-weight:600; font-size:.72rem;
+  text-transform:uppercase; letter-spacing:.05em; padding:.6rem .75rem;
+  border-bottom:1px solid var(--border);
+}
+td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
+tbody tr:hover td{background:var(--hover)}
+td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
+  font-variant-numeric:tabular-nums}
+td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
+td.name{word-break:break-word}
+a.file,a.dir,a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
+a.file{color:var(--fg)}
+a.file:hover{color:var(--accent); text-decoration:underline}
+a.dir{color:var(--dir); font-weight:600}
+a.dir:hover{text-decoration:underline}
+a.up{color:var(--muted)}
+a.up:hover{color:var(--accent)}
+.ic{flex:0 0 auto; opacity:.9}
+td.empty{color:var(--muted); font-style:italic; text-align:center; padding:1.5rem}
+footer{
+  margin-top:1rem; padding-top:.75rem; border-top:1px solid var(--border);
+  color:var(--muted); font-size:.85rem; display:flex; gap:1.25rem; flex-wrap:wrap;
+  align-items:center;
+}
+footer a,footer button{
+  color:var(--accent); text-decoration:none; background:none; border:none;
+  font:inherit; cursor:pointer; padding:0;
+}
+footer a:hover,footer button:hover{text-decoration:underline}
+footer .count{margin-right:auto}
+@media (max-width:40rem){
+  body{font-size:16px}
+  .wrap{padding:0 .5rem 1.5rem}
+  td.date,th.date{display:none}
+  td,th{padding:.6rem .5rem}
+}
+"""
+
+# Theme: apply the saved choice before first paint (no flash), then the toggle
+# button persists it. Dark is the default. ~10 lines, no dependencies.
+JS_THEME = """
+(function(){try{var t=localStorage.getItem('theme');
+if(t)document.documentElement.dataset.theme=t;}catch(e){}})();
+"""
+
+JS_TOGGLE = """
+(function(){var b=document.getElementById('theme-toggle');if(!b)return;
+b.addEventListener('click',function(){var r=document.documentElement;
+var n=r.dataset.theme==='dark'?'light':'dark';r.dataset.theme=n;
+try{localStorage.setItem('theme',n);}catch(e){}
+b.textContent=n==='dark'?'light mode':'dark mode';});
+var t=document.documentElement.dataset.theme;
+b.textContent=t==='dark'?'light mode':'dark mode';})();
+"""
+
+# Progressive enhancement: upgrade every server-rendered timestamp to the
+# viewer's own locale / timezone. Without JS the server-local fallback stays.
+JS_TIME = """
+(function(){var l=document.querySelectorAll('time[datetime]');
+for(var i=0;i<l.length;i++){try{l[i].textContent=
+new Date(l[i].getAttribute('datetime')).toLocaleString();}catch(e){}}})();
+"""
+
+
+def _abs(environ, rel):
+    """Absolute, server-relative URL for a share-relative path (percent-quoted).
+
+    ``SCRIPT_NAME`` holds the mount prefix (``/data``); ``rel`` is the
+    share-relative path (``/mika/``). Quoting the whole path keeps ``/``
+    separators while escaping spaces / non-ASCII in names.
+    """
+    return (environ.get("SCRIPT_NAME") or "") + quote(rel, safe="/")
+
+
+def _query_flag(qs, key):
+    """True when ``?key`` is present and not an explicit off value.
+
+    ``?hidden`` (bare) and ``?hidden=1`` are both on; ``?hidden=0`` is off.
+    """
+    try:
+        found = parse_qs(qs or "", keep_blank_values=True)
+    except Exception:  # noqa: BLE001 - a malformed query must not 500 the page
+        return False
+    if key not in found:
+        return False
+    val = found[key][0].strip().lower()
+    if val == "":
+        return True
+    return val not in ("0", "false", "off", "no")
+
+
+def human_size(num):
+    """Human-readable byte size, base-1024 (``1.5 MiB``), or ``–`` for None."""
+    if num is None:
+        return "–"
+    try:
+        n = float(num)
+    except (TypeError, ValueError):
+        return "–"
+    if n < 1024:
+        return f"{int(n)} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB", "PiB"):
+        n /= 1024.0
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+    return f"{n:.0f} PiB"
+
+
+def _time_attrs(epoch):
+    """``(iso_z, fallback_text)`` for a ``<time>`` element from epoch seconds.
+
+    ``iso_z`` is the machine-readable UTC instant the JS localiser consumes;
+    ``fallback_text`` is a server-local rendering shown when JS is off.
+    """
+    try:
+        iso = datetime.fromtimestamp(float(epoch), tz=timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+    except (ValueError, OSError, OverflowError, TypeError):
+        return "", ""
+    try:
+        fb = datetime.fromtimestamp(float(epoch)).strftime("%Y-%m-%d %H:%M")
+    except (ValueError, OSError, OverflowError, TypeError):
+        fb = iso
+    return iso, fb
+
+
+class Listing:
+    """WSGI middleware: render a permission-aware HTML directory listing."""
+
+    def __init__(self, wsgidav_app, next_app, config):
+        self.next_app = next_app
+        # world_writable lives in the gate's config block (same values the gate
+        # uses); resolve_permission needs it to reproduce the boundary exactly.
+        conf = (config or {}).get("tailscale_identity") or {}
+        self._world_writable = tuple(
+            conf.get("world_writable", DEFAULT_WORLD_WRITABLE)
+        )
+
+    # -- request handling --------------------------------------------------
+    def __call__(self, environ, start_response):
+        method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        if method not in ("GET", "HEAD"):
+            return self.next_app(environ, start_response)
+
+        provider = environ.get("wsgidav.provider")
+        if not provider:
+            return self.next_app(environ, start_response)
+
+        path = environ.get("PATH_INFO") or ""
+        try:
+            dav_res = provider.get_resource_inst(path, environ)
+        except Exception:  # noqa: BLE001 - an unlisted path falls through to the
+            return self.next_app(environ, start_response)  # DAV layer (404 etc.)
+
+        if not dav_res or not dav_res.is_collection:
+            # A file (or nothing): let the DAV layer serve it.
+            return self.next_app(environ, start_response)
+
+        # Canonicalise to a trailing slash so relative links resolve correctly
+        # (the stock dir_browser does the same via its `directory_slash`).
+        if not path.endswith("/"):
+            location = _abs(environ, path) + "/"
+            qs = environ.get("QUERY_STRING") or ""
+            if qs:
+                location += "?" + qs
+            start_response(
+                "301 Moved Permanently",
+                [("Location", location), ("Content-Length", "0")],
+            )
+            return [b""]
+
+        show_hidden = _query_flag(environ.get("QUERY_STRING") or "", "hidden")
+        body = self._render_page(environ, dav_res, path, show_hidden).encode("utf-8")
+        headers = [
+            ("Content-Type", "text/html; charset=utf-8"),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "private"),
+        ]
+        start_response("200 OK", headers)
+        if method == "HEAD":
+            return []
+        return [body]
+
+    # -- listing -----------------------------------------------------------
+    def _visible_entries(self, dav_res, path, show_hidden, folders):
+        """Children of ``path`` this viewer may see, dirs first then alpha.
+
+        A child is dropped when ``resolve_permission`` returns None — i.e. the
+        gate would 403 on it — so the listing never reveals a folder the viewer
+        cannot enter. Dot-entries are dropped unless ``show_hidden``.
+        """
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        dir_info = dav_res.get_directory_info()
+        children = dir_info or dav_res.get_descendants(depth="1", add_self=False)
+
+        entries = []
+        for res in children:
+            try:
+                name = res.get_display_name()
+            except Exception:  # noqa: BLE001 - skip an unreadable child, don't 500
+                continue
+            if not show_hidden and name.startswith("."):
+                continue
+            child_segments = segments + [name]
+            perm, _ = resolve_permission(self._world_writable, folders, child_segments)
+            if perm is None:
+                continue  # would 403 -> do not show (and do not leak)
+            is_dir = bool(res.is_collection)
+            entries.append(
+                {
+                    "name": name,
+                    "is_dir": is_dir,
+                    "size": res.get_content_length(),
+                    "last_modified": res.get_last_modified(),
+                    "is_link": bool(res.is_link()),
+                }
+            )
+        entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+        return entries
+
+    def _render_page(self, environ, dav_res, path, show_hidden):
+        identity = environ.get("tailscale.identity") or {}
+        folders = identity.get("folders") or GUEST_FOLDERS
+        who_label = identity.get("username") or "guest"
+        entries = self._visible_entries(dav_res, path, show_hidden, folders)
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+
+        # Breadcrumb: share root, then each ancestor dir; the last is current.
+        script = environ.get("SCRIPT_NAME") or ""
+        root_label = script.rstrip("/").rsplit("/", 1)[-1] or "root"
+        crumbs = [f'<a href="{_abs(environ, "/")}">{escape(root_label)}</a>']
+        for i, seg in enumerate(segments):
+            if i == len(segments) - 1:
+                crumbs.append(f'<span class="cur">{escape(seg)}</span>')
+            else:
+                rel = "/" + "/".join(segments[: i + 1]) + "/"
+                crumbs.append(f'<a href="{_abs(environ, rel)}">{escape(seg)}</a>')
+        crumb_html = '<span class="sep">/</span>'.join(crumbs)
+
+        # Rows: a ".." parent link (when not at root), then the entries.
+        rows = []
+        if segments:
+            parent_rel = "/" + "/".join(segments[:-1]) + "/"
+            rows.append(
+                f'<tr class="parent"><td colspan="3">'
+                f'<a class="up" href="{_abs(environ, parent_rel)}">{ICON_UP} ..</a>'
+                f"</td></tr>"
+            )
+        for e in entries:
+            name = e["name"]
+            url = _abs(environ, path + name)
+            if e["is_dir"]:
+                url += "/"
+                icon, link_cls, size_txt = ICON_DIR, "dir", "–"
+                disp = escape(name) + "/"
+            else:
+                icon, link_cls, size_txt = ICON_FILE, "file", human_size(e["size"])
+                disp = escape(name)
+            iso, fb = _time_attrs(e["last_modified"])
+            time_html = (
+                f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
+            )
+            title = ' title="symlink"' if e["is_link"] else ""
+            rows.append(
+                f'<tr class="{"dir" if e["is_dir"] else "file"}">'
+                f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
+                f'{icon}<span class="nm">{disp}</span></a></td>'
+                f'<td class="size">{size_txt}</td>'
+                f'<td class="date">{time_html}</td>'
+                f"</tr>"
+            )
+        if not entries:
+            rows.append(
+                '<tr><td colspan="3" class="empty">empty'
+                + ("" if show_hidden else " (no visible items)")
+                + "</td></tr>"
+            )
+
+        # Footer: item count, hidden toggle, theme toggle.
+        n = len(entries)
+        count_txt = f"{n} item{'s' if n != 1 else ''}"
+        base = _abs(environ, path)
+        if show_hidden:
+            toggle = f'<a href="{base}">hide hidden</a>'
+        else:
+            toggle = f'<a href="{base}?hidden=1">show hidden</a>'
+
+        title = escape((script + path).rstrip("/") + "/")
+        return (
+            "<!DOCTYPE html>\n"
+            '<html lang="en" data-theme="dark">\n<head>\n'
+            '<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f"<title>{title}</title>\n"
+            f'<link rel="icon" href="{FAVICON}">\n'
+            f"<script>{JS_THEME}</script>\n"
+            f"<style>{CSS}</style>\n"
+            "</head>\n<body>\n"
+            '<div class="wrap">\n'
+            "<header>\n"
+            f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
+            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
+            "</header>\n"
+            "<table>\n"
+            "<thead><tr><th>Name</th><th class=\"size\">Size</th>"
+            '<th class="date">Modified</th></tr></thead>\n'
+            "<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>\n"
+            "<footer>\n"
+            f'<span class="count">{count_txt}</span>\n'
+            f"{toggle}\n"
+            '<button id="theme-toggle" type="button">light mode</button>\n'
+            "</footer>\n"
+            "</div>\n"
+            f"<script>{JS_TOGGLE}</script>\n"
+            f"<script>{JS_TIME}</script>\n"
+            "</body>\n</html>\n"
+        )

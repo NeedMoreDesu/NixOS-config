@@ -250,6 +250,12 @@ in
         # import and the service won't start.
         install -Dm 0644 ${./files/wsgidav/webdav_audit.py} \
           $out/webdav_audit.py
+        # The listing middleware (listing.Listing, which replaces dir_browser in
+        # the stack) imports `resolve_permission` from tailscale_identity the same
+        # way, so it must ship in mwDir too or the middleware_stack import fails
+        # and the service won't start.
+        install -Dm 0644 ${./files/wsgidav/listing.py} \
+          $out/listing.py
       '';
     in
     {
