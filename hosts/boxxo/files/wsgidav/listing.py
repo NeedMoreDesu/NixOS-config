@@ -41,8 +41,9 @@ What this page does differently:
   clickable breadcrumb, whole-row click targets, dates as ``30 Dec 2026 16:57``
   (``<time datetime>`` upgraded to the viewer's locale/timezone by a few lines
   of progressive-enhancement JS; on phones the date moves under the name), and
-  hidden (dot) entries behind a ``?hidden=1`` toggle (server-rendered, zero
-  JS). No version, realm or generator string is emitted anywhere.
+  hidden (dot) entries behind a ``?hidden=1`` toggle, click-to-sort columns
+  and per-file-type icons (all server-rendered, zero JS). No version, realm
+  or generator string is emitted anywhere.
 
 The module imports nothing from wsgidav (only the stdlib and the sibling
 ``resolve_permission``), so it can be unit-tested standalone; WsgiDAV only
@@ -54,7 +55,7 @@ import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from html import escape
-from urllib.parse import quote, parse_qs, unquote
+from urllib.parse import quote, parse_qs, unquote, urlencode
 
 from tailscale_identity import resolve_permission
 
@@ -94,6 +95,101 @@ ICON_UP = (
     'stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/>'
     '<path d="M5 12l7-7 7 7"/></svg>'
 )
+
+# File-type icons, chosen server-side from the filename extension (a MIME
+# lookup would need the provider's environ and a type table; the extension is
+# right here and dependency-free). Anything unrecognised falls back to the
+# generic file icon above.
+ICON_IMAGE = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" '
+    'height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/>'
+    '<path d="M21 15l-5-5L5 21"/></svg>'
+)
+ICON_VIDEO = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/>'
+    '<rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>'
+)
+ICON_AUDIO = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/>'
+    '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
+)
+ICON_ARCHIVE = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 '
+    '21 3 8"/><rect x="1" y="3" width="22" height="5"/>'
+    '<line x1="10" y1="12" x2="14" y2="12"/></svg>'
+)
+ICON_CODE = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 '
+    '16 6"/><polyline points="8 6 2 12 8 18"/></svg>'
+)
+ICON_TEXT = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16'
+    'a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>'
+    '<line x1="16" y1="13" x2="8" y2="13"/>'
+    '<line x1="16" y1="17" x2="8" y2="17"/></svg>'
+)
+
+# extension -> icon category; the category then picks the SVG above.
+ICON_BY_EXT = {
+    # images
+    "jpg": "image", "jpeg": "image", "png": "image", "gif": "image",
+    "webp": "image", "svg": "image", "bmp": "image", "ico": "image",
+    "avif": "image", "tiff": "image", "tif": "image",
+    # video
+    "mp4": "video", "mkv": "video", "webm": "video", "mov": "video",
+    "avi": "video", "m4v": "video", "wmv": "video", "flv": "video",
+    # audio
+    "mp3": "audio", "flac": "audio", "wav": "audio", "ogg": "audio",
+    "m4a": "audio", "aac": "audio", "opus": "audio", "wma": "audio",
+    # archives
+    "zip": "archive", "tar": "archive", "gz": "archive", "bz2": "archive",
+    "xz": "archive", "7z": "archive", "rar": "archive", "tgz": "archive",
+    # code
+    "py": "code", "js": "code", "ts": "code", "nix": "code", "sh": "code",
+    "c": "code", "cpp": "code", "h": "code", "rs": "code", "go": "code",
+    "rb": "code", "java": "code", "html": "code", "css": "code",
+    "json": "code", "yaml": "code", "yml": "code", "toml": "code",
+    # text / documents (pdf and office docs render with the document icon)
+    "txt": "text", "md": "text", "log": "text", "csv": "text",
+    "pdf": "text", "doc": "text", "docx": "text", "odt": "text",
+}
+_TYPE_ICONS = {
+    "image": ICON_IMAGE,
+    "video": ICON_VIDEO,
+    "audio": ICON_AUDIO,
+    "archive": ICON_ARCHIVE,
+    "code": ICON_CODE,
+    "text": ICON_TEXT,
+}
+
+
+def _ext_of(name):
+    """Lowercase filename extension without the dot, or ``\"\"`` when absent.
+
+    A leading dot (``.bashrc``) is a hidden file, not an extension, and a
+    trailing dot (``file.``) is not an extension either; both give ``\"\"``.
+    """
+    dot = name.rfind(".")
+    if dot <= 0 or dot == len(name) - 1:
+        return ""
+    return name[dot + 1:].lower()
+
+
+def _icon_for(name):
+    """Inline-SVG icon for a file, by extension; the generic file icon if unknown."""
+    return _TYPE_ICONS.get(ICON_BY_EXT.get(_ext_of(name), ""), ICON_FILE)
 
 # Inline favicon (a folder), so the page needs no extra request and 404s nothing.
 FAVICON = (
@@ -239,6 +335,77 @@ def _query_flag(qs, key):
     if val == "":
         return True
     return val not in ("0", "false", "off", "no")
+
+
+# Columns the listing can be sorted by (the ``?sort=`` values).
+SORT_KEYS = ("name", "size", "date")
+
+
+def _sort_params(qs):
+    """``(sort_key, desc)`` from the query string, with safe defaults.
+
+    ``?sort=name|size|date`` picks the column (default ``name``); anything
+    unrecognised falls back to ``name``. ``?dir=desc`` flips the direction;
+    anything else (including a missing ``dir``) is ascending.
+    """
+    try:
+        found = parse_qs(qs or "", keep_blank_values=True)
+    except Exception:  # noqa: BLE001 - a malformed query must not 500 the page
+        found = {}
+    sort = (found.get("sort") or ["name"])[0].strip().lower()
+    if sort not in SORT_KEYS:
+        sort = "name"
+    direction = (found.get("dir") or ["asc"])[0].strip().lower()
+    return sort, direction in ("desc", "descending")
+
+
+def _sort_value(entry, sort_key):
+    """The sortable value of an entry for ``sort_key`` (``0``/``\"\"`` if absent).
+
+    Directories carry no size (``None``), so a size sort treats them as ``0``;
+    they still lead their own group because the dirs-first pass runs last.
+    """
+    if sort_key == "size":
+        size = entry["size"]
+        return size if isinstance(size, (int, float)) else 0
+    if sort_key == "date":
+        modified = entry["last_modified"]
+        return modified if isinstance(modified, (int, float)) else 0
+    return entry["name"].lower()
+
+
+def _sort_entries(entries, sort_key, desc):
+    """Sort listing entries in place: directories first, then by ``sort_key``.
+
+    Directories always lead, whatever the direction. Within each group rows
+    follow the chosen column in the requested direction, ties broken by name so
+    the order is deterministic. Three stable passes give exactly that: name is
+    the deterministic base, the chosen value is then applied with the direction
+    (equal values keep the name order), and the dirs-first pass runs last so
+    each group keeps the value order from the previous pass.
+    """
+    entries.sort(key=lambda e: e["name"].lower())
+    entries.sort(key=lambda e: _sort_value(e, sort_key), reverse=desc)
+    entries.sort(key=lambda e: not e["is_dir"])
+
+
+def _url_with(qs, **updates):
+    """The current query string with ``updates`` applied, as ``?a=b&...`` (or ``""``).
+
+    A value of ``None`` drops that key. The sort links and the hidden toggle
+    each use it so they preserve one another's state (and any unknown param).
+    """
+    try:
+        found = parse_qs(qs or "", keep_blank_values=True)
+    except Exception:  # noqa: BLE001 - a malformed query must not 500 the page
+        found = {}
+    merged = {key: vals[0] for key, vals in found.items()}
+    for key, val in updates.items():
+        if val is None:
+            merged.pop(key, None)
+        else:
+            merged[key] = val
+    return ("?" + urlencode(merged)) if merged else ""
 
 
 def human_size(num):
@@ -440,11 +607,13 @@ class Listing:
 
     # -- listing -----------------------------------------------------------
     def _visible_entries(self, dav_res, path, show_hidden, folders):
-        """Children of ``path`` this viewer may see, dirs first then alpha.
+        """Children of ``path`` this viewer may see, in name order.
 
         A child is dropped when ``resolve_permission`` returns None — i.e. the
         gate would 403 on it — so the listing never reveals a folder the viewer
-        cannot enter. Dot-entries are dropped unless ``show_hidden``.
+        cannot enter. Dot-entries are dropped unless ``show_hidden``. The caller
+        applies the requested sort (``_sort_entries``); name order is the
+        deterministic base it builds on.
         """
         segments = [seg for seg in path.split("/") if seg and seg != "."]
         dir_info = dav_res.get_directory_info()
@@ -472,14 +641,17 @@ class Listing:
                     "is_link": bool(res.is_link()),
                 }
             )
-        entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+        entries.sort(key=lambda e: e["name"].lower())
         return entries
 
     def _render_page(self, environ, dav_res, path, show_hidden):
         identity = environ.get("tailscale.identity") or {}
         folders = identity.get("folders") or GUEST_FOLDERS
         who_label = identity.get("username") or "guest"
+        qs = environ.get("QUERY_STRING") or ""
         entries = self._visible_entries(dav_res, path, show_hidden, folders)
+        sort_key, desc = _sort_params(qs)
+        _sort_entries(entries, sort_key, desc)
         segments = [seg for seg in path.split("/") if seg and seg != "."]
 
         # Breadcrumb: share root, then each ancestor dir; the last is current.
@@ -513,7 +685,8 @@ class Listing:
                 icon, link_cls, size_txt = ICON_DIR, "dir", "–"
                 disp = escape(name) + "/"
             else:
-                icon, link_cls, size_txt = ICON_FILE, "file", human_size(e["size"])
+                icon = _icon_for(name)
+                link_cls, size_txt = "file", human_size(e["size"])
                 disp = escape(name)
             iso, fb = _time_attrs(e["last_modified"])
             time_html = (
@@ -544,9 +717,30 @@ class Listing:
         count_txt = f"{n} item{'s' if n != 1 else ''}"
         base = _abs(environ, path)
         if show_hidden:
-            toggle = f'<a href="{base}">hide hidden</a>'
+            toggle = f'<a href="{base}{_url_with(qs, hidden=None)}">hide hidden</a>'
         else:
-            toggle = f'<a href="{base}?hidden=1">show hidden</a>'
+            toggle = f'<a href="{base}{_url_with(qs, hidden="1")}">show hidden</a>'
+
+        # Sortable column headers: clicking sorts server-side; the active column
+        # shows its direction and clicking it again flips. The hidden flag rides
+        # along so toggling hidden never loses the sort (and vice versa).
+        def sort_link(column, label, css):
+            if sort_key == column:
+                href = _url_with(qs, dir="asc" if desc else "desc")
+                arrow = " ↓" if desc else " ↑"
+            else:
+                href = _url_with(qs, sort=column, dir="asc")
+                arrow = ""
+            cls = f' class="{css}"' if css else ""
+            return f'<th{cls}><a href="{href}">{label}{arrow}</a></th>'
+
+        thead = (
+            "<thead><tr>"
+            + sort_link("name", "Name", "")
+            + sort_link("size", "Size", "size")
+            + sort_link("date", "Modified", "date")
+            + "</tr></thead>"
+        )
 
         title = escape((script + path).rstrip("/") + "/")
         return (
@@ -565,8 +759,8 @@ class Listing:
             f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
             "</header>\n"
             "<table>\n"
-            "<thead><tr><th>Name</th><th class=\"size\">Size</th>"
-            '<th class="date">Modified</th></tr></thead>\n'
+            + thead
+            + "\n"
             "<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>\n"
             "<footer>\n"
             f'<span class="count">{count_txt}</span>\n'
