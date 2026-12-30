@@ -30,6 +30,13 @@ Enforcement (option A: the 403 *is* the boundary; listings are not filtered):
 - An address absent from the map (unknown device) falls back to a
   public-only default (Q2: same as the old anonymous FTP), not a hard 403.
 
+Every mutation (and every denied write) is also recorded to an append-only
+audit log (``webdav_audit.AuditLog``, default
+``/home/boxxo/logs/webdav/webdav.log``) carrying the client's IP **and** its
+tailnet login, so an actor stays attributable even if the device later leaves
+the tailnet. Reads are never logged. A PUT is bracketed by start/finish
+records, so a large upload carries two distinct timestamps.
+
 The module deliberately imports nothing from wsgidav so it can be unit-tested
 standalone; WsgiDAV only needs the class to be importable and to honour the
 ``(wsgidav_app, next_app, config)`` / ``(environ, start_response)`` contract
@@ -42,6 +49,8 @@ import logging
 import threading
 import time
 import urllib.parse
+
+import webdav_audit  # beside this file; installed on PYTHONPATH together with it
 
 logger = logging.getLogger("wsgidav.tailscale_identity")
 
@@ -59,6 +68,8 @@ DEFAULT_FOLDERS = {"public": "ro"}
 DEFAULT_WORLD_WRITABLE = ("public/inbox",)
 DEFAULT_SHARE = "/data"
 DEFAULT_TTL = 2.0  # seconds between re-reads of settings.json / ip-map.json
+# Append-only audit log for mutations + denied writes (webdav_audit.AuditLog).
+DEFAULT_LOG_PATH = "/home/boxxo/logs/webdav/webdav.log"
 
 
 def _canonical_ip(ip):
@@ -103,6 +114,7 @@ class TailscaleIdentity:
         )
         self._share = (conf.get("share", DEFAULT_SHARE) or "").rstrip("/")
         self._ttl = float(conf.get("ttl", DEFAULT_TTL))
+        self._audit = webdav_audit.AuditLog(conf.get("log", DEFAULT_LOG_PATH))
         self._lock = threading.Lock()
         self._cache = None  # {"settings": dict, "ipmap": dict, "at": float}
 
@@ -115,7 +127,16 @@ class TailscaleIdentity:
         ipmap_raw = _read_json(self._ipmap_path)
         if not isinstance(ipmap_raw, dict):
             ipmap_raw = prev.get("ipmap", {})
-        ipmap = {_canonical_ip(ip): name for ip, name in ipmap_raw.items()}
+        # Map values are {user, login} objects (gen_ipmap.py). A bare string is
+        # the legacy {ip: username} format, kept so an old map on disk keeps
+        # working until the next regeneration (login then unknown -> "?").
+        ipmap = {}
+        for ip, val in ipmap_raw.items():
+            key = _canonical_ip(ip)
+            if isinstance(val, dict):
+                ipmap[key] = (val.get("user"), val.get("login"))
+            elif isinstance(val, str):
+                ipmap[key] = (val, None)
         self._cache = {
             "settings": settings,
             "ipmap": ipmap,
@@ -141,7 +162,11 @@ class TailscaleIdentity:
         ip = environ.get("REMOTE_ADDR") or ""
 
         settings, ipmap = self._privileges()
-        username = ipmap.get(_canonical_ip(ip))
+        resolved = ipmap.get(_canonical_ip(ip))
+        if resolved is not None:
+            username, login = resolved
+        else:
+            username, login = None, None
         if username is not None:
             entry = settings.get(username)
             folders = (
@@ -164,10 +189,10 @@ class TailscaleIdentity:
         # wsgidav already normalised PATH_INFO (no `..`, collapsed `//`);
         # re-check defensively.
         if ".." in path.split("/"):
-            return self._deny(environ, start_response, who, "path traversal")
+            return self._deny(environ, start_response, who, "path traversal", login)
 
         if path == "*":  # server-wide `OPTIONS *` — no resource, allow
-            return self._allow(environ, start_response, who, None)
+            return self._allow(environ, start_response, who, None, login)
 
         segments = [seg for seg in path.split("/") if seg and seg != "."]
 
@@ -175,20 +200,20 @@ class TailscaleIdentity:
             # Share root: listable, not writable.
             if method not in READ_VERBS:
                 return self._deny(
-                    environ, start_response, who, "share root is not writable"
+                    environ, start_response, who, "share root is not writable", login
                 )
-            return self._allow(environ, start_response, who, None)
+            return self._allow(environ, start_response, who, None, login)
 
         perm, prefix = self._resolve(folders, segments)
         if perm is None:
             return self._deny(
-                environ, start_response, who, f"no privilege for /{segments[0]}"
+                environ, start_response, who, f"no privilege for /{segments[0]}", login
             )
 
         if method not in READ_VERBS:  # a write
             if perm != "rw":
                 return self._deny(
-                    environ, start_response, who, f"/{prefix} is read-only"
+                    environ, start_response, who, f"/{prefix} is read-only", login
                 )
             if method in ("MOVE", "COPY"):
                 dest = self._destination_segments(
@@ -196,7 +221,7 @@ class TailscaleIdentity:
                 )
                 if dest is None:
                     return self._deny(
-                        environ, start_response, who, "unparseable Destination"
+                        environ, start_response, who, "unparseable Destination", login
                     )
                 dest_perm, _ = self._resolve(folders, dest)
                 if dest_perm != "rw":
@@ -205,9 +230,10 @@ class TailscaleIdentity:
                         start_response,
                         who,
                         "destination is not writable",
+                        login,
                     )
 
-        return self._allow(environ, start_response, who, perm)
+        return self._allow(environ, start_response, who, perm, login)
 
     def _resolve(self, folders, segments):
         """Return ``(perm, matched_prefix)`` for the most specific rule that
@@ -247,23 +273,108 @@ class TailscaleIdentity:
         segments = [seg for seg in path.split("/") if seg and seg != "."]
         return segments or None
 
-    def _allow(self, environ, start_response, who, folder_perm):
+    def _short_dest(self, destination):
+        """Path component of a MOVE/COPY Destination URL, for the audit log."""
+        if not destination:
+            return "?"
+        try:
+            return urllib.parse.urlsplit(destination).path or "?"
+        except ValueError:
+            return destination
+
+    def _allow(self, environ, start_response, who, folder_perm, login=None):
         # (wsgidav.auth.user_name is already set in __call__.)
         perms = ["browse_dir"]
         if folder_perm == "rw":
             perms += ["edit_resource", "delete_resource"]
         environ["wsgidav.auth.permissions"] = tuple(perms)
-        return self.next_app(environ, start_response)
 
-    def _deny(self, environ, start_response, who, reason):
+        method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        if method in READ_VERBS:
+            # A read: never audited ("don't log that the user saw something").
+            return self.next_app(environ, start_response)
+
+        # Everything else is a mutation (an unknown verb is treated as a write,
+        # matching the permission check above): audited. A PUT additionally is
+        # bracketed by start/finish records so a large upload carries two
+        # distinct timestamps. The finish record is emitted from a wrapper
+        # around the response iterator, NOT right after next_app returns:
+        # wsgidav's RequestServer.__call__ is a generator, so do_PUT (and the
+        # start_response call our `traced` wraps) only runs while the body is
+        # iterated. Wrapping the iterator means the finish record carries the
+        # real status and the true upload duration (the body is drained inside
+        # do_PUT, request_server.py _stream_data).
+        path = environ.get("PATH_INFO") or ""
+        ip = environ.get("REMOTE_ADDR") or "?"
+        length = environ.get("CONTENT_LENGTH") or "?"
+
+        captured = {}
+
+        def traced(status, headers, exc_info=None):
+            captured["status"] = status
+            return start_response(status, headers, exc_info)
+
+        if method == "PUT":
+            self._audit.write(who, login, ip, "PUT-START", path, f"({length} bytes)")
+        t0 = time.monotonic()
+
+        def _finish(app_iter):
+            rejected = None
+            try:
+                for chunk in app_iter:
+                    yield chunk
+            except Exception as exc:
+                # wsgidav rejects some mutations we let through (405 MKCOL on an
+                # existing collection, 409, 400, ...) by raising a DAVError that
+                # the ErrorPrinter middleware upstream turns into the response --
+                # that path bypasses our `traced`, so recover the HTTP status
+                # from the exception (DAVError carries it in `.value`) instead of
+                # logging "???". Duck-typed so the gate stays standalone.
+                code = getattr(exc, "value", None)
+                if isinstance(code, int):
+                    rejected = str(code)
+                raise
+            finally:
+                elapsed = time.monotonic() - t0
+                # A status from start_response (success, or an error that was
+                # returned rather than raised) wins; else the rejected code.
+                status = captured.get("status") or rejected or "???"
+                if method == "PUT":
+                    self._audit.write(
+                        who, login, ip, "PUT-END", path,
+                        f"{length} bytes {elapsed:.1f}s -> {status}",
+                    )
+                elif method in ("MOVE", "COPY"):
+                    dest = self._short_dest(environ.get("HTTP_DESTINATION", ""))
+                    self._audit.write(who, login, ip, method, path, f"-> {dest} -> {status}")
+                else:
+                    self._audit.write(who, login, ip, method, path, f"-> {status}")
+                if hasattr(app_iter, "close"):
+                    app_iter.close()
+
+        return _finish(self.next_app(environ, traced))
+
+    def _deny(self, environ, start_response, who, reason, login=None):
+        method = (environ.get("REQUEST_METHOD") or "GET").upper()
         logger.info(
             "403 %s %s from %s as %s: %s",
-            environ.get("REQUEST_METHOD"),
+            method,
             environ.get("PATH_INFO"),
             environ.get("REMOTE_ADDR"),
             who,
             reason,
         )
+        if method not in READ_VERBS:
+            # A denied *write* is audited (reads are not): this is the record of
+            # someone trying to change something they may not touch.
+            self._audit.write(
+                who,
+                login,
+                environ.get("REMOTE_ADDR") or "?",
+                f"{method}-DENIED",
+                environ.get("PATH_INFO") or "",
+                f"-> 403 ({reason})",
+            )
         body = ("403 Forbidden\n" + reason + "\n").encode("utf-8")
         start_response(
             "403 Forbidden",

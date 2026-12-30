@@ -54,3 +54,8 @@ tailscale_identity:
   # How often the gate re-reads settings.json / ip-map.json, so edits take
   # effect without restarting the server.
   ttl: 2.0
+  # Append-only audit log: every mutation (PUT bracketed by start/finish) and
+  # every denied write, each stamped with the client's IP *and* tailnet login.
+  # Reads are never recorded. Seeded boxxo:users by default.nix; the gate also
+  # creates the directory lazily as a safety net. See webdav_audit.py.
+  log: /home/boxxo/logs/webdav/webdav.log

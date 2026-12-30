@@ -4,20 +4,27 @@
 Usage:  tailscale status --json | gen_ipmap.py <settings.json> <out.json>
 
 Reads `tailscale status --json` on stdin and the user-managed privileges file
-(argv[1]), and atomically writes a {tailscale_ip: username} JSON map to
+(argv[1]), and atomically writes a {tailscale_ip: {user, login}} JSON map to
 (argv[2]). This is the identity backbone for the WebDAV gate middleware:
 
     peer TailscaleIPs -> peer.UserID -> User[UserID].LoginName
     join with settings.json  (login -> username)
-    -> { "100.93.12.85": "mika", "100.124.239.113": "goneweird", ... }
+    -> { "100.93.12.85":    {"user": "mika",      "login": "desudesudesu1919@gmail.com"},
+         "100.124.239.113": {"user": "goneweird", "login": "dev.gone.weird@gmail.com"},
+         "100.64.0.57":     {"user": null,        "login": "someone-not-in-settings"} }
+
+Every tailnet peer is recorded — not just the logins named in settings.json —
+because the gate also stamps this identity into the audit log: an unknown peer
+that drops a file in the shared inbox and then leaves the tailnet is still
+attributable afterwards (hit-and-run defence). `user` is null when the login
+has no settings.json entry; the gate then treats that IP as a guest (public
+read-only + inbox writable) — Q2.
 
 The whole chain is derivable on-box from `tailscale status --json` (peers
 carry UserID; the top-level User map resolves UserID -> LoginName), so no
 admin API or OAuth is involved. See
 plans/boxxo-tailscale-identity-file-access.md (D2/D5).
 
-IPs that resolve to no settings.json entry are simply absent from the map;
-the gate middleware gives unknown IPs the default (public, read-only) — Q2.
 Tailscale IPs are stable per device and the mesh is NAT-free, so the map
 rarely changes; the systemd timer is belt-and-braces for new devices.
 """
@@ -101,12 +108,21 @@ def main():
     for peer in (ts.get("Peer") or {}).values():
         add_node(peer)
 
-    # Join: username -> (one or more logins) -> their IPs.
-    ip_map = {}
+    # login -> username for every configured login (a person may have several).
+    login_to_user = {}
     for username, entry in settings.items():
         for login in _logins_of(entry):
-            for ip in login_to_ips.get(login, ()):
-                ip_map[ip] = username
+            login_to_user[login] = username
+
+    # Join: EVERY tailnet login that owns at least one device -> {user, login}
+    # per IP. Recording logins with no settings.json entry (user: null) is
+    # deliberate: the gate logs this identity on every audited request, so an
+    # unknown peer stays attributable after it leaves the tailnet.
+    ip_map = {}
+    for login, ips in login_to_ips.items():
+        user = login_to_user.get(login)
+        for ip in ips:
+            ip_map[ip] = {"user": user, "login": login}
 
     # Atomic write (temp + os.replace) so a concurrent reader never sees a
     # half-written map. 0644: the wsgidav service (a different user) reads it.

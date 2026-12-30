@@ -175,16 +175,28 @@ in
       fi
     '';
 
-  # {tailscale_ip -> username} map: `tailscale status --json` joined with the
-  # privileges file by hosts/boxxo/files/wsgidav/gen_ipmap.py. The gate
-  # middleware (slice 2) reads this to resolve a request's REMOTE_ADDR to a
-  # username. Runs as root so `tailscale status` can reach the tailscaled
-  # socket; gen_ipmap writes the map 0644 (and creates /run/wsgidav itself) so
-  # the wsgidav service can read it regardless of which user it runs as.
-  # wantedBy gives a map at boot; the timer keeps it fresh for new devices
-  # (Tailscale IPs are stable per device, so in practice this rarely matters).
+  # Seed the WebDAV audit-log directory. The gate (webdav_audit.py) appends to
+  # /home/boxxo/logs/webdav/webdav.log and also creates the dir lazily as a
+  # safety net, but seeding it boxxo:users up front means the first write never
+  # races the mkdir and the owner is correct from boot.
+  system.activationScripts.webdav-log-dir =
+    lib.stringAfter [ "users" ] ''
+      install -d -o boxxo -g users -m 0755 /home/boxxo/logs/webdav
+    '';
+
+  # {tailscale_ip -> {user, login}} map: `tailscale status --json` joined with
+  # the privileges file by hosts/boxxo/files/wsgidav/gen_ipmap.py. The gate
+  # middleware reads this to resolve a request's REMOTE_ADDR to a username; the
+  # login is recorded too so the audit log can attribute a request even when
+  # `user` is null (an unknown peer that later leaves the tailnet). Every
+  # tailnet peer is in the map, not just configured logins. Runs as root so
+  # `tailscale status` can reach the tailscaled socket; gen_ipmap writes the map
+  # 0644 (and creates /run/wsgidav itself) so the wsgidav service can read it
+  # regardless of which user it runs as. wantedBy gives a map at boot; the timer
+  # keeps it fresh for new devices (Tailscale IPs are stable per device, so in
+  # practice this rarely matters).
   systemd.services.wsgidav-ipmap = {
-    description = "wsgidav Tailscale identity map (IP -> username)";
+    description = "wsgidav Tailscale identity map (IP -> user + login)";
     wantedBy = [ "multi-user.target" ];
     # Run after tailscaled so `tailscale status` has a daemon to talk to on the
     # first boot; the timer below retries regardless.
@@ -211,23 +223,32 @@ in
     };
   };
 
-  # Slice 2: the WsgiDAV server itself. Binds loopback only for now, so it can
-  # be verified locally (gate allow/deny via curl) before it is exposed; slice
-  # 3 moves it onto tailscale0 and opens 8080 on that interface.
+  # The WsgiDAV server itself. Binds 0.0.0.0 but is reachable on tailscale0
+  # only — the firewall opens 8080 on that interface and never on the physical
+  # NIC (see the firewall block below) — so the Tailscale ACL plus the gate are
+  # the access boundary.
   #
   # Access control is the TailscaleIdentity gate middleware
   # (files/wsgidav/tailscale_identity.py). WsgiDAV resolves the stack entry via
   # `dynamic_import_class("tailscale_identity.TailscaleIdentity")`, i.e. a plain
   # `import tailscale_identity`, so the module only has to be importable: we put
-  # it in the store and export that dir on PYTHONPATH. The service runs as
-  # boxxo, which needs to read the user-managed privileges file and the
-  # generated IP map (both 0644) and read/write /data (boxxo-owned).
+  # it in the store and export that dir on PYTHONPATH. The gate imports the
+  # sibling webdav_audit.py (the append-only audit log) the same way, so both
+  # files must ship in mwDir. The service runs as boxxo, which needs to read the
+  # user-managed privileges file and the generated IP map (both 0644), read/write
+  # /data (boxxo-owned), and append to the audit log under
+  # /home/boxxo/logs/webdav (seeded by webdav-log-dir above).
   systemd.services.wsgidav =
     let
       mwDir = pkgs.runCommand "wsgidav-tailscale-identity-mw" { } ''
         mkdir -p $out
         install -Dm 0644 ${./files/wsgidav/tailscale_identity.py} \
           $out/tailscale_identity.py
+        # The gate imports this sibling module (top-level `import webdav_audit`
+        # via PYTHONPATH); both files must ship together or the gate fails to
+        # import and the service won't start.
+        install -Dm 0644 ${./files/wsgidav/webdav_audit.py} \
+          $out/webdav_audit.py
       '';
     in
     {
