@@ -41,9 +41,10 @@ in
   # (see plans/boxxo-tailscale-identity-file-access.md) as new tailnet users
   # appear. This REPLACES the earlier root:root 0755 setup: that mode existed
   # solely to satisfy sshd's safely_chroot for the (now removed) SFTP
-  # ChrootDirectory jail, and the jail was security theatre anyway — the `sftp`
-  # account shares boxxo's SSH key, so a leaked key already gets a full shell
-  # over :22; chrooting it to /data protected nothing that the shell didn't.
+  # ChrootDirectory jail — security theatre anyway, and the dedicated `sftp`
+  # account that rode it is gone too (Q3). /data is reached over WebDAV (the
+  # wsgidav identity gate) or as boxxo over SSH; nothing needs a root-owned
+  # root any more.
   # boxxo is the data owner; group `users` gets r-x (list/traverse). ext4
   # stores ownership on the filesystem, so this re-asserts it every boot and
   # survives the fs being recreated. Ordered after local-fs.target so /data is
@@ -64,26 +65,22 @@ in
   };
 
   # /data layout — three directories under the drive:
-  #   /data/public        FTP root; 0775 boxxo:users — guests read-only (they
-  #                      are chrooted here anyway and `ftp` is not in group
-  #                      users, so they only ever get the `other` r-x bits)
+  #   /data/public        the shared WebDAV folder; 0775 boxxo:users — guests
+  #                      read-only, enforced by the wsgidav identity gate (the
+  #                      filesystem modes are a backstop, not the boundary)
   #   /data/public/inbox  the one guest-writable subdir (capped below)
-  #   /data/mika          mika's private area — never exported over FTP
+  #   /data/mika          mika's private area — never shared over WebDAV
   # Owned by boxxo:users and group-writable (0775). /data itself is boxxo-owned
   # (data-ownership above), so these are simply boxxo's writable areas; the
-  # group `users` r-x bit lets any member list/traverse them. The guest
-  # read/write split is
-  # still enforced purely by these modes, NOT in vsftpd, so it holds for any
-  # transport (FTP, SFTP, local). Ordered after local-fs.target so /data is
-  # mounted first — otherwise the dirs would be created in the root fs and
-  # the mount would shadow them. Also after systemd-tmpfiles-setup: the
-  # vsftpd module drops a tmpfiles rule making /data/public 0555 ftp:ftp, and
-  # install -d re-asserts the mode/owner on an existing dir, so running last
-  # here is what keeps boxxo the owner.
+  # group `users` r-x bit lets any member list/traverse them. Per-user access
+  # is enforced by the wsgidav TailscaleIdentity gate, not by these modes, but
+  # the modes are a sane backstop for local/SSH access. Ordered after
+  # local-fs.target so /data is mounted first — otherwise the dirs would be
+  # created in the root fs and the mount would shadow them.
   systemd.services.data-layout = {
     description = "Lay out /data (public, public/inbox, mika)";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" "data-ownership.service" "systemd-tmpfiles-setup.service" ];
+    after = [ "local-fs.target" "data-ownership.service" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -106,9 +103,12 @@ in
   # 300 GiB. mkfs runs once (marker-guarded) — re-running it would wipe the
   # inbox. The mount is skipped if already present, so restarts are safe.
   #
-  # 0777 on the mounted root lets any tailnet guest (ftp) drop files; files
-  # they create are owned by ftp, which is fine — attribution is by client IP
-  # in the FTP xferlog below, not by Unix ownership.
+  # 0777 on the mounted root is the filesystem-level backstop for the
+  # world-writable `public/inbox` drop box; over WebDAV the write is gated by
+  # the TailscaleIdentity middleware (world_writable), and the wsgidav service
+  # runs as boxxo, so dropped files are owned by boxxo. Attribution is by the
+  # WebDAV audit log + access log (IP / login / user per mutation), not by
+  # Unix ownership.
   systemd.services.data-inbox = {
     description = "Capped (300 GiB) loopback inbox at /data/public/inbox";
     wantedBy = [ "multi-user.target" ];
@@ -131,7 +131,8 @@ in
         fi
         # Mount if not already mounted (idempotent across restarts/reboots).
         mountpoint -q "$mnt" || mount -o loop "$img" "$mnt"
-        # Writable by the guest account (ftp); dropped files land owned by ftp.
+        # World-writable drop box; over WebDAV the wsgidav service (boxxo)
+        # writes here, so dropped files land owned by boxxo.
         chmod 0777 "$mnt"
       '';
     };
@@ -280,51 +281,23 @@ in
   services.openssh.settings.KbdInteractiveAuthentication = false;
 
   # SFTP: `boxxo@boxxo` keeps the NixOS default (allowSFTP = true, the stock
-  # `Subsystem sftp`) and serves boxxo's home — unchanged.
-  #
-  # The dedicated `sftp` account is the /data access path: its home IS /data
-  # (users.users.sftp below), so sshd chdirs there (session.c do_child) and
-  # `sftp://sftp@boxxo/` opens straight into the whole drive — every top-level
-  # dir the `users` group can read (public, mika, ...), lost+found excepted
-  # (root-owned). ForceCommand internal-sftp makes it file-transfer-only.
-  #
-  # Deliberately NOT a ChrootDirectory jail: sshd's safely_chroot demands the
-  # chroot root be root:root and not group/other-writable, which would force
-  # /data back to root:root 0755 and stop boxxo creating top-level dirs. The
-  # old jail (commit 2245d53) was removed 2026-12-30 anyway — it protected
-  # nothing the shell didn't, since `sftp` shares boxxo's key and a leaked key
-  # gets a full shell over :22 regardless. /data stays boxxo:users 0755
-  # (data-ownership); per-user scoping lives in the WebDAV layer
-  # (plans/boxxo-tailscale-identity-file-access.md), not here.
-  services.openssh.extraConfig = ''
-    # File-transfer-only account: SFTP (which starts in /data, its home), no
-    # shell, no TCP/agent/X11/tunnel forwarding.
-    Match User sftp
-      ForceCommand internal-sftp
-      DisableForwarding yes
-  '';
+  # `Subsystem sftp`) and serves boxxo's home — that is the only SFTP path now.
+  # The dedicated `sftp` account that used to expose /data is removed (Q3):
+  # /data is reached over WebDAV (the wsgidav TailscaleIdentity gate), and for
+  # dev access boxxo's own SSH/SFTP is plenty. No sshd extraConfig needed.
 
   # Firewall is on fleet-wide (modules/networking.nix); inbound is opened
   # only as needed: SSH (22/tcp), the boxxo home page (80/tcp, below), plus
   # Tailscale's WireGuard port via openFirewall. Outbound unrestricted.
   networking.firewall.allowedTCPPorts = [ 22 80 ];
 
-  # FTP (21/tcp control + the passive data range) is opened on the Tailscale
-  # interface ONLY — never on the physical NIC. FTP is plaintext, so this is the
-  # one place that matters: only the WireGuard-encrypted tailnet hop protects
-  # it, and the tailnet ACL (configured in the admin console, outside this repo)
-  # is the access gate. On the LAN, 21 stays closed because it is not in
-  # allowedTCPPorts above. vsftpd has no openFirewall option, so the control
-  # port and the passive range (pinned in the extraConfig below) are opened
-  # here, per-interface — data connections then ride the tailnet too.
-  # 8080 = the wsgidav /data WebDAV share. Same tailscale0-only placement as
-  # FTP: the firewall keeps it off the physical NIC, and the TailscaleIdentity
-  # gate inside wsgidav is the real access boundary (per-user, per-folder 403s).
-  # wsgidav binds 0.0.0.0; this rule is what makes tailscale0 the only way in.
-  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 21 8080 ];
-  networking.firewall.interfaces."tailscale0".allowedTCPPortRanges = [
-    { from = 50000; to = 50100; }
-  ];
+  # 8080 = the wsgidav /data WebDAV share, opened on the Tailscale interface
+  # ONLY — never on the physical NIC. The firewall keeps it off the LAN, and
+  # the TailscaleIdentity gate inside wsgidav is the real access boundary
+  # (per-user, per-folder 403s). wsgidav binds 0.0.0.0; this rule is what makes
+  # tailscale0 the only way in. (The old FTP control port 21 and its passive
+  # range 50000-50100 are gone with vsftpd — Q3.)
+  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 8080 ];
 
   # Tailscale: mesh VPN so this headless box is reachable from anywhere —
   # the whole point of a remote-access VPN on a server with no GUI and no
@@ -550,80 +523,6 @@ in
     };
   };
 
-  # FTP: serve /data/public to anyone on the tailnet as an anonymous guest —
-  # no FTP accounts, no passwords. The tailnet ACL is the gate; the Unix guest
-  # account is `ftp`. Read/write is NOT enforced here but by the filesystem
-  # modes above (public = 0755 read-only for ftp via data-layout; inbox =
-  # 0777 writable via data-inbox's chmod on the mounted image), so the split
-  # holds for every transport.
-  #
-  # vsftpd chroot()s every anonymous session to anon_root (=/data/public) — the
-  # anon login path sets do_chroot=1 and chroots to anon_root before dropping to
-  # the ftp user — so a guest cannot wander up into /data/mika no matter what
-  # the modes on /data itself allow. The private area stays private.
-  #
-  # Logging is deliberately quiet and lands in its own folder:
-  #   * The xferlog records ONE line per actual upload/download, stamped with
-  #     the client's Tailscale IP (the real attribution — the wuftpd format in
-  #     logging.c carries the remote IP). Directory browsing (LIST/NLST) is not
-  #     a transfer and is never logged, so "open a folder a few times + drop one
-  #     file" is a single-digit trail — versus the 300+ line Samba full_audit
-  #     firehose this replaces.
-  #   * log_ftp_protocol stays OFF (the default): it would log every FTP
-  #     command, which is exactly the noise being avoided.
-  #   * Connection/login events still go to syslog (the module hardcodes
-  #     syslog_enable=YES); read them with `journalctl -u vsftpd`.
-  services.vsftpd = {
-    enable = true;
-    anonymousUser = true;
-    anonymousUserNoPassword = true;      # no_anon_password: no credential prompt
-    anonymousUserHome = "/data/public";  # anon_root + the chroot() jail
-    anonymousUploadEnable = true;        # anon_upload_enable
-    anonymousMkdirEnable = true;         # anon_mkdir_write_enable (subdirs in inbox)
-    writeEnable = true;                  # write_enable: gates ALL write activity
-    # The module default (077) would make uploads 0600 — unreadable by boxxo.
-    # 022 -> files 0644 / dirs 0755, so mika (as boxxo) can read what lands.
-    anonymousUmask = "022";
-    extraConfig = ''
-      # Deleting/renaming as an anonymous guest. The NixOS module has no option
-      # for this tunable and vsftpd defaults it to NO, so without it a guest may
-      # upload and mkdir but every DELE/RMD/RNFR/RNTO is refused in postlogin.c
-      # before the filesystem is ever consulted. Removal stays bounded by the
-      # modes above (0777 inbox removable, 0755 public root not). All anonymous
-      # sessions share the `ftp` uid, so a guest can remove any file in the
-      # inbox, not just its own - inherent to anonymous FTP; attribution is by
-      # client IP in the xferlog.
-      anon_other_write_enable=YES
-      # Transfer log -> its own folder (created by ExecStartPre below).
-      # xferlog_std_format=YES is what actually makes vsftpd open the xferlog
-      # file at all (the xferlog_fd branch in vsf_log_init); it also selects the
-      # wuftpd format, which carries the client IP. The file is opened O_APPEND,
-      # so restarts append rather than wipe it.
-      xferlog_enable=YES
-      xferlog_file=/home/boxxo/logs/ftp/xferlog
-      xferlog_std_format=YES
-      # Passive mode: the module opens no firewall ports and vsftpd's default
-      # passive range is min=5001/max=0, so pin an explicit range and open the
-      # same range on tailscale0 above. Data connections then ride the tailnet.
-      pasv_enable=YES
-      pasv_min_port=50000
-      pasv_max_port=50100
-    '';
-  };
-
-  # vsftpd opens the xferlog per-session as ROOT (vsf_log_init runs in the
-  # forked child before privileges drop to ftp), and the fd is inherited — so
-  # the file must pre-exist with boxxo ownership, or the first client to
-  # transfer would create it root:root 0600 and mika could never read it.
-  # touch never truncates, so restarts don't wipe the trail.
-  systemd.services.vsftpd.serviceConfig.ExecStartPre =
-    pkgs.writeShellScript "vsftpd-xferlog" ''
-      ${pkgs.coreutils}/bin/install -d -m 0755 -o boxxo -g users /home/boxxo/logs /home/boxxo/logs/ftp
-      ${pkgs.coreutils}/bin/touch /home/boxxo/logs/ftp/xferlog
-      ${pkgs.coreutils}/bin/chmod 0600 /home/boxxo/logs/ftp/xferlog
-      ${pkgs.coreutils}/bin/chown boxxo:users /home/boxxo/logs/ftp/xferlog
-    '';
-
   users.users.boxxo = {
     isNormalUser = true;
     description = "boxxo";
@@ -631,22 +530,6 @@ in
       "networkmanager"
       "wheel"
     ];
-    openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
-    ];
-  };
-
-  # The /data SFTP account. Its home is /data, so an SFTP session starts there
-  # and sees the whole drive (everything the `users` group can read); see the
-  # openssh block above for why there is no chroot. createHome = false keeps
-  # NixOS from creating/chowning a home dir — /data already exists (a mount)
-  # and is owned by boxxo (data-ownership), which must not be disturbed.
-  # Same key as boxxo.
-  users.users.sftp = {
-    isNormalUser = true;
-    description = "SFTP account rooted at /data (home = /data)";
-    home = "/data";
-    createHome = false;
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
     ];
