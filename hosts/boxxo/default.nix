@@ -153,8 +153,8 @@ in
       seed = pkgs.writeText "user_privileges-settings.json" ''
         {
           "mika": {
-            "login": "desudesudesu1919@gmail.com",
-            "folders": { "mika": "rw", "public": "ro" }
+            "logins": ["desudesudesu1919@gmail.com", "NeedMoreDesu@github"],
+            "folders": { "mika": "rw", "public": "rw" }
           },
           "goneweird": {
             "login": "dev.gone.weird@gmail.com",

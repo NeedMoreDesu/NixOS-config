@@ -37,6 +37,28 @@ def _login_of(node, user_map):
     return user.get("LoginName")
 
 
+def _logins_of(entry):
+    """Every login name a privileges entry maps to.
+
+    Accepts both forms so one person can have several tailnet logins (a
+    primary plus a backup) that all resolve to the same user:
+        "login": "someone@example.com"           (one login)
+        "logins": ["a@example.com", "b@github"]  (several)
+    "logins" may also be a bare string. An empty/unknown entry yields [].
+    """
+    entry = entry or {}
+    out = []
+    single = entry.get("login")
+    if isinstance(single, str) and single:
+        out.append(single)
+    multi = entry.get("logins")
+    if isinstance(multi, str):
+        multi = [multi]
+    if isinstance(multi, list):
+        out.extend(x for x in multi if isinstance(x, str) and x)
+    return list(dict.fromkeys(out))  # dedupe, keep order
+
+
 def main():
     if len(sys.argv) != 3:
         print(f"usage: {sys.argv[0]} <settings.json> <out.json>", file=sys.stderr)
@@ -79,14 +101,12 @@ def main():
     for peer in (ts.get("Peer") or {}).values():
         add_node(peer)
 
-    # Join: username -> login -> its IPs.
+    # Join: username -> (one or more logins) -> their IPs.
     ip_map = {}
     for username, entry in settings.items():
-        login = (entry or {}).get("login")
-        if not login:
-            continue
-        for ip in login_to_ips.get(login, ()):
-            ip_map[ip] = username
+        for login in _logins_of(entry):
+            for ip in login_to_ips.get(login, ()):
+                ip_map[ip] = username
 
     # Atomic write (temp + os.replace) so a concurrent reader never sees a
     # half-written map. 0644: the wsgidav service (a different user) reads it.
