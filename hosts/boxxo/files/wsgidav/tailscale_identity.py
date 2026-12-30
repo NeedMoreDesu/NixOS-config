@@ -15,10 +15,14 @@ is derived from the client's source address::
 
 Enforcement (option A: the 403 *is* the boundary; listings are not filtered):
 
-- The first path segment under the share is a top-level dir under ``/data``;
-  it is looked up in the requesting user's ``folders``.
+- The most specific rule covering the path wins (longest segment-prefix
+  match), so a nested key can refine its parent. A top-level dir under
+  ``/data`` is looked up in the requesting user's ``folders``.
 - A dir the user has no right for  ->  ``403 Forbidden``.
 - A dir marked ``ro`` rejects write verbs; ``rw`` allows everything.
+- Paths under a *world-writable* prefix (``world_writable``, default
+  ``public/inbox`` — the shared drop box) are read-write for *everyone*,
+  unknown devices included, regardless of folder rights.
 - ``MOVE``/``COPY`` also check ``HTTP_DESTINATION``, so a file cannot be moved
   into a dir the user cannot write to.
 - The share root (empty path) is listable but not writable — top-level dirs
@@ -50,6 +54,9 @@ READ_VERBS = frozenset({"GET", "HEAD", "OPTIONS", "PROPFIND", "REPORT"})
 DEFAULT_SETTINGS_PATH = "/home/boxxo/user_privileges/settings.json"
 DEFAULT_IP_MAP_PATH = "/run/wsgidav/ip-map.json"
 DEFAULT_FOLDERS = {"public": "ro"}
+# Path prefixes that are read-write for *everyone* (identified users and
+# unknown devices alike) regardless of folder rights — the shared drop box.
+DEFAULT_WORLD_WRITABLE = ("public/inbox",)
 DEFAULT_SHARE = "/data"
 DEFAULT_TTL = 2.0  # seconds between re-reads of settings.json / ip-map.json
 
@@ -91,6 +98,9 @@ class TailscaleIdentity:
         self._settings_path = conf.get("settings", DEFAULT_SETTINGS_PATH)
         self._ipmap_path = conf.get("ip_map", DEFAULT_IP_MAP_PATH)
         self._default_folders = conf.get("default_folders", DEFAULT_FOLDERS)
+        self._world_writable = tuple(
+            conf.get("world_writable", DEFAULT_WORLD_WRITABLE)
+        )
         self._share = (conf.get("share", DEFAULT_SHARE) or "").rstrip("/")
         self._ttl = float(conf.get("ttl", DEFAULT_TTL))
         self._lock = threading.Lock()
@@ -169,33 +179,60 @@ class TailscaleIdentity:
                 )
             return self._allow(environ, start_response, who, None)
 
-        top = segments[0]
-        if top not in folders:
-            return self._deny(environ, start_response, who, f"no privilege for /{top}")
+        perm, prefix = self._resolve(folders, segments)
+        if perm is None:
+            return self._deny(
+                environ, start_response, who, f"no privilege for /{segments[0]}"
+            )
 
         if method not in READ_VERBS:  # a write
-            if folders[top] != "rw":
+            if perm != "rw":
                 return self._deny(
-                    environ, start_response, who, f"/{top} is read-only"
+                    environ, start_response, who, f"/{prefix} is read-only"
                 )
             if method in ("MOVE", "COPY"):
-                dest = self._destination_top(environ.get("HTTP_DESTINATION", ""))
+                dest = self._destination_segments(
+                    environ.get("HTTP_DESTINATION", "")
+                )
                 if dest is None:
                     return self._deny(
                         environ, start_response, who, "unparseable Destination"
                     )
-                if dest not in folders or folders[dest] != "rw":
+                dest_perm, _ = self._resolve(folders, dest)
+                if dest_perm != "rw":
                     return self._deny(
                         environ,
                         start_response,
                         who,
-                        f"destination /{dest} is not writable",
+                        "destination is not writable",
                     )
 
-        return self._allow(environ, start_response, who, folders.get(top))
+        return self._allow(environ, start_response, who, perm)
 
-    def _destination_top(self, destination):
-        """First segment of a MOVE/COPY Destination URL, relative to the share."""
+    def _resolve(self, folders, segments):
+        """Return ``(perm, matched_prefix)`` for the most specific rule that
+        covers ``segments``, or ``(None, None)`` if the user has no rule for
+        the path at all.
+
+        A *world-writable* prefix (e.g. ``public/inbox``, the shared drop box)
+        wins over the user's folder rights, so it is read-write for everyone —
+        identified users and unknown devices alike. Otherwise the longest
+        folder-prefix match applies, which lets a nested key such as
+        ``public/inbox`` refine its read-only parent ``public``.
+        """
+        for i in range(1, len(segments) + 1):
+            prefix = "/".join(segments[:i])
+            if prefix in self._world_writable:
+                return "rw", prefix
+        for i in range(len(segments), 0, -1):
+            prefix = "/".join(segments[:i])
+            if prefix in folders:
+                return folders[prefix], prefix
+        return None, None
+
+    def _destination_segments(self, destination):
+        """Segment list of a MOVE/COPY Destination URL, relative to the share,
+        or None if it cannot be parsed or points at the share root."""
         if not destination:
             return None
         try:
@@ -208,7 +245,7 @@ class TailscaleIdentity:
         if share and path.startswith(share + "/"):
             path = path[len(share) :]
         segments = [seg for seg in path.split("/") if seg and seg != "."]
-        return segments[0] if segments else None
+        return segments or None
 
     def _allow(self, environ, start_response, who, folder_perm):
         # (wsgidav.auth.user_name is already set in __call__.)
