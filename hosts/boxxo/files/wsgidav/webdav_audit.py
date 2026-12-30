@@ -9,11 +9,14 @@ module owns the on-disk format and the file I/O.
 
 Every line carries the client's Tailscale IP *and* its tailnet login, so an
 actor can still be pinned down after the fact — even if the peer has already
-left the tailnet (hit-and-run defence). One line per event:
+left the tailnet (hit-and-run defence). One line per event; the target path is
+the request's PATH_INFO, which wsgidav makes *relative to the share root* (the
+`/data` mount prefix goes into SCRIPT_NAME), so a PUT to `/data/public/x` logs
+as `/public/x`:
 
-    2026-12-31 12:00:00 user=mika login=desudesudesu1919@gmail.com ip=100.93.12.85 PUT-END /data/public/x 1048576 bytes 3.2s -> 201
+    2026-12-31 12:00:00 user=mika login=desudesudesu1919@gmail.com ip=100.93.12.85 PUT-END /mika/big.bin 1048576 bytes 3.2s -> 201
 
-    2026-12-31 12:01:02 user=(anonymous) login=dev.gone.weird@gmail.com ip=100.124.239.113 PUT-DENIED /data/mika/secret.txt -> 403 (mika: read-only)
+    2026-12-31 12:01:02 user=goneweird login=dev.gone.weird@gmail.com ip=100.124.239.113 PUT-DENIED /public/x.txt -> 403 (/public is read-only)
 
 A logging failure must never break the file operation being logged, so every
 write is best-effort: on error the line is dropped and a warning goes to the
