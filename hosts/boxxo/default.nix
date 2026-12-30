@@ -295,6 +295,53 @@ in
       };
     };
 
+  # Precomputed folder sizes for the /data web listing. The listing shows a
+  # size for every entry; for directories that would mean walking the whole
+  # subtree on every page view, so this oneshot does the walk out of band and
+  # writes each directory's recursive size to <dir>/.folder_metadata/size.json
+  # (a tiny JSON document the listing then reads with one small file read).
+  #
+  # Runs as boxxo — WebDAV and the activation scripts create every directory
+  # under /data as boxxo, so boxxo can write metadata everywhere — with
+  # stdlib-only Python (no wsgidav import; this is not the server). Idempotent:
+  # a directory whose size has not changed is not rewritten, so the timer can
+  # run often without churning the disk. The share root gets no metadata (it
+  # stays folders-only), and because each .folder_metadata lives *inside* the
+  # directory it describes, deleting a directory deletes its metadata too —
+  # there are no orphans to clean up.
+  #
+  # Until the first run the listing simply shows its "–" placeholder for folder
+  # sizes, so a missing/stale manifest degrades gracefully, never wrongly.
+  systemd.services.folder-metadata = {
+    description = "folder sizes for the /data web listing";
+    wantedBy = [ "multi-user.target" ];
+    # /data is a real mount (fileSystems."/data"); order after local filesystems
+    # so the walk sees the share, not an empty mountpoint. The script also
+    # checks the root exists and exits 0 if not, so a missed mount is retried
+    # by the next timer tick rather than failing the unit.
+    after = [ "local-fs.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "boxxo";
+      Group = "users";
+      ExecStart =
+        "${pkgs.python3}/bin/python3 ${./files/folder-metadata/folder_metadata.py} /data";
+      # Same minimal hardening as the wsgidav service: the repo uses no other
+      # sandboxing, and hardening must never be the thing that breaks it.
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+    };
+  };
+
+  systemd.timers.folder-metadata = {
+    description = "Refresh precomputed /data folder sizes";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "15min";
+    };
+  };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its

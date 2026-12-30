@@ -51,7 +51,9 @@ needs the class to be importable and honour the
 ``(wsgidav_app, next_app, config)`` / ``(environ, start_response)`` contract.
 """
 
+import json
 import logging
+import os
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from html import escape
@@ -362,8 +364,10 @@ def _sort_params(qs):
 def _sort_value(entry, sort_key):
     """The sortable value of an entry for ``sort_key`` (``0``/``\"\"`` if absent).
 
-    Directories carry no size (``None``), so a size sort treats them as ``0``;
-    they still lead their own group because the dirs-first pass runs last.
+    A directory's ``size`` is its precomputed recursive size (the caller sets it
+    from ``.folder_metadata/``), or ``None`` when the reconciler has not reached
+    it yet — treated as ``0`` either way. Directories still lead their own group
+    whatever the direction, because the dirs-first pass runs last.
     """
     if sort_key == "size":
         size = entry["size"]
@@ -423,6 +427,29 @@ def human_size(num):
         if n < 1024:
             return f"{n:.1f} {unit}"
     return f"{n:.0f} PiB"
+
+
+def _read_folder_size(fs_root, segments):
+    """Precomputed recursive size of a directory, or ``None`` if unavailable.
+
+    Reads ``<dir>/.folder_metadata/size.json`` — written by the folder-metadata
+    reconciler — straight off the filesystem: this middleware runs as the server
+    user and does not go over WebDAV, so the ``.folder_metadata`` 403 that other
+    viewers would hit is irrelevant here. Missing, malformed or unreadable
+    metadata yields ``None`` and the row falls back to the ``–`` placeholder, so
+    a folder the reconciler has not reached yet degrades gracefully rather than
+    showing a wrong number.
+    """
+    if not fs_root:
+        return None
+    path = os.path.join(fs_root, *segments, ".folder_metadata", "size.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    size = data.get("size") if isinstance(data, dict) else None
+    return size if isinstance(size, (int, float)) else None
 
 
 def _time_attrs(epoch):
@@ -650,9 +677,20 @@ class Listing:
         who_label = identity.get("username") or "guest"
         qs = environ.get("QUERY_STRING") or ""
         entries = self._visible_entries(dav_res, path, show_hidden, folders)
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        # Filesystem root of the share, used to read each child directory's
+        # precomputed size from its own .folder_metadata/ (_read_folder_size).
+        provider = environ.get("wsgidav.provider")
+        fs_root = getattr(provider, "root_folder_path", "") if provider else ""
+        # Directories sort AND display by their precomputed recursive size — the
+        # same value in both places, so a size sort always agrees with what the
+        # size column shows. A directory the reconciler has not reached yet has
+        # no size (None): it sorts as 0 and displays the "–" placeholder.
+        for e in entries:
+            if e["is_dir"]:
+                e["size"] = _read_folder_size(fs_root, segments + [e["name"]])
         sort_key, desc = _sort_params(qs)
         _sort_entries(entries, sort_key, desc)
-        segments = [seg for seg in path.split("/") if seg and seg != "."]
 
         # Breadcrumb: share root, then each ancestor dir; the last is current.
         script = environ.get("SCRIPT_NAME") or ""
@@ -682,7 +720,8 @@ class Listing:
             url = _abs(environ, path + name)
             if e["is_dir"]:
                 url += "/"
-                icon, link_cls, size_txt = ICON_DIR, "dir", "–"
+                icon, link_cls = ICON_DIR, "dir"
+                size_txt = human_size(e["size"])  # precomputed folder size, or None
                 disp = escape(name) + "/"
             else:
                 icon = _icon_for(name)
@@ -694,8 +733,12 @@ class Listing:
             )
             title = ' title="symlink"' if e["is_link"] else ""
             # On phones the size/date columns are hidden; this muted line under
-            # the name keeps that metadata reachable (date, plus size for files).
-            meta = time_html if e["is_dir"] else f"{time_html} · {size_txt}"
+            # the name keeps that metadata reachable: the date always, plus the
+            # size whenever it is known (files always have one; directories once
+            # the folder-metadata reconciler has filled theirs in).
+            meta = time_html
+            if size_txt != "–":
+                meta = f"{time_html} · {size_txt}"
             rows.append(
                 f'<tr class="{"dir" if e["is_dir"] else "file"}" data-href="{url}">'
                 f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
