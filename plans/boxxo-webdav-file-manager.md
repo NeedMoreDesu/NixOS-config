@@ -90,10 +90,13 @@ track 2 is a separate richer view over the same WebDAV.
 - Each folder gets a hidden `.folder_metadata/` holding its size metadata (and,
   later, `thumbs/`). **No root `.folder_metadata`** — the root is folders-only
   (the only file there, `inbox.img`, matches no rule → hidden + 403).
-- A reconciler (systemd timer) walks `/data`, computes folder sizes
-  incrementally (a per-folder manifest of `path → {mtime, size}`), writes each
-  folder's `.folder_metadata/`, and **deletes metadata for folders it no longer
-  sees** (no orphans). Idempotent, so any cadence is safe.
+- A reconciler (systemd timer) walks `/data` bottom-up and writes each folder's
+  recursive size — the sum of its regular-file bytes plus its child folders'
+  already-computed sizes — to `<dir>/.folder_metadata/size.json`. It recomputes
+  from the filesystem each run and rewrites only what changed, so it is
+  idempotent and any cadence is safe. **No orphan cleanup is needed**: each
+  `.folder_metadata/` lives inside the directory it describes, so deleting a
+  folder deletes its metadata with it.
 - The listing reads each child directory's `.folder_metadata/` **server-side**
   (it runs as `boxxo` and reads the filesystem directly, not over WebDAV) to fill
   the size column. **Pillow lives on the reconciler service, not in wsgidav** —
@@ -150,14 +153,18 @@ Slice 1 — **1a: sort + type icons** (pure `listing.py`) — **landed as ad0dcd
 - [x] Unit-test the sort/icon helpers; e2e via the test server.
 - [x] Commit.
 
-Slice 2 — **1b: folder sizes + reconciler**:
+Slice 2 — **1b: folder sizes + reconciler** — **landed as d5cb713**:
 
-- [ ] Reconciler service (walks `/data`, incremental sizes, writes
-      `.folder_metadata/`, removes orphans) as a oneshot + systemd timer.
-- [ ] Listing reads `.folder_metadata/` to fill the size column; graceful `–`
-      fallback when metadata is absent.
-- [ ] Verify sizes against `du`; confirm orphan cleanup.
-- [ ] Commit (code), then docs.
+- [x] Reconciler service (walks `/data` bottom-up, writes each folder's
+      recursive size — file bytes + child folders — to
+      `.folder_metadata/size.json`; idempotent, no orphan cleanup needed) as a
+      oneshot + systemd timer.
+- [x] Listing reads `.folder_metadata/` to fill the size column **and** to sort
+      by it (sort agrees with the display); graceful `–` fallback when metadata
+      is absent.
+- [x] Sizes verified against file-bytes sums (`du -sb` counts directory inode
+      sizes, so it always differs for folders with subdirectories).
+- [x] Commit (code), then docs.
 
 Slice 3+ — **track 2: rich view** (sub-slices per the leaning above; pick the
 first slice when slice 2 lands).
