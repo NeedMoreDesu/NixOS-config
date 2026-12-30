@@ -1,9 +1,30 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
-Status: **plan — decisions D1–D6 below need a yes/no before code** (2026-12-30).
+Status: **decisions locked 2026-12-30 — implementing** (see "Decision log" below).
 This file is transient work state: when the design lands, move the durable
 behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
 and delete this file. Do not treat it as documentation.
+
+## Decision log (2026-12-30, user answered Q1–Q6)
+
+- **Q1/Q4 — privileges file:** a **live, user-managed** `/home/boxxo/user_privileges/settings.json`
+  on boxxo. **Not** in the flake, **not** git-tracked by nixos_config; the user
+  maintains/backups it. Adding a user = editing that file, **no `nyx` rebuild**.
+  The flake only provides the service that reads it.
+- **Q2 — unknown IP:** falls through to the **public** folder (same as today's
+  anonymous FTP). No per-account entry needed for public-only users. (Tailnet
+  lock makes the network itself the trust boundary.)
+- **Q3 — SFTP/FTP:** keep for now; deprecate once WebDAV proves out.
+- **Q5 — undo root:** DONE first (own commit). `/data` is now `boxxo:users 0755`
+  (was `root:root 0755`); the `safely_chroot`-dependent SFTP `ChrootDirectory`
+  jail is removed (it was security theatre — the `sftp` account shares boxxo's
+  key, so a leaked key gets a shell over :22 anyway). SFTP reverts to stock
+  (`allowSFTP` default true). The `sftp` account is kept, vestigial.
+- **Q6 — URL:** `http://boxxo.minuet-liberty.ts.net:<port>/data/` — serve the
+  share under a `/data/` **path**, not the server root (no root index). Port not
+  fixed by the user; defaulting to **8080** (nginx already owns :80 for the home
+  page). If you want it on :80 behind nginx instead, say so — that reintroduces
+  WebDAV-through-reverse-proxy and is a different build.
 
 ## Background: where this comes from
 
@@ -78,17 +99,13 @@ account system.
   no reverse proxy in front. Tailscale is a mesh (no NAT), so cheroot sees the
   real source IP. This also removes any "trusted header spoofing" surface —
   there is no header to spoof; the middleware reads the socket peer address.
-- **D5 — Privileges live in git** (`hosts/boxxo/user_privileges.json`), the
-  source of truth. A generator joins it with live `tailscale status` and renders
-  a runtime map under `/run` (or `/home/boxxo/user_privileges/`) that the
-  middleware reads. Rationale: this repo is reproducibility-first; the
-  privilege map is not a secret, so it belongs in git (unlike `nordvpn.conf`,
-  which is a real secret). Live-editing on the box is possible but non-
-  reproducible — flagged as open question Q4.
-- **D6 — Relationship to the just-shipped SFTP/FTP:** this is **additive**, not
-  a replacement (see Q3). Anonymous FTP for `public` and the jailed `sftp`
-  account keep working; WebDAV is added alongside. Full replacement is a
-  follow-up decision.
+- **D5 — Privileges live in a user-managed file** `/home/boxxo/user_privileges/settings.json`
+  on boxxo (Q1/Q4). **Not** in the flake. A generator joins it with live
+  `tailscale status` and renders a runtime map under `/run` that the middleware
+  reads. Editing it needs no rebuild; the user owns backups.
+- **D6 — Relationship to the SFTP/FTP:** **additive**, not a replacement (Q3).
+  Anonymous FTP for `public` keeps working. The SFTP jail is **gone** (Q5:
+  undoing root forced it out); SFTP is stock again. WebDAV is added alongside.
 
 ## Chosen design
 
@@ -122,8 +139,10 @@ account system.
 Placed in `middleware_stack` where `HTTPAuthenticator` would go. Per request:
 
 1. `ip = environ["REMOTE_ADDR"]` — the client's Tailscale IP (mesh, no NAT).
-2. `username = ip_map[ip]` (from the generated map). Unknown IP → **403**
-   (fail-closed; optionally fall through to a read-only `guest` — see Q2).
+2. `username = ip_map[ip]` (from the generated map). Unknown IP → the **default**
+   privileges (Q2): `/data/public` read-only — same as today's anonymous FTP.
+   No 403 for tailnet members; the tailnet (with tailnet lock) is the trust
+   boundary.
 3. `path = environ["PATH_INFO"]`, normalized (collapse `//`, reject `..`
    segments — defense in depth; wsgidav's fs provider already confines to the
    root, but the gate must not be the weak link).
@@ -155,21 +174,25 @@ derived runtime state. The middleware reads it per request (or caches with a
 short TTL). Tailscale IPs are stable, so the map rarely changes; the timer is
 belt-and-braces for newly-appeared devices.
 
-### Privileges file (git, source of truth) — `hosts/boxxo/user_privileges.json`
+### Privileges file (user-managed, NOT in the flake) — `/home/boxxo/user_privileges/settings.json`
+
+Keyed by a short username; `login` is the Tailscale join key (the `LoginName`
+from `tailscale status --json`'s `User` map). `folders` maps a top-level dir
+under `/data` to `ro`/`rw`. Anyone whose IP resolves to no entry here gets the
+implicit default (`public` ro) — Q2.
 
 ```json
 {
-  "users": {
-    "mika":      { "tailscale_logins": ["desudesudesu1919@gmail.com"],
-                   "dirs": { "mika": "rw", "public": "ro" } },
-    "goneweird": { "tailscale_logins": ["dev.gone.weird@gmail.com"],
-                   "dirs": { "goneweird": "rw", "public": "ro" } }
-  }
+  "mika":      { "login": "desudesudesu1919@gmail.com",
+                 "folders": { "mika": "rw", "public": "ro" } },
+  "goneweird": { "login": "dev.gone.weird@gmail.com",
+                 "folders": { "goneweird": "rw", "public": "ro" } }
 }
 ```
 
-`tailscale_logins` is the join key (LoginName from the `User` map). A user with
-no matching online device simply has no map entries → 403 if they try.
+The user owns this file (edits + backups). The flake may ship a **seed**
+(via an activation script that creates it only if absent) so a fresh boxxo has
+a sane starting point, but never overwrites an existing one.
 
 ### NixOS wiring (`hosts/boxxo/default.nix`)
 
@@ -233,7 +256,9 @@ no matching online device simply has no map entries → 403 if they try.
 ## Implementation checklist (sliced; each slice = its own commit)
 
 Slice 0 — decisions:
-- [ ] Answer Q1–Q6. (Gate for everything below.)
+- [x] Answer Q1–Q6 (2026-12-30, see Decision log).
+- [x] **Undo root** (Q5): `/data` → `boxxo:users 0755`, SFTP jail removed,
+      SFTP back to stock. (Committed separately — this is the first slice.)
 
 Slice 1 — identity backbone (no exposure yet, safe):
 - [ ] Add `hosts/boxxo/user_privileges.json` (git) with mika + goneweird.
