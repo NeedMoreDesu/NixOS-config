@@ -249,14 +249,33 @@ protocol were kept.
   the default regardless of OS, not `prefers-color-scheme`).
 - **Mobile-friendly**: a real viewport and a reflowing layout; on narrow
   screens the size/date columns collapse into a muted metadata line under each
-  name, so the info stays reachable without a toggle.
-- **Readable metadata**: sizes as KiB/MiB/GiB (directories show `–`); dates as
-  `30 Dec 2026 16:57` (`<time datetime>` upgraded to the *viewer's* locale and
-  timezone by a few lines of progressive-enhancement JS, with a server-rendered
-  fallback that works without JS). Directories sort first, are colour-highlighted
-  and carry a trailing `/` — the old `Type` column is gone. A clickable
-  breadcrumb and a `..` link give context, and the whole row is a click target
-  (not just the name).
+  name — the date always, plus the size for files and reconciled directories —
+  so the info stays reachable without a toggle.
+- **Readable metadata**: sizes as KiB/MiB/GiB; dates as `30 Dec 2026 16:57`
+  (`<time datetime>` upgraded to the *viewer's* locale and timezone by a few
+  lines of progressive-enhancement JS, with a server-rendered fallback that
+  works without JS). Directories show their **precomputed recursive size**
+  (below), falling back to `–` only until the reconciler first reaches them, and
+  a size sort orders them by that same number. They still sort first, are
+  colour-highlighted and carry a trailing `/` — the old `Type` column is gone. A
+  clickable breadcrumb and a `..` link give context, and the whole row is a
+  click target (not just the name).
+- **Sortable columns**: the Name / Size / Modified headers are links that sort
+  server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
+  first in either direction, and the sort survives the `?hidden=1` toggle. Zero
+  JS.
+- **Type icons**: a small inline SVG per entry, picked server-side from the file
+  extension (folder, image, video, audio, archive, code, text, …).
+- **Folder sizes are precomputed, not walked per view.** A `folder-metadata`
+  systemd oneshot (timer: every 15 min) walks `/data` bottom-up and writes each
+  directory's recursive size — the sum of its regular-file bytes plus its child
+  folders' already-computed sizes — to `<dir>/.folder_metadata/size.json`. The
+  listing reads that file straight off disk: it runs as the server user, not
+  over WebDAV, so the `.folder_metadata` 403 that other viewers hit never
+  applies here. The reconciler is idempotent (an unchanged size is not
+  rewritten), writes nothing at the share root (it stays folders-only), and
+  needs no orphan cleanup because each `.folder_metadata/` lives *inside* the
+  directory it describes — delete the directory and its metadata goes with it.
 - **Quiet by default**: dot-files are hidden, revealed by a `?hidden=1` link
   (server-rendered, zero JS); entries you have no right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
@@ -291,6 +310,7 @@ ls -ld /data                           # drwxr-xr-x boxxo users ...
 ls -ld /data/public /data/mika         # drwxrwxr-x boxxo users ...
 systemctl status data-ownership data-layout wsgidav wsgidav-ipmap  # all active
 cat /run/wsgidav/ip-map.json           # { "<ip>": { "user": ..., "login": ... }, ... }
+cat /data/mika/.folder_metadata/size.json  # precomputed folder size (after the first reconciler run)
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/data/public/  # 200 (guest)
 tail -n5 /home/boxxo/logs/webdav/webdav.log                             # audit trail
 ```
