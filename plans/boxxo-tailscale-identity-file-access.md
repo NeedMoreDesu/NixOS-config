@@ -1,0 +1,289 @@
+# boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
+
+Status: **plan — decisions D1–D6 below need a yes/no before code** (2026-12-30).
+This file is transient work state: when the design lands, move the durable
+behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
+and delete this file. Do not treat it as documentation.
+
+## Background: where this comes from
+
+The repo just shipped (commit `2245d53`) a single shared jailed `sftp` account
+(`ChrootDirectory /data`, `ForceCommand internal-sftp`) plus anonymous FTP for
+`/data/public`. That works for **one** trusted identity (you). The next step is
+**multi-user**: several people on the tailnet, each seeing only their own
+directory (and the shared `public`), with identity coming from Tailscale
+instead of a second credential.
+
+Verified on boxxo (`tailscale status --json`, tailscale 1.106.5):
+
+- The tailnet has **two accounts**:
+  - `1497534015037268` = `desudesudesu1919@gmail.com` ("Oh hai") — owns `boxxo`
+    (`100.119.169.91`) and `nixos` (`100.93.12.85`).
+  - `7306837925926263` = `dev.gone.weird@gmail.com` ("dev goneweird") — owns a
+    shared device `100.124.239.113` (`ShareeNode: true`).
+- Every peer entry carries **`UserID`**, and there is a top-level **`User`** map
+  resolving `UserID → {LoginName, DisplayName}`. So the chain
+  **`client IP → UserID → LoginName` is fully derivable on-box**, no admin API.
+  This is the identity backbone.
+- Tailscale IPs are **stable per device** and the mesh is NAT-free, so a file
+  server genuinely sees each peer's real `100.x` source address.
+
+Verified against pinned nixpkgs (`81aaf405`, nixos-unstable @ 27.05):
+
+- **`python3Packages.wsgidav` = 4.4.1** exists in nixpkgs. wsgidav is a mature
+  WebDAV server (repo `github.com/mar10/wsgidav`).
+- **No NixOS module** for wsgidav (`nixos/modules/**/wsgidav.nix` → 404). The
+  systemd unit, config, and firewall are hand-rolled.
+- wsgidav config is YAML (`sample_wsgidav.yaml`): `middleware_stack`,
+  `provider_mapping`, `http_authenticator.trusted_auth_header`, etc.
+- **`http_authenticator.py`**: `HTTPAuthenticator` is middleware; with
+  `trusted_auth_header` set, a request carrying that header is adopted as the
+  authenticated username (`environ["wsgidav.auth.user_name"] = header value`)
+  with **no password challenge**. This is the identity injection hook.
+- Middleware are pluggable (`middleware_stack` lists classes by import path),
+  each `__call__(environ, start_response)` — a custom gate middleware can read
+  `environ["REMOTE_ADDR"]` / `PATH_INFO` and 403 before the request reaches the
+  filesystem provider.
+
+## Problem / goal
+
+Serve `/data` over **WebDAV** so it opens as a real folder in Dolphin
+(`webdav://…`) *and* as a browsable/downloadable page in a browser, where
+**access is decided by the client's Tailscale identity**: each user sees only
+the directories they're privileged for, read or read/write. Privileges are
+curated in one place. No per-user passwords, no SSH keys — the tailnet *is* the
+account system.
+
+## Decisions made (with rationale)
+
+- **D1 — Protocol: WebDAV, not plain HTTP.** Plain HTTP is browser-only
+  (GET → HTML listing, download-oriented); it does not open as a writable
+  Dolphin folder. WebDAV is HTTP + the extra verbs (PROPFIND/PUT/DELETE/MKCOL/
+  MOVE), and KIO/Dolphin has a native `webdav://` slave → real filesystem view.
+  Same server/URL/port serves both faces: browser gets the HTML/download view,
+  Dolphin gets the folder. (Note: Firefox cannot open a `webdav://` scheme and
+  dropped `ftp://` in v91 — the browser face is the `http://` GET view, the
+  folder face is Dolphin's `webdav://`.)
+- **D2 — Identity source: Tailscale peer IP → UserID → LoginName**, derived
+  on-box from `tailscale status --json`. No admin API, no OAuth.
+- **D3 — Identity/ACL enforcement: a custom wsgidav middleware** (not nginx,
+  not per-user servers). One service; wsgidav keeps all WebDAV protocol
+  correctness; the middleware is a pure gate (~60 lines, no WebDAV parsing —
+  it checks path-prefix + request method only). The alternative (nginx
+  generated-config in front of stock wsgidav) was rejected because WebDAV
+  through a reverse proxy has a class of subtle bugs (PROPFIND bodies, `Depth`
+  headers, 207 responses, large PUT buffering) that keeping everything inside
+  wsgidav avoids entirely.
+- **D4 — wsgidav binds tailscale0 directly** (firewalled to tailscale0 only),
+  no reverse proxy in front. Tailscale is a mesh (no NAT), so cheroot sees the
+  real source IP. This also removes any "trusted header spoofing" surface —
+  there is no header to spoof; the middleware reads the socket peer address.
+- **D5 — Privileges live in git** (`hosts/boxxo/user_privileges.json`), the
+  source of truth. A generator joins it with live `tailscale status` and renders
+  a runtime map under `/run` (or `/home/boxxo/user_privileges/`) that the
+  middleware reads. Rationale: this repo is reproducibility-first; the
+  privilege map is not a secret, so it belongs in git (unlike `nordvpn.conf`,
+  which is a real secret). Live-editing on the box is possible but non-
+  reproducible — flagged as open question Q4.
+- **D6 — Relationship to the just-shipped SFTP/FTP:** this is **additive**, not
+  a replacement (see Q3). Anonymous FTP for `public` and the jailed `sftp`
+  account keep working; WebDAV is added alongside. Full replacement is a
+  follow-up decision.
+
+## Chosen design
+
+```
+                         tailscale0 (WireGuard, NAT-free mesh)
+   peer 100.x.y.z  ──────────────►  boxxo:8080  (firewalled to tailscale0 only)
+                                          │
+                                          ▼
+                              ┌───────────────────────┐
+                              │  wsgidav (cheroot)     │  serves /data as WebDAV root
+                              │  middleware_stack:     │
+                              │   Cors                 │
+                              │   ErrorPrinter         │
+                              │   TailscaleIdentity ◄──┼── NEW: the gate (D3)
+                              │   WsgiDavDirBrowser    │
+                              │   RequestResolver      │
+                              └───────────┬───────────┘
+                                          │ reads
+                 ┌────────────────────────┼─────────────────────────┐
+                 ▼                        ▼                         ▼
+        /run/.../ip-map.json     hosts/boxxo/user_privileges.json   /data (root:root 0755)
+        IP → username            user → {login, dirs:{name:ro|rw}}  the actual files
+        (generated, see below)   (git = source of truth)
+                 ▲
+                 │ generated by a systemd oneshot/timer from:
+        tailscale status --json  (peers: IP→UserID; User: UserID→LoginName)
+```
+
+### The gate middleware (`TailscaleIdentity`)
+
+Placed in `middleware_stack` where `HTTPAuthenticator` would go. Per request:
+
+1. `ip = environ["REMOTE_ADDR"]` — the client's Tailscale IP (mesh, no NAT).
+2. `username = ip_map[ip]` (from the generated map). Unknown IP → **403**
+   (fail-closed; optionally fall through to a read-only `guest` — see Q2).
+3. `path = environ["PATH_INFO"]`, normalized (collapse `//`, reject `..`
+   segments — defense in depth; wsgidav's fs provider already confines to the
+   root, but the gate must not be the weak link).
+4. First path segment = top-level dir under `/data` (e.g. `mika`, `public`).
+   Look up `user_privileges.json[username].dirs[segment]`:
+   - missing → **403** (user has no privilege for that dir).
+   - `ro` and method is a write verb (`PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`,
+     `LOCK`, `UNLOCK`) → **405/403**.
+   - else → allow: set `environ["wsgidav.auth.user_name"] = username` (for
+     logging) and `return self.next_app(environ, start_response)`.
+
+Read verbs allowed on `ro`: `GET`, `HEAD`, `OPTIONS`, `PROPFIND` (browsing/
+reading must work on read-only shares). Write verbs denied.
+
+### Identity map generation
+
+A systemd oneshot (+ a `systemd.timer` every ~5 min, and `ExecStartPre` on the
+wsgidav service so it's fresh at boot) runs a small script:
+
+```
+tailscale status --json
+  → for each peer: TailscaleIPs → UserID ; User map: UserID → LoginName
+  → join with user_privileges.json (login → username)
+  → emit { "100.93.12.85": "mika", "100.124.239.113": "goneweird", ... }
+```
+
+Output to a `/run` path (tmpfs, regenerated) — **not** git, because it's
+derived runtime state. The middleware reads it per request (or caches with a
+short TTL). Tailscale IPs are stable, so the map rarely changes; the timer is
+belt-and-braces for newly-appeared devices.
+
+### Privileges file (git, source of truth) — `hosts/boxxo/user_privileges.json`
+
+```json
+{
+  "users": {
+    "mika":      { "tailscale_logins": ["desudesudesu1919@gmail.com"],
+                   "dirs": { "mika": "rw", "public": "ro" } },
+    "goneweird": { "tailscale_logins": ["dev.gone.weird@gmail.com"],
+                   "dirs": { "goneweird": "rw", "public": "ro" } }
+  }
+}
+```
+
+`tailscale_logins` is the join key (LoginName from the `User` map). A user with
+no matching online device simply has no map entries → 403 if they try.
+
+### NixOS wiring (`hosts/boxxo/default.nix`)
+
+- `environment.etc."wsgidav/config.yaml"` (or a store path) — the wsgidav YAML.
+- A small Python package (or `pkgs.writeShellScript`/`python` module) providing
+  the `TailscaleIdentity` middleware + the map generator, built with
+  `python3Packages.buildPythonPackage` or just added to `PYTHONPATH`.
+- `systemd.services.wsgidav` — runs `wsgidav` (the packaged console script) with
+  the config; `wantedBy multi-user.target`; hardening (`ProtectSystem=strict`,
+  `ReadOnlyPaths=/`, `ReadWritePaths=/run/...`, `PrivateTmp=yes`).
+- `systemd.services.wsgidav-ipmap` (+ `.timer`) — the map generator.
+- `networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ <port> ];`
+  — WebDAV on tailscale0 only (same posture as FTP: never on the LAN).
+- `/data` layout: `data-layout` already creates `public` + `mika`; add
+  `goneweird` (and any future per-user dir) owned appropriately, or let the
+  first write create it (decide in Q5).
+
+### Client side (per user, manual, documented)
+
+- **Dolphin / KDE**: add a placement → `webdav://boxxo.minuet-liberty.ts.net:<port>/`
+  (or `webdav://100.119.169.91:<port>/`). Opens as a folder; the server shows
+  only the dirs that user is privileged for.
+- **Browser**: `http://boxxo.minuet-liberty.ts.net:<port>/` → HTML listing
+  (wsgidav's dir_browser) of what they can read; download works.
+- **davfs2 mount** (optional, NFS-like local folder): `mount -t davfs`.
+
+## Files (expected)
+
+- `hosts/boxxo/default.nix` — wsgidav service + config, ip-map generator
+  service/timer, firewall, `/data` layout additions.
+- `hosts/boxxo/user_privileges.json` — new, git-tracked privileges (source of truth).
+- Possibly `hosts/boxxo/files/wsgidav/` (middleware module, generator script,
+  config template) if it grows beyond a few lines — keep boxxo self-contained
+  per `docs/hosts.md`.
+- On landing: update `docs/boxxo/storage.md` (the sharing section), note in
+  `docs/hosts.md` boxxo section; update `short_summary.md` docs table.
+
+## Open questions (do NOT implement until answered)
+
+1. **Q1 — Per-user directory layout.** Confirm the shape: `/data/<username>`
+   private rw per user + `/data/public` shared ro (with `inbox` rw as today)?
+   And does `goneweird` get `/data/goneweird`? Who creates these dirs
+   (a root oneshot like `data-layout`, vs. first-write)?
+2. **Q2 — Unknown-IP policy.** Hard 403 for any IP not in the map (strictest),
+   or a read-only `guest` fallback to `/data/public` for anyone on the tailnet?
+3. **Q3 — Fate of SFTP + FTP.** Keep both alongside WebDAV (additive, D6), or
+   is WebDAV meant to *replace* the jailed `sftp` account and/or anonymous FTP
+   eventually? (Affects whether we tear anything down now.)
+4. **Q4 — Privileges location.** Git-tracked `user_privileges.json` rendered to
+   `/run` (D5, recommended) — or do you want to hand-edit a live
+   `~/user_privileges/settings.json` on boxxo (non-reproducible, needs backup
+   like `nordvpn.conf`)?
+5. **Q5 — `/data` top-level write policy.** `/data` is `root:root 0755` (the
+   SFTP jail). New per-user top-level dirs must be created by a root service
+   (or the SFTP jail ownership story changes). Confirm the root-oneshot approach
+   and whether `goneweird`'s dir should be `boxxo:users` 0775 (group-writable)
+   like `mika`/`public`.
+6. **Q6 — Port + hostname.** Pick the port (e.g. 8080) and confirm clients use
+   the MagicDNS name `boxxo.minuet-liberty.ts.net` vs. the raw tailscale IP.
+
+## Implementation checklist (sliced; each slice = its own commit)
+
+Slice 0 — decisions:
+- [ ] Answer Q1–Q6. (Gate for everything below.)
+
+Slice 1 — identity backbone (no exposure yet, safe):
+- [ ] Add `hosts/boxxo/user_privileges.json` (git) with mika + goneweird.
+- [ ] Write the ip-map generator script; wire `systemd.services.wsgidav-ipmap`
+      (+ timer). Verify it emits the correct `IP → username` map from live
+      `tailscale status --json` (test on boxxo).
+- [ ] `nyx`; confirm the generated map on boxxo matches the two accounts.
+
+Slice 2 — wsgidav service (localhost-only first):
+- [ ] Package the `TailscaleIdentity` middleware + config template.
+- [ ] Add `systemd.services.wsgidav` bound to **127.0.0.1** (not exposed yet),
+      with the middleware in `middleware_stack`.
+- [ ] `nyx`; `curl -s http://127.0.0.1:<port>/` from boxxo → check it serves
+      and the gate 403s an unknown IP and allows a mapped one (test via a
+      temporary map entry / ssh -L).
+
+Slice 3 — expose on tailscale0 + firewall:
+- [ ] Bind tailscale0 (or 0.0.0.0 + firewall to tailscale0 only); open the port
+      on `tailscale0` in the firewall.
+- [ ] From the desktop over tailscale: Dolphin `webdav://…` opens as a folder;
+      mika sees `mika`+`public`, not `goneweird`; browser `http://…` shows the
+      read-only HTML view.
+- [ ] Verify write enforcement: `ro` dir rejects PUT/DELETE; `rw` dir allows.
+
+Slice 4 — polish + docs:
+- [ ] Hardening (ProtectSystem, etc.), log attribution (xferlog-style: which IP
+      wrote what), restart-on-change.
+- [ ] Update `docs/boxxo/storage.md` + `docs/hosts.md`; update
+      `short_summary.md` docs table.
+- [ ] Resolve Q3 (tear down SFTP/FTP if chosen) in a follow-up commit.
+- [ ] Delete this plan; commit.
+
+## Testing / procedure
+
+- `tailscale status --json | jq` → confirm IP→UserID→LoginName for both accounts.
+- Generator output: `cat /run/.../ip-map.json` → `{"100.93.12.85":"mika", ...}`.
+- `systemctl status wsgidav wsgidav-ipmap` → active.
+- From desktop (over tailscale):
+  - `webdav://boxxo.minuet-liberty.ts.net:<port>/` in Dolphin → folder; only
+    privileged dirs visible; drag-drop upload into an `rw` dir works; `ro` dir
+    rejects writes.
+  - `http://…:<port>/` in Firefox → HTML listing of readable dirs; download works.
+- Negative tests: a device **not** in the map gets 403; a mapped user hitting
+  another user's dir gets 403; `..` traversal is confined.
+- Reboot boxxo → map regenerates, wsgidav comes up, access still correct.
+
+## Rollback
+
+- Disable `services.wsgidav` + the ip-map timer; remove the firewall port. No
+  persistent state beyond the generated `/run` map (tmpfs, gone on reboot) and
+  `user_privileges.json` (git — revert the commit). `/data` contents untouched.
+- Nothing here touches the SFTP jail, FTP, or the desktop host (until/unless
+  Q3 chooses teardown).
