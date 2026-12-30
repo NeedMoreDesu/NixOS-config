@@ -35,7 +35,7 @@ What this page does differently:
 - **Modern, minimal, mobile-friendly.** viewport meta + responsive layout,
   dark by default with a light toggle, human-readable sizes (KiB/MiB),
   directories colour-highlighted with a trailing ``/`` (no Type column),
-  clickable breadcrumb, whole-row click targets, dates as ``30 Dec 2026``
+  clickable breadcrumb, whole-row click targets, dates as ``30 Dec 2026 16:57``
   (``<time datetime>`` upgraded to the viewer's locale/timezone by a few lines
   of progressive-enhancement JS; on phones the date moves under the name), and
   hidden (dot) entries behind a ``?hidden=1`` toggle (server-rendered, zero
@@ -183,9 +183,13 @@ b.textContent=t==='dark'?'light mode':'dark mode';})();
 # viewer's own locale / timezone. Without JS the server-local fallback stays.
 JS_TIME = """
 (function(){var l=document.querySelectorAll('time[datetime]');
-for(var i=0;i<l.length;i++){try{l[i].textContent=new Date(
-l[i].getAttribute('datetime')).toLocaleDateString(undefined,
-{day:'numeric',month:'short',year:'numeric'});}catch(e){}}})();
+for(var i=0;i<l.length;i++){try{
+var d=new Date(l[i].getAttribute('datetime'));
+var f=new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',
+year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+var g={};f.formatToParts(d).forEach(function(p){g[p.type]=p.value;});
+l[i].textContent=g.day+' '+g.month+' '+g.year+' '+g.hour+':'+g.minute;
+}catch(e){}}})();
 """
 
 # Progressive enhancement: make each listing row a click target, not just the
@@ -247,8 +251,8 @@ def _time_attrs(epoch):
     """``(iso_z, fallback_text)`` for a ``<time>`` element from epoch seconds.
 
     ``iso_z`` is the machine-readable UTC instant the JS localiser consumes;
-    ``fallback_text`` is a server-local ``30 Dec 2026`` rendering shown when
-    JS is off.
+    ``fallback_text`` is a server-local ``30 Dec 2026 16:57`` rendering shown
+    when JS is off.
     """
     try:
         iso = datetime.fromtimestamp(float(epoch), tz=timezone.utc).strftime(
@@ -258,7 +262,7 @@ def _time_attrs(epoch):
         return "", ""
     try:
         dt = datetime.fromtimestamp(float(epoch))
-        fb = f"{dt.day} {dt.strftime('%b')} {dt.year}"
+        fb = f"{dt.day} {dt.strftime('%b')} {dt.year} {dt.strftime('%H:%M')}"
     except (ValueError, OSError, OverflowError, TypeError):
         fb = iso
     return iso, fb
@@ -382,9 +386,10 @@ class Listing:
         if segments:
             parent_segs = segments[:-1]
             parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
+            parent_url = _abs(environ, parent_rel)
             rows.append(
-                f'<tr class="parent"><td colspan="3">'
-                f'<a class="up" href="{_abs(environ, parent_rel)}">{ICON_UP} ..</a>'
+                f'<tr class="parent" data-href="{parent_url}"><td colspan="3">'
+                f'<a class="up" href="{parent_url}">{ICON_UP} ..</a>'
                 f"</td></tr>"
             )
         for e in entries:
