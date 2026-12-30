@@ -1,9 +1,10 @@
 # boxxo: Tailscale-identity file access (WebDAV), per-user directory visibility
 
 Status: **implementing — slices 0–3 done and live-tested** (decisions locked
-2026-12-30; see "Decision log" below). After the slice-3 live test the user
-asked for `public/inbox` to be world-writable (D7, landed) and floated a
-per-device "full rw" idea that is still open (Q7).
+2026-12-30; see "Decision log" below). Post-live-test refinements landed:
+`public/inbox` world-writable (D7), mika gets `public: rw` as owner (Q7
+resolved), and settings.json now accepts multiple tailnet logins per user
+(D8).
 This file is transient work state: when the design lands, move the durable
 behavior into `docs/boxxo/storage.md` (and the SFTP section of it gets revisited)
 and delete this file. Do not treat it as documentation.
@@ -118,6 +119,14 @@ account system.
   per-user folders), not per-user `settings.json` entries, so it propagates
   with `nyx` and needs no privileges edit. The gate's path→right lookup is
   now a longest-segment-prefix match, so a nested rule refines its parent.
+- **D8 — A user may have several tailnet logins** (2026-12-30). settings.json
+  entries accept `"logins": ["a@x", "b@y"]` (a list, or a bare string) in
+  addition to `"login": "a@x"`, so a backup login resolves to the same person
+  instead of falling through to the guest default. mika's seed lists both
+  `desudesudesu1919@gmail.com` and the `NeedMoreDesu@github` backup. Only
+  gen_ipmap.py reads these fields; the gate reads `folders` only. Ordering
+  matters: rebuild (nyx) before switching the live file to the `logins` form,
+  or the old generator (which reads only `login`) briefly drops the user.
 
 ## Chosen design
 
@@ -269,13 +278,12 @@ a sane starting point, but never overwrites an existing one.
    like `mika`/`public`.
 6. **Q6 — Port + hostname.** Pick the port (e.g. 8080) and confirm clients use
    the MagicDNS name `boxxo.minuet-liberty.ts.net` vs. the raw tailscale IP.
-7. **Q7 — Per-device "full rw" (OPEN, raised 2026-12-30 after the live test).**
-   User: "For nixos machine it should be fully rw." The nixos machine is one of
-   mika's devices, and identity is currently per-*login* (all of mika's devices
-   collapse to the single `mika` user), so this needs a decision: (a) make mika
-   an admin with rw over *everything* on every device, (b) grant full rw only to
-   the nixos machine's specific IP(s) (a per-device override), or (c) something
-   else. Not implemented until answered.
+7. **Q7 — Per-device "full rw" (RESOLVED 2026-12-30).** User clarified: mika
+   (the owner) gets `public: rw` — the owner/admin may write `public` too,
+   while everyone else (goneweird, guests) stays `public: ro` + inbox rw.
+   Not a per-device override; identity stays per-login. Applied by editing the
+   live settings.json (mika folders `{mika: rw, public: rw}`); the seed now
+   reflects it. See also D8 (multiple logins per user).
 
 ## Implementation checklist (sliced; each slice = its own commit)
 
