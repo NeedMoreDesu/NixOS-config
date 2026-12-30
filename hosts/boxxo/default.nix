@@ -38,7 +38,7 @@ in
 
   # /data is owned by boxxo (0755) so that top-level directories can be
   # created without root — by hand over SSH, or by the WebDAV identity service
-  # (see plans/boxxo-tailscale-identity-file-access.md) as new tailnet users
+  # (see docs/boxxo/storage.md) as new tailnet users
   # appear. This REPLACES the earlier root:root 0755 setup: that mode existed
   # solely to satisfy sshd's safely_chroot for the (now removed) SFTP
   # ChrootDirectory jail — security theatre anyway, and the dedicated `sftp`
@@ -138,11 +138,12 @@ in
     };
   };
 
-  # --- WebDAV identity backbone (slice 1) -------------------------------
-  # See plans/boxxo-tailscale-identity-file-access.md. This slice is only the
-  # identity plumbing: seed the user-managed privileges file and keep a
-  # {tailscale_ip -> username} map fresh. Nothing is served yet (that is
-  # slice 2), so it is safe to land on its own.
+  # --- WebDAV identity backbone ---------------------------------------
+  # Seed the user-managed privileges file (below) and keep the
+  # {tailscale_ip -> {user, login}} map fresh (wsgidav-ipmap, further down);
+  # the TailscaleIdentity gate middleware (systemd.services.wsgidav) reads
+  # both. Full design — identity model, access control, audit log — lives in
+  # docs/boxxo/storage.md.
   #
   # Privileges live in a USER-MANAGED /home/boxxo/user_privileges/settings.json
   # (Q1/Q4): NOT in the flake, NOT git-tracked — the user edits it (and backs
