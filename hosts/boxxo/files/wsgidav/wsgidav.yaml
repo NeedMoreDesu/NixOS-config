@@ -1,0 +1,48 @@
+# WsgiDAV config for boxxo's /data share.
+#
+# Identity and per-folder access control are enforced by the TailscaleIdentity
+# gate middleware (tailscale_identity.py, beside this file). There is deliberately
+# NO HTTPAuthenticator in the stack: the gate IS the authenticator, resolving
+# each request's REMOTE_ADDR to a tailnet identity and 403ing anything the user
+# has no right to. (Listings are intentionally NOT filtered -- option A: the 403
+# is the security boundary.)
+
+server: cheroot
+
+# Slice 2 binds loopback only, so the server can be verified locally (and the
+# gate exercised with curl) before it is exposed. Slice 3 moves this onto the
+# tailscale0 address and opens 8080 on the tailscale0 firewall interface.
+host: 127.0.0.1
+port: 8080
+
+# Only the /data share is routed; anything else falls through to 404, so there
+# is no server-root index page (Q6).
+provider_mapping:
+  '/data':
+    root: /data
+    readonly: false
+
+fs_dav_provider:
+  # Keep symlink-following OFF: it would let a user who can write a file into
+  # their own dir drop a symlink pointing outside it and read through it.
+  follow_symlinks: false
+
+middleware_stack:
+  - wsgidav.mw.cors.Cors
+  - wsgidav.error_printer.ErrorPrinter
+  - tailscale_identity.TailscaleIdentity
+  - wsgidav.dir_browser.WsgiDavDirBrowser
+  - wsgidav.request_resolver.RequestResolver # this must be the last middleware item
+
+# Settings for the gate middleware (read by tailscale_identity.py).
+tailscale_identity:
+  settings: /home/boxxo/user_privileges/settings.json
+  ip_map: /run/wsgidav/ip-map.json
+  share: /data
+  # Unknown tailnet address (device not in settings.json) -> public, read-only
+  # (Q2: same as the old anonymous FTP), not a hard 403.
+  default_folders:
+    public: ro
+  # How often the gate re-reads settings.json / ip-map.json, so edits take
+  # effect without restarting the server.
+  ttl: 2.0

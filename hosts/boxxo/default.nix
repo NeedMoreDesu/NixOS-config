@@ -210,6 +210,47 @@ in
     };
   };
 
+  # Slice 2: the WsgiDAV server itself. Binds loopback only for now, so it can
+  # be verified locally (gate allow/deny via curl) before it is exposed; slice
+  # 3 moves it onto tailscale0 and opens 8080 on that interface.
+  #
+  # Access control is the TailscaleIdentity gate middleware
+  # (files/wsgidav/tailscale_identity.py). WsgiDAV resolves the stack entry via
+  # `dynamic_import_class("tailscale_identity.TailscaleIdentity")`, i.e. a plain
+  # `import tailscale_identity`, so the module only has to be importable: we put
+  # it in the store and export that dir on PYTHONPATH. The service runs as
+  # boxxo, which needs to read the user-managed privileges file and the
+  # generated IP map (both 0644) and read/write /data (boxxo-owned).
+  systemd.services.wsgidav =
+    let
+      mwDir = pkgs.runCommand "wsgidav-tailscale-identity-mw" { } ''
+        mkdir -p $out
+        install -Dm 0644 ${./files/wsgidav/tailscale_identity.py} \
+          $out/tailscale_identity.py
+      '';
+    in
+    {
+      description = "WsgiDAV /data server with Tailscale-identity access control";
+      wantedBy = [ "multi-user.target" ];
+      # Start after the IP map exists (best effort: `wants`, not `requires`, so
+      # wsgidav still starts if the map is momentarily missing -- the gate then
+      # falls back to public-only until the timer refreshes it).
+      after = [ "network.target" "wsgidav-ipmap.service" ];
+      wants = [ "wsgidav-ipmap.service" ];
+      serviceConfig = {
+        Type = "simple";
+        User = "boxxo";
+        Group = "users";
+        ExecStart =
+          "${pkgs.python3Packages.wsgidav}/bin/wsgidav --config ${./files/wsgidav/wsgidav.yaml}";
+        Restart = "on-failure";
+        RestartSec = 3;
+      };
+      environment = {
+        PYTHONPATH = "${mwDir}";
+      };
+    };
+
   networking.hostName = "boxxo";
 
   # mkHost adds the xremap module to every host; suppress its
