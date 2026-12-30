@@ -143,12 +143,12 @@ The minimal listing stays the default/baseline; the rich view is opt-in.
 
 ## Slices
 
-Slice 1 — **1a: sort + type icons** (pure `listing.py`):
+Slice 1 — **1a: sort + type icons** (pure `listing.py`) — **landed as ad0dcd2**:
 
-- [ ] Clickable sort headers + server-side sort (dirs-first preserved).
-- [ ] Type-specific inline-SVG icons chosen server-side.
-- [ ] Unit-test the sort/icon helpers; e2e via the test server.
-- [ ] Commit.
+- [x] Clickable sort headers + server-side sort (dirs-first preserved).
+- [x] Type-specific inline-SVG icons chosen server-side.
+- [x] Unit-test the sort/icon helpers; e2e via the test server.
+- [x] Commit.
 
 Slice 2 — **1b: folder sizes + reconciler**:
 
