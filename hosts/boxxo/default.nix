@@ -295,25 +295,32 @@ in
       };
     };
 
-  # Precomputed folder sizes for the /data web listing. The listing shows a
-  # size for every entry; for directories that would mean walking the whole
-  # subtree on every page view, so this oneshot does the walk out of band and
-  # writes each directory's recursive size to <dir>/.folder_metadata/size.json
-  # (a tiny JSON document the listing then reads with one small file read).
+  # Precomputed folder sizes and image thumbnails for the /data web listing.
+  # The listing shows a size for every entry; for directories that would mean
+  # walking the whole subtree on every page view, so this oneshot does the walk
+  # out of band and writes each directory's recursive size to
+  # <dir>/.folder_metadata/size.json (a tiny JSON document the listing then
+  # reads with one small file read). It also generates the image thumbnails the
+  # rich view (?ui=rich) shows, into <dir>/.folder_metadata/thumbs/, and prunes
+  # any thumbnail whose source file has been deleted.
   #
   # Runs as boxxo — WebDAV and the activation scripts create every directory
-  # under /data as boxxo, so boxxo can write metadata everywhere — with
-  # stdlib-only Python (no wsgidav import; this is not the server). Idempotent:
-  # a directory whose size has not changed is not rewritten, so the timer can
-  # run often without churning the disk. The share root gets no metadata (it
-  # stays folders-only), and because each .folder_metadata lives *inside* the
-  # directory it describes, deleting a directory deletes its metadata too —
-  # there are no orphans to clean up.
+  # under /data as boxxo, so boxxo can write metadata everywhere. Folder sizes
+  # are pure stdlib; thumbnails need Pillow, so the service runs the script
+  # under a Python that bundles it (imported lazily — sizes still work without
+  # it, the listing just falls back to type icons). No wsgidav import: this is
+  # not the server. Idempotent: unchanged sizes are not rewritten and a
+  # thumbnail is only regenerated when missing or older than its source, so the
+  # timer can run often without churning the disk. The share root gets no
+  # metadata (it stays folders-only); a directory's size metadata is deleted
+  # with the directory, but thumbnails are pruned explicitly (their sources can
+  # disappear while the directory lives on).
   #
   # Until the first run the listing simply shows its "–" placeholder for folder
-  # sizes, so a missing/stale manifest degrades gracefully, never wrongly.
+  # sizes (and type icons instead of thumbnails), so a missing/stale manifest
+  # degrades gracefully, never wrongly.
   systemd.services.folder-metadata = {
-    description = "folder sizes for the /data web listing";
+    description = "folder sizes and image thumbnails for the /data web listing";
     wantedBy = [ "multi-user.target" ];
     # /data is a real mount (fileSystems."/data"); order after local filesystems
     # so the walk sees the share, not an empty mountpoint. The script also
@@ -325,7 +332,7 @@ in
       User = "boxxo";
       Group = "users";
       ExecStart =
-        "${pkgs.python3}/bin/python3 ${./files/folder-metadata/folder_metadata.py} /data";
+        "${pkgs.python3.withPackages (ps: [ ps.pillow ])}/bin/python3 ${./files/folder-metadata/folder_metadata.py} /data";
       # Same minimal hardening as the wsgidav service: the repo uses no other
       # sandboxing, and hardening must never be the thing that breaks it.
       NoNewPrivileges = true;
@@ -334,7 +341,7 @@ in
   };
 
   systemd.timers.folder-metadata = {
-    description = "Refresh precomputed /data folder sizes";
+    description = "Refresh precomputed /data folder sizes and thumbnails";
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnBootSec = "2min";

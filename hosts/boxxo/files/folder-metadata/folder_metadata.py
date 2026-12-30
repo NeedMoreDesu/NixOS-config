@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""folder-metadata — keep precomputed folder sizes under /data current.
+"""folder-metadata — keep precomputed folder sizes and image thumbnails current.
 
 The web listing (wsgidav ``listing.Listing``) shows a size in the size column
 for every entry. For a file that is a single stat; for a directory it would mean
@@ -8,24 +8,29 @@ does that walk out of band: it computes every directory's recursive size and
 writes it to ``<dir>/.folder_metadata/size.json`` (a tiny JSON document), so a
 page view is just one small file read.
 
+It also generates the image thumbnails the rich view (``?ui=rich``) shows, into
+each directory's ``.folder_metadata/thumbs/``, and removes any thumbnail whose
+source file has disappeared.
+
 Design notes:
 
-- **Per-folder metadata, no root entry.** Each directory holds its own size in
-  its own hidden ``.folder_metadata/``. The share root deliberately gets none —
-  it is folders-only and its size is never displayed. Because the metadata lives
-  *inside* the directory it describes, deleting a directory deletes its metadata
-  with it, so there are no orphans to clean up (unlike the thumbnails planned
-  for later, whose sources can disappear and which will then need explicit
-  removal).
+- **Per-folder metadata, no root entry.** Each directory holds its own size (and
+  thumbnails) in its own hidden ``.folder_metadata/``. The share root
+  deliberately gets none — it is folders-only. Because the metadata lives
+  *inside* the directory it describes, deleting a directory deletes its size
+  with it. A thumbnail's *source file*, though, can disappear while its
+  directory lives on, so those are pruned explicitly (see ``_reconcile_thumbs``).
 - **Idempotent.** A directory whose size has not changed is not rewritten, so
   the timer can run often without churning the disk. The walk is the cost; for a
   personal share that is small.
 - **Atomic writes.** ``size.json`` is written to a temp file in the same
   directory and ``os.replace``d into place, so a reader (the listing) never sees
   a partial document.
-- **Stdlib only.** No Pillow, no wsgidav import — this is not the server. If
-  image thumbnails are added later, Pillow will live here, on this service, and
-  never in the wsgidav stack.
+- **Pillow is optional and lives here, never in the server.** Folder sizes are
+  pure stdlib. Thumbnails need Pillow, which is imported lazily: without it the
+  tool still computes sizes and simply skips thumbnails (the listing then falls
+  back to type icons). The systemd service runs this script under a Python that
+  has Pillow; the wsgidav stack stays dependency-free.
 
 Usage: ``folder_metadata.py <share-root>`` (e.g. ``/data``).
 """
@@ -38,23 +43,36 @@ import time
 
 META_DIR = ".folder_metadata"
 META_FILE = "size.json"
+THUMB_DIR = "thumbs"
+THUMB_MAX = 320  # longest edge of a generated thumbnail, in pixels
+
+# Image extensions worth thumbnailing, mapped to the Pillow format they are
+# saved as. Deliberately conservative: SVG (vector, Pillow can't read it) and
+# AVIF/ICO (need extra plugins) are skipped — those files just keep their type
+# icon in the listing.
+_THUMB_FORMAT = {
+    ".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".gif": "GIF",
+    ".webp": "WEBP", ".bmp": "BMP", ".tif": "TIFF", ".tiff": "TIFF",
+}
 
 
 def _dir_sizes(root):
     """Map every directory under ``root`` to its recursive size in bytes.
 
     Bottom-up walk: a directory's size is the sum of its own files plus the
-    already-computed sizes of its child directories. ``.folder_metadata``
-    directories — this tool's own output — are skipped entirely: never sized,
-    never rewritten, and never counted toward a parent. (os.walk with
+    already-computed sizes of its child directories. Anything under a
+    ``.folder_metadata`` directory — this tool's own output, including the
+    ``thumbs/`` subdirectory and anything in it — is skipped entirely: never
+    sized, never rewritten, and never counted toward a parent. (os.walk with
     ``topdown=False`` has already descended into subdirectories by the time the
     loop body sees ``dirnames``, so pruning the list here would be too late to
-    stop the descent; the skip has to be explicit.)
+    stop the descent; the skip has to be explicit. Checking the whole path, not
+    just the basename, also catches ``thumbs/`` and any future nested dir.)
     """
     sizes = {}
     for dirpath, dirnames, filenames in os.walk(root, topdown=False):
-        if os.path.basename(dirpath) == META_DIR:
-            continue
+        if META_DIR in dirpath.split(os.sep):
+            continue  # .folder_metadata itself, or anything nested inside it
         total = 0
         for name in filenames:
             try:
@@ -100,6 +118,108 @@ def _write_size(dirpath, size):
     return True
 
 
+def _thumb_stale(src, thumb):
+    """True when ``thumb`` is missing or older than its source ``src``."""
+    try:
+        return os.path.getmtime(thumb) < os.path.getmtime(src)
+    except OSError:
+        return True
+
+
+def _write_thumb(src, thumb, fmt, Image, ImageOps):
+    """Write a downsampled thumbnail of ``src`` to ``thumb``, atomically.
+
+    ``Image``/``ImageOps`` are passed in so the Pillow import stays lazy (and
+    optional). JPEG has no alpha channel, so an RGBA/P image is converted to
+    RGB; other formats keep whatever mode they have.
+    """
+    os.makedirs(os.path.dirname(thumb), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(thumb), prefix=".thumb-", suffix=".tmp"
+    )
+    os.close(fd)
+    try:
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((THUMB_MAX, THUMB_MAX))
+            if fmt == "JPEG":
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGB")
+                im.save(tmp, format="JPEG", quality=82)
+            else:
+                im.save(tmp, format=fmt)
+        os.replace(tmp, thumb)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _reconcile_thumbs(root):
+    """Generate/update image thumbnails; prune the ones whose source is gone.
+
+    Returns ``(updated, pruned)``. A thumbnail is regenerated only when missing
+    or older than its source, so repeated runs are cheap. Orphan pruning is
+    needed here (unlike folder sizes): a thumbnail's source file can be deleted
+    while its directory lives on, so a thumbnail with no source is removed — and
+    the ``thumbs/`` directory with it once empty. An unreadable or unsupported
+    image is skipped rather than failing the run.
+    """
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        print(
+            "folder-metadata: Pillow not available; skipping thumbnails",
+            file=sys.stderr,
+        )
+        return 0, 0
+
+    updated = pruned = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        if os.path.basename(dirpath) == META_DIR:
+            continue
+        # Top-down: pruning here *does* stop the descent (unlike the
+        # topdown=False size walk), so .folder_metadata is never walked into.
+        dirnames[:] = [d for d in dirnames if d != META_DIR]
+        if os.path.abspath(dirpath) == root:
+            continue  # the share root stays folders-only: no root metadata
+        thumbdir = os.path.join(dirpath, META_DIR, THUMB_DIR)
+
+        if os.path.isdir(thumbdir):
+            for tname in os.listdir(thumbdir):
+                # A thumbnail shares its source's filename; no source -> prune
+                # (this also clears any crash-leftover temp file).
+                if os.path.isfile(os.path.join(dirpath, tname)):
+                    continue
+                try:
+                    os.unlink(os.path.join(thumbdir, tname))
+                    pruned += 1
+                except OSError:
+                    pass
+            try:
+                if not os.listdir(thumbdir):
+                    os.rmdir(thumbdir)
+            except OSError:
+                pass
+
+        for name in filenames:
+            fmt = _THUMB_FORMAT.get(os.path.splitext(name)[1].lower())
+            if fmt is None:
+                continue
+            src = os.path.join(dirpath, name)
+            thumb = os.path.join(thumbdir, name)
+            if not _thumb_stale(src, thumb):
+                continue
+            try:
+                _write_thumb(src, thumb, fmt, Image, ImageOps)
+                updated += 1
+            except Exception:  # noqa: BLE001 - an unreadable/odd image must not
+                continue  # fail the whole run; it just keeps its type icon
+    return updated, pruned
+
+
 def main(argv):
     if len(argv) != 2:
         print(
@@ -125,7 +245,11 @@ def main(argv):
                 written += 1
         except OSError as exc:
             print(f"folder-metadata: {dirpath}: {exc}", file=sys.stderr)
-    print(f"folder-metadata: {written} size(s) updated under {root}")
+    thumbs_updated, thumbs_pruned = _reconcile_thumbs(root)
+    print(
+        f"folder-metadata: {written} size(s), {thumbs_updated} thumbnail(s) "
+        f"updated, {thumbs_pruned} pruned under {root}"
+    )
     return 0
 
 
