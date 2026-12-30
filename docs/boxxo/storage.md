@@ -171,10 +171,11 @@ the authenticator. Per request it:
   check the `Destination`, so a file can't be moved into a directory the user
   can't write to. Path traversal (`..`) is rejected as defense in depth.
 
-The 403 **is** the security boundary — directory listings are deliberately not
-filtered. A path under a **world-writable** prefix (`public/inbox`) is read-write
-for *everyone*, identified users and unknown devices alike, overriding folder
-rights.
+The 403 **is** the security boundary. The browser listing is filtered to match
+it — an entry the gate would 403 is not rendered at all, so its existence isn't
+leaked either (see [Web interface](#web-interface)). A path under a
+**world-writable** prefix (`public/inbox`) is read-write for *everyone*,
+identified users and unknown devices alike, overriding folder rights.
 
 ### Privileges — a user-managed file
 
@@ -221,6 +222,44 @@ best-effort: a failed write warns to journald (`wsgidav.webdav_audit`) and the
 request proceeds. The log directory is seeded `boxxo:users` at activation (and
 created lazily as a safety net).
 
+### Web interface
+
+Browsing `http://boxxo…:8080/data/` renders a small, self-contained HTML
+listing produced by a custom `listing` middleware (`listing.py`) that
+**replaces WsgiDAV's built-in `dir_browser`** in the stack (same slot, right
+after the gate). The stock dir_browser is 2009-vintage — no mobile viewport, a
+fixed table, raw-byte sizes, hardcoded GMT timestamps, and a footer that leaked
+the exact server version plus a misleading `Authenticated user … realm …
+access` line — so the rendering was replaced while the (tested) gate and
+protocol were kept.
+
+- **Permission-aware.** Every entry goes through the *same* `resolve_permission`
+  the gate uses for its 403, against the identity the gate stashed for the
+  request. The listing therefore only shows folders you can actually enter and
+  never leaks that a denied one exists: `goneweird/` is invisible to everyone
+  but goneweird, and `lost+found` / `inbox.img` are invisible to all. The 403
+  remains the boundary — this only stops *showing* what would be refused.
+- **Dark by default** with a light toggle remembered in `localStorage` (dark is
+  the default regardless of OS, not `prefers-color-scheme`).
+- **Mobile-friendly**: a real viewport and a reflowing layout; the date column
+  drops out on narrow screens.
+- **Readable metadata**: sizes as KiB/MiB/GiB (directories show `–`); timestamps
+  as `<time datetime>` upgraded to the *viewer's* locale by a few lines of
+  progressive-enhancement JS (a server-rendered fallback works without JS).
+  Directories sort first, are colour-highlighted and carry a trailing `/` — the
+  old `Type` column is gone. A clickable breadcrumb and a `..` link give context.
+- **Quiet by default**: dot-files are hidden, revealed by a `?hidden=1` link
+  (server-rendered, zero JS); entries you have no right to stay hidden even then.
+- A subtle **identity chip** (`as mika` / `as guest`) replaces the old
+  "Authenticated user …" sentence.
+- **No version, realm, generator or trailer** in the page, and the `Server`
+  response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
+
+The page is rendered in Python with its CSS and two tiny JS snippets
+**inlined** — no template engine, no separate asset server, one response per
+page. That keeps it near-zero-JS (house preference) and appropriate for a
+tailnet-only tool with a handful of users.
+
 ### Clients
 
 - **Dolphin / KDE**: add a placement →
@@ -229,9 +268,10 @@ created lazily as a safety net).
   the directories you're privileged for, and drag-drop upload works in `rw`
   directories. (The WebDAV KIO slave removes files in place, so no `.Trash-*`
   directory is ever involved — the problem the old sshfs mounts had.)
-- **Browser**: `http://boxxo.minuet-liberty.ts.net:8080/data/` → HTML listing
-  (WsgiDAV's dir_browser) of what you can read; download works. Firefox cannot
-  open a `webdav://` scheme, so the browser face is the `http://` view.
+- **Browser**: `http://boxxo.minuet-liberty.ts.net:8080/data/` → a
+  permission-aware HTML listing of what you can read (see
+  [Web interface](#web-interface)); download works. Firefox cannot open a
+  `webdav://` scheme, so the browser face is the `http://` view.
 - **davfs2** (optional, NFS-like local folder): `mount -t davfs`.
 
 ## Verification
