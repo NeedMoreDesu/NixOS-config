@@ -90,8 +90,9 @@ placed in dir_browser's exact position. Execution order is unchanged
 2. **Identity hand-off.** The gate already computes `username`/`login`/`who`/
    `folders` per request; it stashes them in `environ["tailscale.identity"]`
    (one additive line). The listing reads it — no duplicated cache, no
-   duplicated ip→user→folders logic. If absent (misordered stack) the listing
-   degrades to today's unfiltered behaviour rather than hiding wrongly.
+   duplicated ip→user→folders logic. If absent (misordered stack — shouldn't
+   happen, the gate always runs first) the listing falls back to the guest view
+   (public only) rather than leaking; the 403 boundary is unaffected either way.
 3. **Permission-aware listing.** For each child, `resolve_permission` decides
    readable/not; unreadable children (other users' dirs, `lost+found`,
    `inbox.img`) are dropped from the HTML. The **403 stays the boundary** —
@@ -135,10 +136,10 @@ placed in dir_browser's exact position. Execution order is unchanged
 
 ## Slices
 
-- [ ] **1 — gate refactor (foundation, no behaviour change).** Extract
+- [x] **1 — gate refactor (foundation, no behaviour change).** Extract
       `resolve_permission`; stash `environ["tailscale.identity"]`. Re-run the
       30-case unit suite + e2e: identical results. Commit, then tick.
-- [ ] **2 — `listing.py` + wiring.** New middleware (inline HTML/CSS/JS),
+- [x] **2 — `listing.py` + wiring.** New middleware (inline HTML/CSS/JS),
       add to `mwDir`, swap `middleware_stack` in `wsgidav.yaml`. E2E against
       the real wsgidav binary: guest sees only `public`; mika sees `mika` +
       `public`; `lost+found`/`inbox.img`/dotfiles hidden; `?hidden=1` reveals
