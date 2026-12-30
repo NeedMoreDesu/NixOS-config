@@ -12,6 +12,19 @@ let
   # Lives OUTSIDE git; holds the PrivateKey plus the server PublicKey /
   # Endpoint / tunnel Address. See the exit-node block below.
   nordConf = "/home/boxxo/secrets/nordvpn/nordvpn.conf";
+
+  # The SFTP gate (see services.openssh below): refuses EVERY session that
+  # arrives through the global Subsystem directive. The only SFTP that works
+  # on this host is the `sftp` account's forced+chrooted one, which sshd
+  # serves in-process (session.c special-cases internal-sftp as a forced
+  # command) and therefore never routes here — so refusing everything at the
+  # gate is fail-closed: there is no unjailed SFTP path left for any account.
+  # (single-line message on purpose: a heredoc inside an indented Nix string
+  # would get its terminator indented too, and bash would never see it)
+  sftpGate = pkgs.writeShellScript "sftp-gate" ''
+    echo "SFTP is disabled for this account on boxxo. The /data drive is served over SFTP only through the jailed account: sftp://sftp@boxxo/ (jail root = /data; browse /public and /mika). Shell access is unchanged: ssh boxxo@boxxo" >&2
+    exit 1
+  '';
 in
 {
   imports = [
@@ -36,35 +49,53 @@ in
     options = [ "noatime" ];
   };
 
-  # /data is boxxo's data drive, so make it writable by him. ext4 stores
-  # ownership on the filesystem itself and mkfs leaves the root dir root:root,
-  # so this is really a one-time change; the oneshot just re-asserts it every
-  # boot so it survives the fs ever being recreated. Ordered after
+  # /data stays root:root 0755. It is the sshd ChrootDirectory jail for the
+  # SFTP account (see services.openssh below), and sshd refuses a jail whose
+  # path has any component that is not root-owned and not group/other-writable
+  # (session.c safely_chroot: fatal "bad ownership or modes" — checked as
+  # `st_uid != 0 || mode & 022`, unconditionally, StrictModes or not). ext4
+  # stores ownership on the filesystem itself and mkfs leaves the root dir
+  # root:root, so this re-asserts the pristine state every boot; the oneshot
+  # exists so it survives the fs ever being recreated. Ordered after
   # local-fs.target so /data is already mounted when it runs — otherwise it
-  # would chown the empty mountpoint dir in the root fs, which the mount then
-  # shadows. Non-recursive: subdirs boxxo creates later inherit his ownership.
+  # would chmod the empty mountpoint dir in the root fs, which the mount then
+  # shadows. Non-recursive: it never touches what lives inside.
+  #
+  # Consequence: creating top-level entries directly under /data is now a
+  # root-only operation (the layout/inbox services below own that). boxxo's
+  # writable areas are /data/public and /data/mika — owned by him, and made
+  # group-writable so the jailed sftp account (primary group `users`) has the
+  # same SFTP write access boxxo used to have as owner.
   systemd.services.data-ownership = {
-    description = "Make /data writable by boxxo";
+    description = "Keep /data root:root 0755 (sshd SFTP jail)";
     wantedBy = [ "multi-user.target" ];
     after = [ "local-fs.target" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = "${pkgs.coreutils}/bin/chown boxxo:users /data";
+      ExecStart = pkgs.writeShellScript "data-ownership" ''
+        ${pkgs.coreutils}/bin/chown root:root /data
+        ${pkgs.coreutils}/bin/chmod 0755 /data
+      '';
     };
   };
 
   # /data layout — three directories under the drive:
-  #   /data/public        FTP root; read-only for guests (0755, boxxo-owned)
-  #   /data/public/inbox  the one writable subdir (guests drop files here, capped below)
+  #   /data/public        FTP root; 0775 boxxo:users — guests read-only (they
+  #                      are chrooted here anyway and `ftp` is not in group
+  #                      users, so they only ever get the `other` r-x bits)
+  #   /data/public/inbox  the one guest-writable subdir (capped below)
   #   /data/mika          mika's private area — never exported over FTP
-  # Owned by boxxo:users so SFTP (as boxxo) can manage everything. The
-  # guest read/write split is enforced purely by these modes, NOT in vsftpd, so
-  # it holds for any transport (FTP, SFTP, local). Ordered after local-fs.target
-  # so /data is mounted first — otherwise the dirs would be created in the root
-  # fs and the mount would shadow them. Also after systemd-tmpfiles-setup: the
+  # Owned by boxxo:users and group-writable (0775): the group `users` holds
+  # exactly the two accounts that manage /data — boxxo (shell) and sftp (the
+  # jailed SFTP account below) — so the sftp account keeps the same write
+  # access boxxo had when SFTP ran as boxxo. The guest read/write split is
+  # still enforced purely by these modes, NOT in vsftpd, so it holds for any
+  # transport (FTP, SFTP, local). Ordered after local-fs.target so /data is
+  # mounted first — otherwise the dirs would be created in the root fs and
+  # the mount would shadow them. Also after systemd-tmpfiles-setup: the
   # vsftpd module drops a tmpfiles rule making /data/public 0555 ftp:ftp, and
-  # install -d re-asserts 0755 boxxo:users on an existing dir, so running last
+  # install -d re-asserts the mode/owner on an existing dir, so running last
   # here is what keeps boxxo the owner.
   systemd.services.data-layout = {
     description = "Lay out /data (public, public/inbox, mika)";
@@ -75,7 +106,7 @@ in
       RemainAfterExit = true;
       ExecStart = pkgs.writeShellScript "data-layout" ''
         set -euo pipefail
-        install -d -o boxxo -g users -m 0755 /data/public /data/mika
+        install -d -o boxxo -g users -m 0775 /data/public /data/mika
         install -d -o boxxo -g users -m 0755 /data/public/inbox
       '';
     };
@@ -144,6 +175,47 @@ in
   # true key-only headless server. Key auth is unaffected.
   services.openssh.settings.PasswordAuthentication = false;
   services.openssh.settings.KbdInteractiveAuthentication = false;
+
+  # SFTP on boxxo exists ONLY as the jailed session of the `sftp` account —
+  # for that account, /data IS the filesystem. Two pieces enforce it:
+  #
+  #   1. allowSFTP = false drops the module's global `Subsystem sftp ...`
+  #      line, and the gate script above takes its place, refusing every
+  #      session. Without this, `sftp boxxo@boxxo` would keep serving
+  #      boxxo's entire home directory and the jail would be bypassable.
+  #   2. The Match block gives the `sftp` account its own filesystem view:
+  #      ChrootDirectory /data + ForceCommand internal-sftp. sshd
+  #      special-cases internal-sftp as a forced command (session.c:
+  #      SUBSYSTEM_INT_SFTP -> in-process sftp_server_main), so this account
+  #      never consults the Subsystem gate, never gets a shell, and needs no
+  #      sftp-server binary inside the jail.
+  #
+  # Why a dedicated account: sshd Match blocks key on user/group/host/address
+  # only — there is no way to scope ChrootDirectory to the SFTP subsystem
+  # alone. Jailing `boxxo` itself would chroot its SHELL sessions too, and
+  # shell (zmx, editing over SSH) is the whole point of this host. So the
+  # jail lives on its own account; boxxo stays shell-only.
+  #
+  # ChrootDirectory requires every component of the path to be root-owned and
+  # not group/other-writable — hence /data being root:root 0755
+  # (data-ownership above). The session drops to the sftp uid inside the jail
+  # and starts at the jail root: its home (/home/sftp) does not exist inside
+  # the jail, and sshd suppresses the chdir warning in the chroot case and
+  # stays at / (session.c do_child). So the jail shows exactly /data's
+  # contents: /public and /mika. Desktop bookmarks become
+  # sftp://sftp@boxxo/mika and sftp://sftp@boxxo/public.
+  services.openssh.allowSFTP = false;
+  services.openssh.extraConfig = ''
+    # Refuse every session that reaches the global Subsystem; the sftp
+    # account below never gets here (forced command, in-process).
+    Subsystem sftp ${sftpGate}
+
+    Match User sftp
+      ChrootDirectory /data
+      ForceCommand internal-sftp
+      # File-transfer-only account: no TCP/agent/X11/tunnel forwarding.
+      DisableForwarding yes
+  '';
 
   # Firewall is on fleet-wide (modules/networking.nix); inbound is opened
   # only as needed: SSH (22/tcp), the boxxo home page (80/tcp, below), plus
@@ -468,6 +540,22 @@ in
       "networkmanager"
       "wheel"
     ];
+    openssh.authorizedKeys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
+    ];
+  };
+
+  # The jailed SFTP account — the ONLY account that can open an SFTP session
+  # here (see the gate + Match block under services.openssh). Same key as
+  # boxxo (deliberately still the boxxo-specific key: a leak reaches /data
+  # over SFTP and nothing else — no GitHub, no shell). No password (locked,
+  # like boxxo), no extra groups: primary group `users` (GID 100) is what
+  # grants group-write on /data/public and /data/mika (0775, data-layout).
+  # ForceCommand internal-sftp means the shell setting is never exercised —
+  # sshd serves the session in-process.
+  users.users.sftp = {
+    isNormalUser = true;
+    description = "jailed SFTP (jail root = /data)";
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
     ];
