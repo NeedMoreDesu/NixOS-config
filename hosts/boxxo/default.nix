@@ -159,18 +159,30 @@ in
   services.openssh.settings.PasswordAuthentication = false;
   services.openssh.settings.KbdInteractiveAuthentication = false;
 
-  # SFTP is left at the NixOS default (allowSFTP = true, stock
-  # `Subsystem sftp`): `sftp boxxo@boxxo` works and serves boxxo's home.
+  # SFTP: `boxxo@boxxo` keeps the NixOS default (allowSFTP = true, the stock
+  # `Subsystem sftp`) and serves boxxo's home — unchanged.
   #
-  # This host once ran a ChrootDirectory /data jail for a dedicated `sftp`
-  # account (commit 2245d53). That jail required /data to be root:root 0755
-  # (sshd safely_chroot) and was removed 2026-12-30: it protected nothing the
-  # shell didn't already expose, because the `sftp` account shares boxxo's SSH
-  # key — a leaked key gets a full shell over :22 regardless of any chroot.
-  # /data is now served over WebDAV (tailscale-identity, per-user) and
-  # anonymous FTP instead; see plans/boxxo-tailscale-identity-file-access.md.
-  # The `sftp` account itself is kept for now (vestigial) and will go when the
-  # SFTP/FTP stack is deprecated.
+  # The dedicated `sftp` account is the /data access path: its home IS /data
+  # (users.users.sftp below), so sshd chdirs there (session.c do_child) and
+  # `sftp://sftp@boxxo/` opens straight into the whole drive — every top-level
+  # dir the `users` group can read (public, mika, ...), lost+found excepted
+  # (root-owned). ForceCommand internal-sftp makes it file-transfer-only.
+  #
+  # Deliberately NOT a ChrootDirectory jail: sshd's safely_chroot demands the
+  # chroot root be root:root and not group/other-writable, which would force
+  # /data back to root:root 0755 and stop boxxo creating top-level dirs. The
+  # old jail (commit 2245d53) was removed 2026-12-30 anyway — it protected
+  # nothing the shell didn't, since `sftp` shares boxxo's key and a leaked key
+  # gets a full shell over :22 regardless. /data stays boxxo:users 0755
+  # (data-ownership); per-user scoping lives in the WebDAV layer
+  # (plans/boxxo-tailscale-identity-file-access.md), not here.
+  services.openssh.extraConfig = ''
+    # File-transfer-only account: SFTP (which starts in /data, its home), no
+    # shell, no TCP/agent/X11/tunnel forwarding.
+    Match User sftp
+      ForceCommand internal-sftp
+      DisableForwarding yes
+  '';
 
   # Firewall is on fleet-wide (modules/networking.nix); inbound is opened
   # only as needed: SSH (22/tcp), the boxxo home page (80/tcp, below), plus
@@ -500,13 +512,17 @@ in
     ];
   };
 
-  # Vestigial: created for the (now removed, see services.openssh above) SFTP
-  # ChrootDirectory jail. Kept for now per the "keep SFTP for the moment"
-  # decision; it has no special privileges (no chroot, no force command) and
-  # should be deleted when the SFTP/FTP stack is deprecated. Same key as boxxo.
+  # The /data SFTP account. Its home is /data, so an SFTP session starts there
+  # and sees the whole drive (everything the `users` group can read); see the
+  # openssh block above for why there is no chroot. createHome = false keeps
+  # NixOS from creating/chowning a home dir — /data already exists (a mount)
+  # and is owned by boxxo (data-ownership), which must not be disturbed.
+  # Same key as boxxo.
   users.users.sftp = {
     isNormalUser = true;
-    description = "vestigial SFTP account (jail removed; see openssh block)";
+    description = "SFTP account rooted at /data (home = /data)";
+    home = "/data";
+    createHome = false;
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGz4CfCBpG1FHlOP8i3XuLlMMfr100F6CoB/Dd/CXcc7 boxxo"
     ];
