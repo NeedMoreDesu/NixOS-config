@@ -260,12 +260,22 @@ Slice 0 — decisions:
 - [x] **Undo root** (Q5): `/data` → `boxxo:users 0755`, SFTP jail removed,
       SFTP back to stock. (Committed separately — this is the first slice.)
 
-Slice 1 — identity backbone (no exposure yet, safe):
-- [ ] Add `hosts/boxxo/user_privileges.json` (git) with mika + goneweird.
-- [ ] Write the ip-map generator script; wire `systemd.services.wsgidav-ipmap`
-      (+ timer). Verify it emits the correct `IP → username` map from live
-      `tailscale status --json` (test on boxxo).
-- [ ] `nyx`; confirm the generated map on boxxo matches the two accounts.
+Slice 1 — identity backbone (no exposure yet, safe):  **DONE in code (aabcd96)**
+- [x] Seed the privileges file. NOTE: the original "Add
+      `hosts/boxxo/user_privileges.json` (git)" item is **superseded by the
+      Q1/Q4 decision** — the file is user-managed and NOT git-tracked. The
+      flake ships only a SEED via the `wsgidav-privileges-seed` activation
+      script, written only when absent (mika + goneweird), never overwritten.
+- [x] Write the ip-map generator (`hosts/boxxo/files/wsgidav/gen_ipmap.py`);
+      wire `systemd.services.wsgidav-ipmap` (+ `.timer`, after tailscaled).
+      Emits `IP → username` to `/run/wsgidav/ip-map.json` (0644). Logic verified
+      against a structural sample of the real topology: boxxo's own + nixos →
+      mika, goneweird's device → goneweird, an unlisted peer is dropped (→
+      public default), error paths exit clean with no temp-file leftovers.
+- [ ] `nyx`; confirm the generated map on boxxo matches the two accounts
+      (**user step** — needs the live `tailscale status --json`):
+      `cat /run/wsgidav/ip-map.json` and
+      `tailscale status --json | jq '.User, (.Peer|to_entries|map({(.value.TailscaleIPs[0]): .value.UserID}))'`.
 
 Slice 2 — wsgidav service (localhost-only first):
 - [ ] Package the `TailscaleIdentity` middleware + config template.
