@@ -343,8 +343,11 @@ is kept as a back-compat alias so bookmarked links keep working).
       swapped by CSS off `data-theme`, so it is correct before first paint);
       the toolbar's text view link and the footer's hidden/theme links are gone
       (the footer keeps the item count) and JS_TOGGLE no longer rewrites a label.
-- [ ] **Breadcrumb** (item 4) → sticky bottom bar (most reachable on mobile),
-      with a hide/show icon at its right end.
+- [x] **Breadcrumb** (item 4) — `7060a84`: the breadcrumb moves out of the
+      header into a **sticky bottom bar** (`position:sticky; bottom:0`, the most
+      reachable spot on a phone) with a hide/show chevron at its right end —
+      collapsing leaves just the control so the bar can always be reopened
+      (JS_CRUMB toggles `.collapsed` and flips the label / `aria-expanded`).
 
 ## Testing / procedure
 

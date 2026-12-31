@@ -258,8 +258,10 @@ protocol were kept.
   (below), falling back to `–` only until the reconciler first reaches them, and
   a size sort orders them by that same number. They still sort first, are
   colour-highlighted and carry a trailing `/` — the old `Type` column is gone. A
-  clickable breadcrumb and a `..` link give context, and the whole row is a
-  click target (not just the name).
+  `..` link and a clickable breadcrumb give context — the breadcrumb now lives
+  in a **sticky bottom bar** (the most reachable spot on a phone) with a
+  hide/show control at its right end, so it can be collapsed out of the way —
+  and the whole row is a click target (not just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
   server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
   first in either direction, and the sort survives the `?hidden=1` toggle. Zero
