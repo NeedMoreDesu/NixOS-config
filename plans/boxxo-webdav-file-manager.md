@@ -140,7 +140,10 @@ The minimal listing stays the default/baseline; the rich view is opt-in.
    as the clean baseline.*
 2. **Reconciler cadence:** systemd timer (every ~15 min) vs a path-unit trigger?
    *Leaning: a plain timer — simpler, predictable, and idempotency makes the
-   cadence irrelevant.*
+   cadence irrelevant.* **Resolved:** event-driven recalc is the primary path
+   (gate hook on mutation + render-time hook on first browse); the timer is only
+   a safety net and **stays at 15 min** — no shortening. Owner will verify the
+   event-driven recalc in parallel.
 3. **Track 2 first slice:** which feature lands first? *Leaning: grid view +
    selection (the visible win), then upload, then thumbnails.*
 
@@ -173,11 +176,21 @@ Slice 3+ — **track 2: rich view** (sub-slices per the leaning above):
 - [x] Drag-and-drop upload with a per-file progress tray — landed as `893586d`
       (client-side PUTs the gate already permission-checks and audits; the
       affordance is gated on the same `resolve_permission` as the gate's 403).
-- [ ] Move / copy / bulk-download of the selection — later sub-slice.
-- [ ] Folder-as-zip download (streaming, no temp file) — optional, not phase 1.
-- [ ] In-view sort controls — **parked, owner to decide**: state currently rides
-      in the URL and the sort is inherited from the list view's headers, so the
-      rich view has no sort controls of its own.
+- [x] Move / copy of the selection — landed as `3fdee6f` (one WebDAV MOVE/COPY
+      per selected item with a typed destination, `Overwrite: F` so a collision
+      is reported not clobbered; the affordance is gated on the same
+      `resolve_permission` "rw" as upload, matching the gate which requires the
+      *source* to be rw even for COPY).
+- [ ] Bulk-download of the selection — open. Needs a streaming zip (no native
+      wsgidav archive support; `zipfile` needs seek, an HTTP response is a pipe)
+      and a per-entry `resolve_permission` pass because the zip reads the
+      filesystem directly and would otherwise leak gate-403 entries.
+- [ ] Folder-as-zip download (streaming, no temp file) — open; same mechanism
+      as bulk-download, just zipping the whole folder.
+- [x] In-view sort controls — landed as `3092c0d`: the compact name/size/date
+      sortbar (extracted into shared `_sortbar_nav`/`_sortbar_link` helpers) now
+      also sits in the rich toolbar, keeping `ui=rich` and the sort direction in
+      the URL.
 
 Landing:
 
