@@ -337,8 +337,12 @@ is kept as a back-compat alias so bookmarked links keep working).
       selection. `JS_ROW` is retired — its per-row handlers were dropped by the
       in-place refresh's innerHTML swap, so row navigation and the rowlink
       cursor moved into `JS_LISTING`'s delegated click listener.
-- [ ] **Header** (item 3) — view-toggle + hidden-toggle + theme toggle become
-      compact icons, placed left of "as mika" in the same row.
+- [x] **Header** (item 3) — `f8150ed`: the view / hidden / theme toggles become
+      compact Feather-style icons in a `header-actions` group sitting left of
+      "as mika" (view = grid/list icon, hidden = eye/eye-off, theme = sun/moon
+      swapped by CSS off `data-theme`, so it is correct before first paint);
+      the toolbar's text view link and the footer's hidden/theme links are gone
+      (the footer keeps the item count) and JS_TOGGLE no longer rewrites a label.
 - [ ] **Breadcrumb** (item 4) → sticky bottom bar (most reachable on mobile),
       with a hide/show icon at its right end.
 

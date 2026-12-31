@@ -293,10 +293,14 @@ protocol were kept.
   or a page render, and there is no client-side polling. The 15-min
   `folder-metadata` timer remains as a full-walk backstop that repairs anything
   the event path missed and populates the whole share on first boot.
-- **Quiet by default**: dot-files are hidden, revealed by a `?hidden=1` link
-  (server-rendered, zero JS); entries you have no right to stay hidden even then.
+- **Quiet by default**: dot-files are hidden, revealed by the eye icon in the
+  header (a `?hidden=1` link, server-rendered, zero JS); entries you have no
+  right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
-  "Authenticated user …" sentence.
+  "Authenticated user …" sentence. To its left sit the three page toggles as
+  compact icons — **view** (grid/list), **show/hide hidden** (eye) and
+  **theme** (sun/moon) — so the header is one slim row and none of them is
+  buried in the footer.
 - **No version, realm, generator or trailer** in the page, and the `Server`
   response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
 
@@ -305,15 +309,15 @@ The page is rendered in Python with its CSS and a handful of tiny JS snippets
 page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
 
-**Two views, one toolbar.** The listing is a **table** by default; a view
-toggle in the toolbar — or `?ui=grid`, the old `?ui=rich` still accepted —
+**Two views, one toolbar.** The listing is a **table** by default; the view
+toggle (a header icon) — or `?ui=grid`, the old `?ui=rich` still accepted —
 switches it to a **card grid**. Both views render the same permission-filtered
 entries and share the same toolbar and operations; the view only changes how an
 entry is drawn (a table row with a type icon and size/date columns, or a card
 with a thumbnail). Everything below is progressive enhancement: with JS off —
 or in a read-only folder — entries are still plain links, so either view stays
 browsable. The toolbar is split into two rows: a browse row (sort, download,
-upload, new folder, view toggle) and a selection row that holds no controls
+upload, new folder) and a selection row that holds no controls
 until you press **Edit** — which reveals the per-entry checkboxes,
 select-all, the selection count, move, copy and delete, and glows blue while
 active. In edit mode a click selects an entry instead of opening it; turning
