@@ -31,10 +31,20 @@ Design notes:
   tool still computes sizes and simply skips thumbnails (the listing then falls
   back to type icons). The systemd service runs this script under a Python that
   has Pillow; the wsgidav stack stays dependency-free.
+- **Two modes: full walk and targeted refresh.** The timer runs the full walk
+  (``folder_metadata.py <share-root>``), which visits every directory under the
+  root and is the safety net. The WebDAV gate and listing enqueue a *targeted*
+  refresh (``folder_metadata.py <share-root> --refresh <folder>``) for a folder
+  something just changed: that folder is recomputed and its ancestors walked
+  upward, trusting the sizes already stored for sibling subtrees rather than
+  re-walking them. A folder with no stored size yet (freshly copied in) is
+  rebuilt in full, since there is nothing to trust.
 
-Usage: ``folder_metadata.py <share-root>`` (e.g. ``/data``).
+Usage: ``folder_metadata.py <share-root>`` (e.g. ``/data``), or
+``folder_metadata.py <share-root> --refresh <folder>`` for a targeted refresh.
 """
 
+import argparse
 import json
 import os
 import sys
@@ -157,15 +167,57 @@ def _write_thumb(src, thumb, fmt, Image, ImageOps):
         raise
 
 
-def _reconcile_thumbs(root):
-    """Generate/update image thumbnails; prune the ones whose source is gone.
+def _reconcile_dir_thumbs(dirpath, filenames, Image, ImageOps):
+    """Prune orphaned and (re)generate thumbnails for one directory's files.
 
-    Returns ``(updated, pruned)``. A thumbnail is regenerated only when missing
-    or older than its source, so repeated runs are cheap. Orphan pruning is
+    Returns ``(updated, pruned)``. A thumbnail shares its source's filename; a
+    thumbnail whose source file is gone is pruned (this also clears any
+    crash-leftover temp file), and the ``thumbs/`` directory is removed once
+    empty. A thumbnail is regenerated only when missing or older than its
+    source. An unreadable or unsupported image is skipped, not fatal.
+    """
+    updated = pruned = 0
+    thumbdir = os.path.join(dirpath, META_DIR, THUMB_DIR)
+
+    if os.path.isdir(thumbdir):
+        for tname in os.listdir(thumbdir):
+            if os.path.isfile(os.path.join(dirpath, tname)):
+                continue
+            try:
+                os.unlink(os.path.join(thumbdir, tname))
+                pruned += 1
+            except OSError:
+                pass
+        try:
+            if not os.listdir(thumbdir):
+                os.rmdir(thumbdir)
+        except OSError:
+            pass
+
+    for name in filenames:
+        fmt = _THUMB_FORMAT.get(os.path.splitext(name)[1].lower())
+        if fmt is None:
+            continue
+        src = os.path.join(dirpath, name)
+        thumb = os.path.join(thumbdir, name)
+        if not _thumb_stale(src, thumb):
+            continue
+        try:
+            _write_thumb(src, thumb, fmt, Image, ImageOps)
+            updated += 1
+        except Exception:  # noqa: BLE001 - an unreadable/odd image must not
+            continue  # fail the whole run; it just keeps its type icon
+    return updated, pruned
+
+
+def _reconcile_thumbs(root, include_root=False):
+    """Generate/update image thumbnails under ``root``; prune the ones gone.
+
+    Returns ``(updated, pruned)``. With ``include_root`` False the root itself is
+    skipped — the share root stays folders-only; a targeted refresh passes True
+    so the refreshed folder's own images are thumbnailed too. Orphan pruning is
     needed here (unlike folder sizes): a thumbnail's source file can be deleted
-    while its directory lives on, so a thumbnail with no source is removed — and
-    the ``thumbs/`` directory with it once empty. An unreadable or unsupported
-    image is skipped rather than failing the run.
+    while its directory lives on.
     """
     try:
         from PIL import Image, ImageOps
@@ -183,72 +235,208 @@ def _reconcile_thumbs(root):
         # Top-down: pruning here *does* stop the descent (unlike the
         # topdown=False size walk), so .folder_metadata is never walked into.
         dirnames[:] = [d for d in dirnames if d != META_DIR]
-        if os.path.abspath(dirpath) == root:
+        if not include_root and os.path.abspath(dirpath) == root:
             continue  # the share root stays folders-only: no root metadata
-        thumbdir = os.path.join(dirpath, META_DIR, THUMB_DIR)
-
-        if os.path.isdir(thumbdir):
-            for tname in os.listdir(thumbdir):
-                # A thumbnail shares its source's filename; no source -> prune
-                # (this also clears any crash-leftover temp file).
-                if os.path.isfile(os.path.join(dirpath, tname)):
-                    continue
-                try:
-                    os.unlink(os.path.join(thumbdir, tname))
-                    pruned += 1
-                except OSError:
-                    pass
-            try:
-                if not os.listdir(thumbdir):
-                    os.rmdir(thumbdir)
-            except OSError:
-                pass
-
-        for name in filenames:
-            fmt = _THUMB_FORMAT.get(os.path.splitext(name)[1].lower())
-            if fmt is None:
-                continue
-            src = os.path.join(dirpath, name)
-            thumb = os.path.join(thumbdir, name)
-            if not _thumb_stale(src, thumb):
-                continue
-            try:
-                _write_thumb(src, thumb, fmt, Image, ImageOps)
-                updated += 1
-            except Exception:  # noqa: BLE001 - an unreadable/odd image must not
-                continue  # fail the whole run; it just keeps its type icon
+        d_updated, d_pruned = _reconcile_dir_thumbs(
+            dirpath, filenames, Image, ImageOps
+        )
+        updated += d_updated
+        pruned += d_pruned
     return updated, pruned
 
 
-def main(argv):
-    if len(argv) != 2:
+def _read_stored_size(dirpath):
+    """The size in ``<dirpath>/.folder_metadata/size.json``, or None if unusable.
+
+    None means "no stored size to trust" — missing or malformed — so the caller
+    must derive the size another way rather than guess.
+    """
+    target = os.path.join(dirpath, META_DIR, META_FILE)
+    try:
+        with open(target, "r", encoding="utf-8") as fh:
+            return json.load(fh).get("size")
+    except (OSError, ValueError):
+        return None
+
+
+def _is_within(path, root):
+    """True when ``path`` is ``root`` itself or lives somewhere under it."""
+    return path == root or path.startswith(root + os.sep)
+
+
+def _sum_children(dirpath, override=None):
+    """``dirpath``'s size from its direct files plus its children's sizes.
+
+    This is the cheap, non-walking half of a directory's size. A child's size is
+    read from its stored ``size.json`` instead of re-walking its subtree; a child
+    with no stored size (freshly copied in) is recursed into read-only — its size
+    is computed but never written — so a missing number never becomes a wrong
+    one. ``override`` maps a child path to a size that supersedes its stored
+    value, used when walking ancestors with the freshly-computed folder.
+    """
+    total = 0
+    try:
+        names = os.listdir(dirpath)
+    except OSError:
+        return 0
+    override = override or {}
+    for name in names:
+        if name == META_DIR:
+            continue
+        path = os.path.join(dirpath, name)
+        if os.path.isdir(path):
+            if path in override:
+                total += override[path]
+            else:
+                child = _read_stored_size(path)
+                total += child if child is not None else _sum_children(path)
+        else:
+            try:
+                total += os.path.getsize(path)
+            except OSError:
+                pass  # a file that vanished mid-scan counts as 0 bytes
+    return total
+
+
+def _rebuild(folder):
+    """Full subtree rebuild of ``folder`` (sizes and thumbnails), root included.
+
+    Used when ``folder`` has no stored size yet: nothing is trustworthy, so the
+    whole subtree is walked and ``folder`` itself gets a ``size.json`` too.
+    Returns ``(sizes_written, thumbs_updated, thumbs_pruned)``.
+    """
+    written = 0
+    for dirpath, size in _dir_sizes(folder).items():
+        try:
+            if _write_size(dirpath, size):
+                written += 1
+        except OSError as exc:
+            print(f"folder-metadata: {dirpath}: {exc}", file=sys.stderr)
+    thumbs_updated, thumbs_pruned = _reconcile_thumbs(folder, include_root=True)
+    return written, thumbs_updated, thumbs_pruned
+
+
+def _refresh(folder, share_root):
+    """Bring ``folder``'s metadata — and its ancestors' — up to date, cheaply.
+
+    ``folder`` must be a directory strictly inside ``share_root``. If it has no
+    stored size it is rebuilt in full; otherwise its size is recomputed from its
+    direct files plus its children's stored sizes and only its own direct images
+    are thumbnailed — no child subtree is walked. Each ancestor up to (but not
+    including) ``share_root`` is then recomputed the same cheap way, with
+    ``folder``'s fresh size feeding the walk. The share root is never written.
+    Returns ``(exit_code, sizes_written, thumbs_updated, thumbs_pruned)``.
+    """
+    folder = os.path.abspath(folder)
+    share_root = os.path.abspath(share_root)
+    if not os.path.isdir(folder):
         print(
-            f"usage: {os.path.basename(argv[0])} <share-root>",
+            f"folder-metadata: {folder} is not a directory; nothing to do",
             file=sys.stderr,
         )
-        return 2
-    root = os.path.abspath(argv[1])
-    if not os.path.isdir(root):
+        return 0, 0, 0, 0
+    if folder == share_root or not _is_within(folder, share_root):
+        print(
+            f"folder-metadata: {folder} is not inside {share_root}; refusing",
+            file=sys.stderr,
+        )
+        return 2, 0, 0, 0
+
+    sizes_written = 0
+    thumbs_updated = thumbs_pruned = 0
+    if _read_stored_size(folder) is None:
+        sizes_written, thumbs_updated, thumbs_pruned = _rebuild(folder)
+    else:
+        try:
+            if _write_size(folder, _sum_children(folder)):
+                sizes_written = 1
+        except OSError as exc:
+            print(f"folder-metadata: {folder}: {exc}", file=sys.stderr)
+        try:
+            from PIL import Image, ImageOps
+        except ImportError:
+            print(
+                "folder-metadata: Pillow not available; skipping thumbnails",
+                file=sys.stderr,
+            )
+        else:
+            filenames = [
+                n for n in os.listdir(folder)
+                if os.path.isfile(os.path.join(folder, n))
+            ]
+            t_updated, t_pruned = _reconcile_dir_thumbs(
+                folder, filenames, Image, ImageOps
+            )
+            thumbs_updated += t_updated
+            thumbs_pruned += t_pruned
+
+    # Walk upward: each ancestor from its direct files plus its children's stored
+    # sizes, with the child on the path contributing the size just computed.
+    cur_size = _read_stored_size(folder)
+    child_on_path = folder
+    parent = os.path.dirname(folder)
+    while cur_size is not None and _is_within(parent, share_root) and parent != share_root:
+        new_size = _sum_children(parent, override={child_on_path: cur_size})
+        try:
+            if _write_size(parent, new_size):
+                sizes_written += 1
+        except OSError as exc:
+            print(f"folder-metadata: {parent}: {exc}", file=sys.stderr)
+        cur_size = new_size
+        child_on_path = parent
+        parent = os.path.dirname(parent)
+    return 0, sizes_written, thumbs_updated, thumbs_pruned
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog=os.path.basename(argv[0]),
+        description="Keep precomputed folder sizes and image thumbnails current.",
+    )
+    parser.add_argument(
+        "share_root",
+        help="the share root to walk (e.g. /data)",
+    )
+    parser.add_argument(
+        "--refresh",
+        metavar="FOLDER",
+        default=None,
+        help=(
+            "targeted refresh: bring FOLDER (a directory under share_root) and "
+            "its ancestors up to date instead of walking the whole share"
+        ),
+    )
+    args = parser.parse_args(argv[1:])
+    share_root = os.path.abspath(args.share_root)
+    if not os.path.isdir(share_root):
         # Not an error: the share may simply not be mounted yet. Exit 0 so the
         # timer's next run tries again rather than the unit entering failed.
         print(
-            f"folder-metadata: {root} is not a directory; nothing to do",
+            f"folder-metadata: {share_root} is not a directory; nothing to do",
             file=sys.stderr,
         )
         return 0
+    if args.refresh is not None:
+        rc, written, updated, pruned = _refresh(args.refresh, share_root)
+        if rc == 0:
+            print(
+                f"folder-metadata: {written} size(s), {updated} thumbnail(s) "
+                f"updated, {pruned} pruned under {os.path.abspath(args.refresh)}"
+            )
+        return rc
     written = 0
-    for dirpath, size in _dir_sizes(root).items():
-        if os.path.abspath(dirpath) == root:
+    for dirpath, size in _dir_sizes(share_root).items():
+        if os.path.abspath(dirpath) == share_root:
             continue  # the share root stays folders-only: no root metadata
         try:
             if _write_size(dirpath, size):
                 written += 1
         except OSError as exc:
             print(f"folder-metadata: {dirpath}: {exc}", file=sys.stderr)
-    thumbs_updated, thumbs_pruned = _reconcile_thumbs(root)
+    thumbs_updated, thumbs_pruned = _reconcile_thumbs(share_root)
     print(
         f"folder-metadata: {written} size(s), {thumbs_updated} thumbnail(s) "
-        f"updated, {thumbs_pruned} pruned under {root}"
+        f"updated, {thumbs_pruned} pruned under {share_root}"
     )
     return 0
 
