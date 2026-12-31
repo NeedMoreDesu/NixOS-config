@@ -287,33 +287,34 @@ body{
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
 .wrap{max-width:60rem; margin:0 auto; padding:0 1rem 2rem}
-header{
-  display:flex; justify-content:space-between; align-items:center; gap:1rem;
-  flex-wrap:wrap; padding:1rem 0 .75rem; border-bottom:1px solid var(--border);
-}
 .crumbs{font-size:1rem; word-break:break-word}
 .crumbs a{color:var(--accent); text-decoration:none}
 .crumbs a:hover{text-decoration:underline}
 .crumbs .sep{color:var(--muted); margin:0 .4rem}
 .crumbs .cur{color:var(--fg); font-weight:600}
-/* The breadcrumb lives in a bar pinned to the bottom of the viewport — the
-   most reachable spot on a phone — with a hide/show control at its right end.
-   Collapsing leaves just the control, so the bar can always be brought back;
-   sticky (in flow) so it never overlaps content or needs padding maths. */
+/* The breadcrumb, the view / hidden / theme toggles and the identity all ride
+   in one bar pinned to the bottom of the viewport — the most reachable spot on
+   a phone, with the bar's own hide/show control at its far right. Collapsing
+   clears the whole bar — background, border and contents — leaving just that
+   control, ringed in the accent colour so it cannot be missed; sticky (in
+   flow) so it never overlaps content or needs padding maths. */
 .crumbbar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center;
   gap:.5rem; background:var(--bg); border-top:1px solid var(--border);
   margin-top:1.5rem; padding:.5rem 0}
 .crumbbar .crumbs{flex:1; min-width:0}
+.bar-actions{display:flex; align-items:center; gap:.35rem}
 .crumbbar #crumb-toggle{margin-left:auto}
-.crumbbar.collapsed .crumbs{display:none}
+/* Collapsed: the bar steps aside entirely — no strip, no border — and only the
+   restore control remains, drawn with a thick accent outline. */
+.crumbbar.collapsed{background:transparent; border-top-color:transparent;
+  margin-top:.5rem; padding:.25rem 0}
+.crumbbar.collapsed .crumbs,.crumbbar.collapsed .bar-actions{display:none}
+.crumbbar.collapsed #crumb-toggle{outline:2px solid var(--accent); outline-offset:2px}
 #crumb-toggle .ic{display:none}
 .crumbbar:not(.collapsed) #crumb-toggle .ic-down{display:block}
 .crumbbar.collapsed #crumb-toggle .ic-up{display:block}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
-/* Header toggles: the view / hidden / theme switches are compact icons sitting
-   left of the identity, so the header stays one slim row. */
-.header-actions{display:flex; align-items:center; gap:.35rem}
 .iconbtn{display:inline-flex; align-items:center; justify-content:center;
   color:var(--muted); background:none; border:none; cursor:pointer;
   padding:.3rem; border-radius:6px}
@@ -2919,18 +2920,6 @@ class Listing:
             f"<style>{CSS}{GRID_CSS}</style>\n"
             f"</head>\n<body class=\"{body_class}\"{body_attrs}>\n"
             '<div class="wrap">\n'
-            "<header>\n"
-            '<span class="header-actions">\n'
-            f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
-            f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
-            f'<a id="hidden-toggle" class="iconbtn" href="{base}{toggle_url}"'
-            f' title="{toggle_label}" aria-label="{toggle_label}">{hidden_icon}</a>\n'
-            '<button id="theme-toggle" class="iconbtn" type="button"'
-            ' title="toggle colour theme"'
-            f' aria-label="toggle colour theme">{ICON_SUN}{ICON_MOON}</button>\n'
-            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
-            "</span>\n"
-            "</header>\n"
             '<div class="toolbar toolbar-top">\n'
             '<span class="status" id="status"></span>\n'
             f"{sortbar}\n"
@@ -2955,6 +2944,16 @@ class Listing:
             "</footer>\n"
             '<div class="crumbbar" id="crumbbar">\n'
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
+            '<span class="bar-actions">\n'
+            f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
+            f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
+            f'<a id="hidden-toggle" class="iconbtn" href="{base}{toggle_url}"'
+            f' title="{toggle_label}" aria-label="{toggle_label}">{hidden_icon}</a>\n'
+            '<button id="theme-toggle" class="iconbtn" type="button"'
+            ' title="toggle colour theme"'
+            f' aria-label="toggle colour theme">{ICON_SUN}{ICON_MOON}</button>\n'
+            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
+            "</span>\n"
             '<button id="crumb-toggle" class="iconbtn" type="button"'
             ' title="hide path bar" aria-label="hide path bar"'
             ' aria-expanded="true">'
