@@ -251,6 +251,25 @@ landed; item 6 turned out not to be a bug.
       was simply stale. `sudo bash rebuild.sh` ships the event-driven refresh
       hooks.
 
+## Follow-up owner requests (2026-12-31)
+
+Two more polish requests came in right after the six-item round above.
+
+- [x] **Resolve backup suffix `_dup` → `_bkp`** — landed as `3e7ab61`;
+      recorded in the conflict-resolution item above.
+- [x] **Actions no longer reload the page** — landed as `74587f4`: the owner
+      reported that the transfer tray and the "Uploaded N files" / "Moved N
+      items" summary vanished the moment an action finished, because the rich
+      view called `window.location.reload()`. JS_RICH now exposes a
+      `refreshListing()` helper — re-fetch the current URL (`cache: no-store`),
+      swap `#grid`'s innerHTML from the response, copy the fresh footer item
+      count, re-wire the card checkboxes and re-run `refresh()` — and the
+      upload / move / copy / mkdir / delete paths call it instead of reloading,
+      falling back to a full reload only if the fetch itself fails. The tray
+      lives outside `#grid`, so it survives the swap. `JS_MOVECOPY`'s `sels()`
+      re-queries the live DOM so a second action never reads a stale, detached
+      selection.
+
 ## Testing / procedure
 
 - **1a**: render the listing with each `?sort=`/`?dir=` combo → correct order,
