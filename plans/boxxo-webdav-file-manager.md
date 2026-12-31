@@ -270,6 +270,37 @@ Two more polish requests came in right after the six-item round above.
       re-queries the live DOM so a second action never reads a stale, detached
       selection.
 
+A later round the same day added four more, all in the rich view's
+metadata / upload machinery:
+
+- [x] **Metadata refresh when a folder is opened** — landed as `8e1880e`:
+      `_maybe_refresh_browsed` no longer returns early when
+      `.folder_metadata/` already exists, so every folder open queues a
+      targeted refresh — the safety net for the fire-and-forget per-mutation
+      triggers, which a burst of writes can leave unreconciled until the
+      15-minute timer runs. Dedup and the single worker make repeated opens
+      cheap and idempotent.
+- [x] **Upload shows the conflict dialog** — landed in two commits: the
+      resolve controller was extracted out of `JS_MOVECOPY` into a shared
+      `JS_RESOLVE` (`window.resolveDialog`, behaviour-preserving), then
+      upload was rewired onto it. Before anything is PUT, one
+      `PROPFIND Depth: 1` of the destination turns each existing name into a
+      conflict row in the same dialog move/copy uses: backup-existing is a
+      server-side `MOVE` of the existing file (`Overwrite: F`) followed by
+      the PUT of the incoming bytes; overwrite / skip / rename mirror the
+      move/copy semantics. Non-conflicting PUTs now carry `Overwrite: F`, so
+      a name created between scan and PUT is reported (412), not clobbered,
+      and a failed scan aborts the batch rather than guessing.
+- [x] **Post-batch metadata settle** — the final piece of the metadata
+      hardening: after a batch upload (or move/copy) succeeds, the in-place
+      refresh waits ~1 s instead of 600 ms before re-fetching, giving the
+      single metadata worker time to drain the fire-and-forget triggers the
+      batch just queued, so the re-render lands with fresh sizes/thumbnails
+      instead of placeholders.
+- [ ] **Folder upload** — pending: `webkitdirectory` picks plus
+      `webkitGetAsEntry` drops, decomposed into the same per-file PUTs and
+      the same conflict dialog.
+
 ## Testing / procedure
 
 - **1a**: render the listing with each `?sort=`/`?dir=` combo → correct order,

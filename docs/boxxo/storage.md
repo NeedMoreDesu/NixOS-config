@@ -346,9 +346,17 @@ multi-select, and the operations below all act on that selection:
   request exactly as for any other WebDAV client.
 - **Drag-and-drop upload with a per-file progress tray.** Each file is a plain
   WebDAV `PUT` to the folder being viewed, so the 403 boundary and the audit
-  log cover it with no new server-side surface. The affordance is rendered only
-  in a folder that resolves read-write, so it never appears where a `PUT` would
-  be refused; directory drops are ignored (there is no folder upload).
+  log cover it with no new server-side surface. Before anything is sent, one
+  `PROPFIND Depth: 1` of the destination turns every existing name into a
+  conflict row in the same **resolve-conflicts** dialog move and copy use —
+  backup-existing moves the existing file aside (`MOVE`, `Overwrite: F`) and
+  then PUTs the incoming bytes, while overwrite / skip / rename mirror the
+  move/copy semantics. Non-conflicting PUTs carry `Overwrite: F`, so a name
+  created between the scan and the PUT is reported (412) rather than
+  clobbered, and a failed scan aborts the batch instead of guessing. The
+  affordance is rendered only in a folder that resolves read-write, so it
+  never appears where a `PUT` would be refused; directory drops are ignored
+  (there is no folder upload).
 - **Bulk download as a ZIP** — the selection, or the whole folder when nothing
   is selected. wsgidav has no archive support, and the service's `/tmp` is a
   RAM-backed tmpfs, so a temp archive would buffer the whole selection in
@@ -371,7 +379,12 @@ multi-select, and the operations below all act on that selection:
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer tray — and the "Uploaded N
   files" / "Moved N items" summary it just produced — stays on screen instead
-  of being wiped the instant the action finishes.
+  of being wiped the instant the action finishes. After a batch upload or
+  move/copy succeeds the re-fetch waits a second first: the per-item metadata
+  triggers are fire-and-forget, so the settle lets the single background
+  worker drain the queue the batch just filled, and the re-render lands with
+  fresh sizes and thumbnails instead of placeholders (the re-fetch itself
+  re-queues as a safety net).
 
 Browsing, the `?hidden=1` toggle and the current sort are all carried in the
 URL, so any view is linkable and refresh-stable.
