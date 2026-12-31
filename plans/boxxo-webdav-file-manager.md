@@ -230,16 +230,20 @@ landed; item 6 turned out not to be a bug.
       the typed-destination `Overwrite: F` approach recorded in the move/copy
       slice above.
 - [x] **No pre-flight conflict resolution** — the shared transfer tray was
-      reworked into one append-only blob (`7b36e79`), then the resolution UI
-      landed as `35c76e0`: move/copy now runs a full-depth `PROPFIND` scan
-      before acting, and any collision opens a resolve-conflicts dialog with
-      four per-file choices (overwrite / skip / new name / backup the existing
-      file), with Proceed gated until every conflict is resolved. A colliding
-      folder is **decomposed into its files** (a folder COPY/MOVE cannot merge
-      — `Overwrite: T` would replace the destination wholesale); a folder
-      clashing with a *file* gets its own "folder exists" row; after a
-      decomposed MOVE the emptied source folders are deleted best-effort so
-      the result still looks like one atomic move.
+      reworked into one append-only blob (`7b36e79`), then move/copy gained a
+      full-depth `PROPFIND` scan before acting. The first resolution dialog
+      (`35c76e0`, four per-row buttons) did not match the owner's model and was
+      **rebuilt** (`06567fb`): each conflict is one row with two editable name
+      fields (existing / incoming, both pre-filled); editing a field resolves
+      that row, and global **New as duplicate** / **Backup existing** buttons
+      fill every row at once (`<stem>_dup<ext>` / `<stem>_copy<ext>`). Overwrite
+      and Skip apply to untouched rows on a bottom row that gives way to
+      **Proceed** once every row is resolved, so nothing reaches the server
+      until each clash is decided. A colliding folder is **decomposed into its
+      files** (a folder COPY/MOVE cannot merge — `Overwrite: T` would replace
+      the destination wholesale); a folder clashing with a *file* gets its own
+      structural row; after a decomposed MOVE the emptied source folders are
+      deleted best-effort so the result still looks like one atomic move.
 - [x] **"Copy/move don't trigger metadata updates"** — **not a bug** (D102):
       verified three independent ways against the running server; the service
       was simply stale. `sudo bash rebuild.sh` ships the event-driven refresh
