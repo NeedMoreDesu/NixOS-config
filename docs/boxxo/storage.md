@@ -308,19 +308,44 @@ tailnet-only tool with a handful of users.
 **Opt-in rich view.** A *grid view* footer link (or `?ui=rich`) renders the
 same permission-filtered entries as a **card grid**, layering the interactive
 parts on as progressive enhancement: with JS off — or in a read-only folder —
-the cards are still plain links, so the grid stays browsable. It adds
-multi-select and **delete** (behind a confirm dialog; WebDAV has no undo, so a
-deleted item is gone for real), **image thumbnails** from the reconciler's
-`thumbs/` (falling back to the type icon until one is generated), and
-**drag-and-drop upload with a per-file progress tray**. Upload is purely
-client-side: each file is a plain WebDAV `PUT` to the folder being viewed, so
-the gate permission-checks and audits it exactly like any other WebDAV client —
-the 403 boundary and the audit log cover it with no new server-side surface.
-The upload affordance is rendered only in a folder that resolves read-write (the
-same `resolve_permission` the gate uses for its 403), so it never appears where
-a `PUT` would be refused; directory drops are ignored (there is no folder
-upload). Browsing, the `?hidden=1` toggle and the current sort are all carried
-in the URL, so any view is linkable and refresh-stable.
+the cards are still plain links, so the grid stays browsable. The view adds
+multi-select, and the operations below all act on that selection:
+
+- **Delete and move/copy.** Delete sits behind a confirm dialog (WebDAV has no
+  undo, so a deleted item is gone for real). Move and copy issue one ordinary
+  WebDAV `MOVE`/`COPY` per selected item — a path-only `Destination`,
+  `Overwrite: F`, so an existing target is reported ("already exists") and
+  never clobbered — chained sequentially with per-item progress in the upload
+  tray. All three are gated on the same `resolve_permission` "rw" check as
+  upload, so the UI never offers an operation the gate would 403, and the gate
+  permission-checks and audits each request exactly as for any other WebDAV
+  client.
+- **Drag-and-drop upload with a per-file progress tray.** Each file is a plain
+  WebDAV `PUT` to the folder being viewed, so the 403 boundary and the audit
+  log cover it with no new server-side surface. The affordance is rendered only
+  in a folder that resolves read-write, so it never appears where a `PUT` would
+  be refused; directory drops are ignored (there is no folder upload).
+- **Bulk download as a ZIP** — the selection, or the whole folder when nothing
+  is selected. wsgidav has no archive support, and the service's `/tmp` is a
+  RAM-backed tmpfs, so a temp archive would buffer the whole selection in
+  memory (`public/` alone is 6.9 GiB); the ZIP is instead assembled **on the
+  fly in the response stream** — a hand-rolled streaming writer that holds only
+  the central directory in memory and deflates file data in 64 KiB pieces. The
+  selection rides in the **POST body** (one name per field) rather than the
+  URL, so there is no length ceiling. A ZIP reads the filesystem directly and
+  would bypass the gate, so every entry is re-checked with `resolve_permission`
+  before being added: a guest's download contains only `public/`, never anyone
+  else's folder. Symlinks are skipped (the provider doesn't follow them) and
+  `.folder_metadata/` is never included. Because a download only *reads*, the
+  gate classifies the `POST` as a read through a predicate the listing shares:
+  it needs no write privilege and is **never audited**, so — unlike the write
+  operations above — the download button appears in **every** folder.
+- **Image thumbnails** from the reconciler's `thumbs/` (falling back to the
+  type icon until one is generated), and a **sort bar** (name / size / date) in
+  the toolbar — the same server-side, URL-driven control as the table view's.
+
+Browsing, the `?hidden=1` toggle and the current sort are all carried in the
+URL, so any view is linkable and refresh-stable.
 
 ### Clients
 
