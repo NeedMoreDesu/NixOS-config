@@ -154,6 +154,19 @@ ICON_MOON = (
     '11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
 )
 
+# The path bar's hide/show control. The bar starts expanded, so the icon it
+# offers is the collapse one; the CSS swaps in the reverse when collapsed.
+ICON_CHEVRON_DOWN = (
+    '<svg class="ic ic-down" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+)
+ICON_CHEVRON_UP = (
+    '<svg class="ic ic-up" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>'
+)
+
 # File-type icons, chosen server-side from the filename extension (a MIME
 # lookup would need the provider's environ and a type table; the extension is
 # right here and dependency-free). Anything unrecognised falls back to the
@@ -283,6 +296,19 @@ header{
 .crumbs a:hover{text-decoration:underline}
 .crumbs .sep{color:var(--muted); margin:0 .4rem}
 .crumbs .cur{color:var(--fg); font-weight:600}
+/* The breadcrumb lives in a bar pinned to the bottom of the viewport — the
+   most reachable spot on a phone — with a hide/show control at its right end.
+   Collapsing leaves just the control, so the bar can always be brought back;
+   sticky (in flow) so it never overlaps content or needs padding maths. */
+.crumbbar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center;
+  gap:.5rem; background:var(--bg); border-top:1px solid var(--border);
+  margin-top:1.5rem; padding:.5rem 0}
+.crumbbar .crumbs{flex:1; min-width:0}
+.crumbbar #crumb-toggle{margin-left:auto}
+.crumbbar.collapsed .crumbs{display:none}
+#crumb-toggle .ic{display:none}
+.crumbbar:not(.collapsed) #crumb-toggle .ic-down{display:block}
+.crumbbar.collapsed #crumb-toggle .ic-up{display:block}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
 /* Header toggles: the view / hidden / theme switches are compact icons sitting
@@ -548,6 +574,18 @@ JS_TOGGLE = """
 b.addEventListener('click',function(){var r=document.documentElement;
 var n=r.dataset.theme==='dark'?'light':'dark';r.dataset.theme=n;
 try{localStorage.setItem('theme',n);}catch(e){}});})();
+"""
+
+# The path bar's hide/show control: collapse the breadcrumb (leaving the
+# control itself so the bar can be reopened) and flip the label to match.
+JS_CRUMB = """
+(function(){var bar=document.getElementById('crumbbar');
+var b=document.getElementById('crumb-toggle');if(!bar||!b)return;
+b.addEventListener('click',function(){
+var c=bar.classList.toggle('collapsed');
+b.setAttribute('aria-expanded',c?'false':'true');
+var l=c?'show path bar':'hide path bar';
+b.title=l;b.setAttribute('aria-label',l);});})();
 """
 
 # Progressive enhancement: upgrade every server-rendered timestamp to the
@@ -2882,7 +2920,6 @@ class Listing:
             f"</head>\n<body class=\"{body_class}\"{body_attrs}>\n"
             '<div class="wrap">\n'
             "<header>\n"
-            f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
             '<span class="header-actions">\n'
             f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
             f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
@@ -2916,6 +2953,13 @@ class Listing:
             + "<footer>\n"
             f'<span class="count">{count_txt}</span>\n'
             "</footer>\n"
+            '<div class="crumbbar" id="crumbbar">\n'
+            f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
+            '<button id="crumb-toggle" class="iconbtn" type="button"'
+            ' title="hide path bar" aria-label="hide path bar"'
+            ' aria-expanded="true">'
+            f"{ICON_CHEVRON_DOWN}{ICON_CHEVRON_UP}</button>\n"
+            "</div>\n"
             "</div>\n"
             f"{upload_ui}"
             '<div class="modal" id="modal-delete" hidden>\n'
@@ -2931,6 +2975,7 @@ class Listing:
             f"<script>{JS_LISTING}</script>\n"
             f"<script>{JS_DOWNLOAD}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
+            f"<script>{JS_CRUMB}</script>\n"
             f"<script>{JS_TIME}</script>\n"
             "</body>\n</html>\n"
         )
