@@ -348,6 +348,14 @@ is kept as a back-compat alias so bookmarked links keep working).
       reachable spot on a phone) with a hide/show chevron at its right end —
       collapsing leaves just the control so the bar can always be reopened
       (JS_CRUMB toggles `.collapsed` and flips the label / `aria-expanded`).
+- [x] **Controls to the bottom bar; clean collapse** (follow-up to items 3–4) —
+      `a164d19`: the view / hidden / theme toggles and the "as mika" identity
+      move out of the (now removed) page header into the sticky bottom bar
+      beside the breadcrumb, so everything the thumb reaches sits on one row.
+      The hide/show control becomes a sibling of the toggles group, and
+      collapsing now clears the whole bar — background, border and contents —
+      leaving just that control ringed in a thick accent outline: no empty
+      strip is left behind and the way back is never lost.
 
 ## Testing / procedure
 

@@ -258,10 +258,11 @@ protocol were kept.
   (below), falling back to `–` only until the reconciler first reaches them, and
   a size sort orders them by that same number. They still sort first, are
   colour-highlighted and carry a trailing `/` — the old `Type` column is gone. A
-  `..` link and a clickable breadcrumb give context — the breadcrumb now lives
-  in a **sticky bottom bar** (the most reachable spot on a phone) with a
-  hide/show control at its right end, so it can be collapsed out of the way —
-  and the whole row is a click target (not just the name).
+  `..` link and a clickable breadcrumb give context — the breadcrumb, together
+  with the view / hidden / theme toggles and the identity, lives in a **sticky
+  bottom bar** (the most reachable spot on a phone); its hide/show control
+  collapses the whole bar out of the way, leaving just that control ringed in a
+  thick outline — and the whole row is a click target (not just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
   server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
   first in either direction, and the sort survives the `?hidden=1` toggle. Zero
@@ -296,13 +297,13 @@ protocol were kept.
   `folder-metadata` timer remains as a full-walk backstop that repairs anything
   the event path missed and populates the whole share on first boot.
 - **Quiet by default**: dot-files are hidden, revealed by the eye icon in the
-  header (a `?hidden=1` link, server-rendered, zero JS); entries you have no
+  bottom bar (a `?hidden=1` link, server-rendered, zero JS); entries you have no
   right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
-  "Authenticated user …" sentence. To its left sit the three page toggles as
-  compact icons — **view** (grid/list), **show/hide hidden** (eye) and
-  **theme** (sun/moon) — so the header is one slim row and none of them is
-  buried in the footer.
+  "Authenticated user …" sentence. It rides in the same sticky bottom bar as the
+  breadcrumb, next to the three page toggles as compact icons — **view**
+  (grid/list), **show/hide hidden** (eye) and **theme** (sun/moon) — so
+  everything the thumb reaches sits on one row at the bottom of the screen.
 - **No version, realm, generator or trailer** in the page, and the `Server`
   response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
 
@@ -312,7 +313,7 @@ page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
 
 **Two views, one toolbar.** The listing is a **table** by default; the view
-toggle (a header icon) — or `?ui=grid`, the old `?ui=rich` still accepted —
+toggle (a bottom-bar icon) — or `?ui=grid`, the old `?ui=rich` still accepted —
 switches it to a **card grid**. Both views render the same permission-filtered
 entries and share the same toolbar and operations; the view only changes how an
 entry is drawn (a table row with a type icon and size/date columns, or a card
