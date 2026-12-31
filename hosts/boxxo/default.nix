@@ -12,6 +12,14 @@ let
   # Lives OUTSIDE git; holds the PrivateKey plus the server PublicKey /
   # Endpoint / tunnel Address. See the exit-node block below.
   nordConf = "/home/boxxo/secrets/nordvpn/nordvpn.conf";
+  # The reconciler interpreter (a Python bundling Pillow, for thumbnails) and
+  # script. Shared by the folder-metadata timer service below and — via the
+  # FOLDER_METADATA_* environment on the wsgidav service — by the metadata
+  # trigger, which spawns this same script for targeted `--refresh <folder>`
+  # runs. Defined once so the timer and the trigger can never drift onto
+  # different interpreters or scripts.
+  folderMetadataPython = pkgs.python3.withPackages (ps: [ ps.pillow ]);
+  folderMetadataScript = ./files/folder-metadata/folder_metadata.py;
 in
 {
   imports = [
@@ -265,6 +273,12 @@ in
         # and the service won't start.
         install -Dm 0644 ${./files/wsgidav/listing.py} \
           $out/listing.py
+        # The gate (tailscale_identity) and the listing both import the sibling
+        # metadata_trigger module — the deduped queue + single worker that runs
+        # the reconciler's --refresh after a mutation or on browsing an
+        # unreconciled folder — so it must ship in mwDir too.
+        install -Dm 0644 ${./files/wsgidav/metadata_trigger.py} \
+          $out/metadata_trigger.py
       '';
     in
     {
@@ -292,6 +306,12 @@ in
       };
       environment = {
         PYTHONPATH = "${mwDir}";
+        # Where the metadata trigger (metadata_trigger.py) finds the reconciler
+        # to run for targeted --refresh: the same interpreter (with Pillow) and
+        # script the folder-metadata timer uses (hoisted to the top-level let so
+        # they cannot drift). The trigger is inert if these are unset.
+        FOLDER_METADATA_PYTHON = "${folderMetadataPython}/bin/python3";
+        FOLDER_METADATA_SCRIPT = "${folderMetadataScript}";
       };
     };
 
@@ -319,6 +339,14 @@ in
   # Until the first run the listing simply shows its "–" placeholder for folder
   # sizes (and type icons instead of thumbnails), so a missing/stale manifest
   # degrades gracefully, never wrongly.
+  #
+  # This oneshot (fired by the timer below) is the SAFETY NET: a full walk of
+  # the share that repairs anything the event-driven path missed. The primary
+  # mechanism is event-driven — the wsgidav service's metadata trigger runs this
+  # same script as `--refresh <folder>` the moment a mutation lands or an
+  # unreconciled folder is first browsed (see metadata_trigger.py and the
+  # FOLDER_METADATA_* environment on the wsgidav service), so sizes and
+  # thumbnails fill in on the next change rather than up to 15 minutes later.
   systemd.services.folder-metadata = {
     description = "folder sizes and image thumbnails for the /data web listing";
     wantedBy = [ "multi-user.target" ];
@@ -332,7 +360,7 @@ in
       User = "boxxo";
       Group = "users";
       ExecStart =
-        "${pkgs.python3.withPackages (ps: [ ps.pillow ])}/bin/python3 ${./files/folder-metadata/folder_metadata.py} /data";
+        "${folderMetadataPython}/bin/python3 ${folderMetadataScript} /data";
       # Same minimal hardening as the wsgidav service: the repo uses no other
       # sandboxing, and hardening must never be the thing that breaks it.
       NoNewPrivileges = true;
