@@ -324,14 +324,15 @@ multi-select, and the operations below all act on that selection:
   a **full-depth scan** (`PROPFIND Depth: infinity`) of the destination — and,
   for each selected folder, of both sides — compares source against target, and
   if anything collides a **resolve-conflicts** dialog opens listing every clash
-  as one row with two editable name fields — the *existing* name and the
-  *incoming* name, both pre-filled with the colliding name. Editing either
-  field is that row's resolution (a row counts as resolved once its two fields
-  differ), and **New as duplicate** / **Backup existing** are global buttons
-  that fill every row at once — the incoming becomes a deterministic
-  `<stem>_dup<ext>`, or the existing a `<stem>_copy<ext>`. **Overwrite** and
-  **Skip** apply only to rows you have not touched and sit on the bottom row,
-  which gives way to **Proceed** the moment every row is resolved, so nothing
+  as one row with two editable name fields stacked on separate lines — the
+  *existing* name and the *incoming* name, both pre-filled with the colliding
+  name. Editing either field is that row's resolution (a row counts as resolved
+  once its two fields differ), and **New as duplicate** / **Backup existing**
+  are global buttons that fill every row at once — the incoming becomes a
+  deterministic `<stem>_copy<ext>`, or the existing a `<stem>_dup<ext>`.
+  **Overwrite** and **Skip** apply only to rows you have not touched and sit on
+  the bottom row, which gives way to **Proceed** the moment every row is
+  resolved; **Undo** resets every field back to the original name. Nothing
   reaches the server until you have decided each clash.
   This matters because a folder `COPY`/`MOVE` cannot *merge* — `Overwrite: T`
   would replace the destination folder wholesale — so a colliding folder is
