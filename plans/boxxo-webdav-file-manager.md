@@ -237,7 +237,7 @@ landed; item 6 turned out not to be a bug.
       with two editable name fields stacked on separate lines (existing /
       incoming, both pre-filled); editing a field resolves that row, and global
       **New as duplicate** / **Backup existing** buttons fill every row at once
-      (`<stem>_copy<ext>` / `<stem>_dup<ext>`), with an **Undo** button
+      (`<stem>_copy<ext>` / `<stem>_bkp<ext>`), with an **Undo** button
       resetting every field to the original name. Overwrite and Skip apply to
       untouched rows on a bottom row that gives way to **Proceed** once every
       row is resolved, so nothing reaches the server until each clash is
