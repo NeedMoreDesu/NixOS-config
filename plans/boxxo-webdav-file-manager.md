@@ -395,6 +395,16 @@ explicitly included), authorising the new server dependencies.
       FOLDER_METADATA_SCRIPT, …]` as a plain command list, and the wrapper's
       shebang handles the exec.
 
+## Owner feedback round (2026-12-31)
+
+Follow-up feedback on the live listing UI and uploads, worked one item at a time.
+
+- [x] **Parent link is an up-icon only** — `dd7c16e`: the literal ".." text is
+      dropped from the parent navigation in both views — the up-arrow icon
+      stands on its own, carrying `aria-label="up"` for screen readers because
+      the icon itself is `aria-hidden`. The move/copy picker's own ".." row is
+      separate navigation and is untouched.
+
 ## Testing / procedure
 
 - **1a**: render the listing with each `?sort=`/`?dir=` combo → correct order,

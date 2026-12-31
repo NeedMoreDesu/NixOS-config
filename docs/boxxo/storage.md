@@ -257,8 +257,8 @@ protocol were kept.
   works without JS). Directories show their **precomputed recursive size**
   (below), falling back to `–` only until the reconciler first reaches them, and
   a size sort orders them by that same number. They still sort first, are
-  colour-highlighted and carry a trailing `/` — the old `Type` column is gone. A
-  `..` link and a clickable breadcrumb give context — the breadcrumb, together
+  colour-highlighted and carry a trailing `/` — the old `Type` column is gone. An
+  up-arrow link and a clickable breadcrumb give context — the breadcrumb, together
   with the view / hidden / theme toggles and the identity, lives in a **bottom
   bar pinned to the viewport** (the most reachable spot on a phone; it holds the
   same spot at the bottom of the screen at any scroll position or page length);
