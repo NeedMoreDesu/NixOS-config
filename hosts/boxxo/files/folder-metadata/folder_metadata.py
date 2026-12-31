@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""folder-metadata — keep precomputed folder sizes and image thumbnails current.
+"""folder-metadata — keep precomputed folder sizes and file thumbnails current.
 
 The web listing (wsgidav ``listing.Listing``) shows a size in the size column
 for every entry. For a file that is a single stat; for a directory it would mean
@@ -8,9 +8,10 @@ does that walk out of band: it computes every directory's recursive size and
 writes it to ``<dir>/.folder_metadata/size.json`` (a tiny JSON document), so a
 page view is just one small file read.
 
-It also generates the image thumbnails the rich view (``?ui=rich``) shows, into
-each directory's ``.folder_metadata/thumbs/``, and removes any thumbnail whose
-source file has disappeared.
+It also generates the thumbnails the grid view (``?ui=grid``) shows — for
+images, videos, PDFs and office documents — into each directory's
+``.folder_metadata/thumbs/``, and removes any thumbnail whose source file has
+disappeared.
 
 Design notes:
 
@@ -45,8 +46,11 @@ Usage: ``folder_metadata.py <share-root>`` (e.g. ``/data``), or
 """
 
 import argparse
+import glob
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -64,6 +68,52 @@ _THUMB_FORMAT = {
     ".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".gif": "GIF",
     ".webp": "WEBP", ".bmp": "BMP", ".tif": "TIFF", ".tiff": "TIFF",
 }
+
+# Non-image formats worth thumbnailing, and the external renderer each needs.
+# The grid shows a thumbnail for every file that has one, so extending this is
+# all it takes to give videos, PDFs and office documents a preview instead of
+# their generic type icon. A renderer that is not installed — or one that fails
+# on a particular file — simply skips it, and the file keeps its type icon
+# exactly as an unthumbnailed image does.
+_VIDEO_EXT = frozenset({
+    ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv",
+    ".mpg", ".mpeg", ".3gp", ".ogv", ".ts", ".m2ts", ".mts", ".vob",
+})
+_PDF_EXT = frozenset({".pdf"})
+_DOC_EXT = frozenset({
+    ".doc", ".docx", ".odt", ".rtf",   # word processing
+    ".xls", ".xlsx", ".ods",           # spreadsheets
+    ".ppt", ".pptx", ".odp",           # presentations
+    ".docm", ".xlsm", ".pptm",         # macro-enabled variants
+})
+# kind -> the executable that renders it, resolved on PATH at runtime.
+_THUMB_TOOL = {"video": "ffmpeg", "pdf": "pdftoppm", "doc": "soffice"}
+_tool_paths = {}  # kind -> resolved path (or None), cached for the run
+
+
+def _thumb_kind(ext):
+    """The thumbnailer for a lowercased extension: image/video/pdf/doc/None."""
+    if ext in _THUMB_FORMAT:
+        return "image"
+    if ext in _VIDEO_EXT:
+        return "video"
+    if ext in _PDF_EXT:
+        return "pdf"
+    if ext in _DOC_EXT:
+        return "doc"
+    return None
+
+
+def _tool(kind):
+    """Absolute path of the tool ``kind`` needs, or None when it is missing.
+
+    Resolved once per run and cached — PATH cannot change mid-run — so a missing
+    renderer is looked up a single time and its files are silently left to their
+    type icons.
+    """
+    if kind not in _tool_paths:
+        _tool_paths[kind] = shutil.which(_THUMB_TOOL[kind])
+    return _tool_paths[kind]
 
 
 def _dir_sizes(root):
@@ -167,6 +217,108 @@ def _write_thumb(src, thumb, fmt, Image, ImageOps):
         raise
 
 
+def _run_tool(cmd, timeout, env=None):
+    """Run an external renderer quietly; return its exit code, or None on error.
+
+    A missing binary, a crash or a timeout all come back as None/non-zero rather
+    than raising — a single bad file must never fail the whole reconciliation.
+    """
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.returncode
+
+
+def _render_video_frame(src, tmpdir):
+    """Extract a representative frame from a video into ``tmpdir`` as a PNG.
+
+    Seeks to one second in — past the fade-in black that opens so many clips —
+    and falls back to the very first frame for anything shorter. Returns the
+    frame's path, or None when ffmpeg produced nothing usable.
+    """
+    out = os.path.join(tmpdir, "frame.png")
+    for seek in ("1", "0"):
+        rc = _run_tool(
+            ["ffmpeg", "-y", "-ss", seek, "-i", src, "-frames:v", "1", out],
+            timeout=60,
+        )
+        if rc == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            return out
+    return None
+
+
+def _render_pdf_page(src, tmpdir):
+    """Render a PDF's first page into ``tmpdir`` as a PNG; return its path.
+
+    pdftoppm pads the page number in its output filename to the width of the
+    document's total page count, which is not known up front, so the one file
+    produced is found by globbing rather than by guessing its name.
+    """
+    prefix = os.path.join(tmpdir, "page")
+    rc = _run_tool(
+        ["pdftoppm", "-png", "-f", "1", "-l", "1", "-r", "150", src, prefix],
+        timeout=60,
+    )
+    if rc != 0:
+        return None
+    pages = sorted(glob.glob(prefix + "*.png"))
+    return pages[0] if pages else None
+
+
+def _render_doc_page(src, tmpdir):
+    """Render an office document's first page, via LibreOffice; return a PNG.
+
+    LibreOffice converts the document to PDF headless — with a throwaway user
+    profile and HOME so concurrent runs never share state and the sandboxed
+    service stays happy — then the PDF's first page is rendered exactly like a
+    native PDF. Returns the PNG path, or None when any step fails.
+    """
+    base = os.path.splitext(os.path.basename(src))[0]
+    pdf = os.path.join(tmpdir, base + ".pdf")
+    profile = os.path.join(tmpdir, "lo-profile")
+    os.makedirs(profile, exist_ok=True)
+    rc = _run_tool(
+        [
+            "soffice", "--headless", "--norestore",
+            f"-env:UserInstallation=file://{profile}",
+            "--convert-to", "pdf", "--outdir", tmpdir, src,
+        ],
+        timeout=120,
+        env=dict(os.environ, HOME=tmpdir),
+    )
+    if rc != 0 or not os.path.exists(pdf):
+        return None
+    return _render_pdf_page(pdf, tmpdir)
+
+
+def _write_rendered_thumb(src, thumb, kind, Image, ImageOps):
+    """Thumbnail a non-image file by rendering it to an image first.
+
+    A video becomes one of its frames (saved JPEG — frames are photographic);
+    a PDF or office document becomes its first page (saved PNG, so rendered text
+    stays crisp). The intermediate image lives only for the duration of the
+    call; a file that cannot be rendered raises, and the caller skips it.
+    """
+    fmt = "JPEG" if kind == "video" else "PNG"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        if kind == "video":
+            page = _render_video_frame(src, tmpdir)
+        elif kind == "pdf":
+            page = _render_pdf_page(src, tmpdir)
+        else:
+            page = _render_doc_page(src, tmpdir)
+        if page is None:
+            raise RuntimeError(f"could not render a {kind} thumbnail")
+        _write_thumb(page, thumb, fmt, Image, ImageOps)
+
+
 def _reconcile_dir_thumbs(dirpath, filenames, Image, ImageOps):
     """Prune orphaned and (re)generate thumbnails for one directory's files.
 
@@ -174,7 +326,8 @@ def _reconcile_dir_thumbs(dirpath, filenames, Image, ImageOps):
     thumbnail whose source file is gone is pruned (this also clears any
     crash-leftover temp file), and the ``thumbs/`` directory is removed once
     empty. A thumbnail is regenerated only when missing or older than its
-    source. An unreadable or unsupported image is skipped, not fatal.
+    source. An unreadable, unsupported or unrenderable file is skipped, not
+    fatal — it simply keeps its type icon.
     """
     updated = pruned = 0
     thumbdir = os.path.join(dirpath, META_DIR, THUMB_DIR)
@@ -195,29 +348,35 @@ def _reconcile_dir_thumbs(dirpath, filenames, Image, ImageOps):
             pass
 
     for name in filenames:
-        fmt = _THUMB_FORMAT.get(os.path.splitext(name)[1].lower())
-        if fmt is None:
+        ext = os.path.splitext(name)[1].lower()
+        kind = _thumb_kind(ext)
+        if kind is None:
             continue
+        if kind != "image" and _tool(kind) is None:
+            continue  # that renderer is not installed; keep the type icon
         src = os.path.join(dirpath, name)
         thumb = os.path.join(thumbdir, name)
         if not _thumb_stale(src, thumb):
             continue
         try:
-            _write_thumb(src, thumb, fmt, Image, ImageOps)
+            if kind == "image":
+                _write_thumb(src, thumb, _THUMB_FORMAT[ext], Image, ImageOps)
+            else:
+                _write_rendered_thumb(src, thumb, kind, Image, ImageOps)
             updated += 1
-        except Exception:  # noqa: BLE001 - an unreadable/odd image must not
-            continue  # fail the whole run; it just keeps its type icon
+        except Exception:  # noqa: BLE001 - an unreadable/odd/unrenderable file
+            continue  # must not fail the whole run; it keeps its type icon
     return updated, pruned
 
 
 def _reconcile_thumbs(root, include_root=False):
-    """Generate/update image thumbnails under ``root``; prune the ones gone.
+    """Generate/update file thumbnails under ``root``; prune the ones gone.
 
     Returns ``(updated, pruned)``. With ``include_root`` False the root itself is
     skipped — the share root stays folders-only; a targeted refresh passes True
-    so the refreshed folder's own images are thumbnailed too. Orphan pruning is
-    needed here (unlike folder sizes): a thumbnail's source file can be deleted
-    while its directory lives on.
+    so the refreshed folder's own direct files are thumbnailed too. Orphan
+    pruning is needed here (unlike folder sizes): a thumbnail's source file can
+    be deleted while its directory lives on.
     """
     try:
         from PIL import Image, ImageOps
@@ -321,7 +480,7 @@ def _refresh(folder, share_root):
 
     ``folder`` must be a directory strictly inside ``share_root``. If it has no
     stored size it is rebuilt in full; otherwise its size is recomputed from its
-    direct files plus its children's stored sizes and only its own direct images
+    direct files plus its children's stored sizes and only its own direct files
     are thumbnailed — no child subtree is walked. Each ancestor up to (but not
     including) ``share_root`` is then recomputed the same cheap way, with
     ``folder``'s fresh size feeding the walk. The share root is never written.
@@ -391,7 +550,7 @@ def _refresh(folder, share_root):
 def main(argv):
     parser = argparse.ArgumentParser(
         prog=os.path.basename(argv[0]),
-        description="Keep precomputed folder sizes and image thumbnails current.",
+        description="Keep precomputed folder sizes and file thumbnails current.",
     )
     parser.add_argument(
         "share_root",

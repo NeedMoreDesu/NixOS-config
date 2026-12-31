@@ -20,6 +20,21 @@ let
   # different interpreters or scripts.
   folderMetadataPython = pkgs.python3.withPackages (ps: [ ps.pillow ]);
   folderMetadataScript = ./files/folder-metadata/folder_metadata.py;
+  # The reconciler shells out to external renderers for the non-image thumbnails
+  # the grid shows: ffmpeg (a video poster frame), pdftoppm from poppler (a
+  # PDF's first page) and LibreOffice headless (an office document, converted
+  # to PDF first). These ride on PATH only inside the wrapper below, so the
+  # tools reach the reconciler whether the timer runs it or the trigger spawns
+  # it — without putting them on the wsgidav server's own PATH.
+  folderMetadataTools = pkgs.lib.makeBinPath [
+    pkgs.ffmpeg
+    pkgs.poppler-utils
+    pkgs.libreoffice-still
+  ];
+  folderMetadataRun = pkgs.writeShellScript "folder-metadata-python" ''
+    export PATH="${folderMetadataTools}:$PATH"
+    exec ${folderMetadataPython}/bin/python3 "$@"
+  '';
 in
 {
   imports = [
@@ -307,29 +322,33 @@ in
       environment = {
         PYTHONPATH = "${mwDir}";
         # Where the metadata trigger (metadata_trigger.py) finds the reconciler
-        # to run for targeted --refresh: the same interpreter (with Pillow) and
-        # script the folder-metadata timer uses (hoisted to the top-level let so
-        # they cannot drift). The trigger is inert if these are unset.
-        FOLDER_METADATA_PYTHON = "${folderMetadataPython}/bin/python3";
+        # to run for targeted --refresh: the same wrapper the folder-metadata
+        # timer uses (hoisted to the top-level let so they cannot drift). The
+        # wrapper puts the thumbnail renderers (ffmpeg/pdftoppm/soffice) on
+        # PATH and then execs the Pillow interpreter, so the trigger's spawned
+        # reconciler can shell them out too. The trigger is inert if unset.
+        FOLDER_METADATA_PYTHON = "${folderMetadataRun}";
         FOLDER_METADATA_SCRIPT = "${folderMetadataScript}";
       };
     };
 
-  # Precomputed folder sizes and image thumbnails for the /data web listing.
+  # Precomputed folder sizes and file thumbnails for the /data web listing.
   # The listing shows a size for every entry; for directories that would mean
   # walking the whole subtree on every page view, so this oneshot does the walk
   # out of band and writes each directory's recursive size to
   # <dir>/.folder_metadata/size.json (a tiny JSON document the listing then
-  # reads with one small file read). It also generates the image thumbnails the
-  # grid view (?ui=grid) shows, into <dir>/.folder_metadata/thumbs/, and prunes
-  # any thumbnail whose source file has been deleted.
+  # reads with one small file read). It also generates the thumbnails the grid
+  # view (?ui=grid) shows — for images, videos, PDFs and office documents —
+  # into <dir>/.folder_metadata/thumbs/, and prunes any thumbnail whose source
+  # file has been deleted.
   #
   # Runs as boxxo — WebDAV and the activation scripts create every directory
   # under /data as boxxo, so boxxo can write metadata everywhere. Folder sizes
-  # are pure stdlib; thumbnails need Pillow, so the service runs the script
-  # under a Python that bundles it (imported lazily — sizes still work without
-  # it, the listing just falls back to type icons). No wsgidav import: this is
-  # not the server. Idempotent: unchanged sizes are not rewritten and a
+  # are pure stdlib; image thumbnails need Pillow, and video/PDF/document
+  # thumbnails additionally shell out to ffmpeg/pdftoppm/LibreOffice (each
+  # resolved on PATH and skipped when absent), so the service runs the script
+  # under the folderMetadataRun wrapper that bundles them. No wsgidav import:
+  # this is not the server. Idempotent: unchanged sizes are not rewritten and a
   # thumbnail is only regenerated when missing or older than its source, so the
   # timer can run often without churning the disk. The share root gets no
   # metadata (it stays folders-only); a directory's size metadata is deleted
@@ -348,7 +367,7 @@ in
   # FOLDER_METADATA_* environment on the wsgidav service), so sizes and
   # thumbnails fill in on the next change rather than up to 15 minutes later.
   systemd.services.folder-metadata = {
-    description = "folder sizes and image thumbnails for the /data web listing";
+    description = "folder sizes and file thumbnails for the /data web listing";
     wantedBy = [ "multi-user.target" ];
     # /data is a real mount (fileSystems."/data"); order after local filesystems
     # so the walk sees the share, not an empty mountpoint. The script also
@@ -359,8 +378,7 @@ in
       Type = "oneshot";
       User = "boxxo";
       Group = "users";
-      ExecStart =
-        "${folderMetadataPython}/bin/python3 ${folderMetadataScript} /data";
+      ExecStart = "${folderMetadataRun} ${folderMetadataScript} /data";
       # Same minimal hardening as the wsgidav service: the repo uses no other
       # sandboxing, and hardening must never be the thing that breaks it.
       NoNewPrivileges = true;
