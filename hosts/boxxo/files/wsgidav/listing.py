@@ -315,6 +315,7 @@ RICH_CSS = """
 .card.dir .cname{color:var(--dir)}
 .cmeta{color:var(--muted); font-size:.75rem; margin-top:.3rem;
   font-variant-numeric:tabular-nums}
+.cmeta .cdate,.cmeta .csize{display:block}
 .selhit{position:absolute; top:0; left:0; z-index:2; width:2.5rem;
   height:2.5rem; cursor:pointer}
 .card .sel{position:absolute; top:.5rem; left:.5rem;
@@ -2733,9 +2734,12 @@ class Listing:
                 f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
             )
             size_txt = human_size(e["size"])
-            meta = time_html
+            # Date and size on separate lines: joined with a middot they wrap to
+            # two ragged lines on a narrow card anyway, so give each its own
+            # line up front — aligned and predictable instead of wrapping.
+            meta = f'<span class="cdate">{time_html}</span>'
             if size_txt != "–":
-                meta = f"{time_html} · {size_txt}"
+                meta += f'<span class="csize">{size_txt}</span>'
             link_title = ' title="symlink"' if e["is_link"] else ""
             cards.append(
                 f'<div class="card {"dir" if is_dir else "file"}"'
