@@ -1236,7 +1236,7 @@ function create(){
   ok.disabled=true;cancel.disabled=true;
   fetch(base+encodeURIComponent(v),{method:'MKCOL'}).then(function(r){
     ok.disabled=false;cancel.disabled=false;
-    if(r.ok){window.refreshListing();return;}
+    if(r.ok){close();window.refreshListing();return;}
     close();
     setStatus(r.status===405?'a folder with that name already exists':
       (r.status===409?'that parent folder does not exist':'HTTP '+r.status));
