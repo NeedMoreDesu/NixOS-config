@@ -367,6 +367,11 @@ multi-select, and the operations below all act on that selection:
 - **Image thumbnails** from the reconciler's `thumbs/` (falling back to the
   type icon until one is generated), and a **sort bar** (name / size / date) in
   the toolbar — the same server-side, URL-driven control as the table view's.
+- **In-place refresh after an action.** An upload, move, copy, delete or new
+  folder no longer reloads the whole page. The view re-fetches its own URL and
+  replaces the listing in place, so the transfer tray — and the "Uploaded N
+  files" / "Moved N items" summary it just produced — stays on screen instead
+  of being wiped the instant the action finishes.
 
 Browsing, the `?hidden=1` toggle and the current sort are all carried in the
 URL, so any view is linkable and refresh-stable.
