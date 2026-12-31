@@ -101,6 +101,59 @@ ICON_UP = (
     '<path d="M5 12l7-7 7 7"/></svg>'
 )
 
+# UI chrome icons for the header toggles (view / hidden / theme). Same Feather
+# style as the file icons so they read as one family; stroke = currentColor so
+# they pick up the button colour and brighten on hover.
+ICON_GRID = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" '
+    'height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" '
+    'width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>'
+)
+ICON_LIST = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" '
+    'y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" '
+    'x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/>'
+    '<line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" '
+    'x2="3.01" y2="18"/></svg>'
+)
+ICON_EYE = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 '
+    '8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+)
+ICON_EYE_OFF = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 '
+    '10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 '
+    '9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 '
+    '1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+)
+# The theme toggle carries both icons; CSS shows the one matching the current
+# theme (see the #theme-toggle rules in the stylesheet), so no JS is needed to
+# swap it and it is correct before first paint.
+ICON_SUN = (
+    '<svg class="ic ic-sun" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/>'
+    '<line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>'
+    '<line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" '
+    'x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/>'
+    '<line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" '
+    'x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
+)
+ICON_MOON = (
+    '<svg class="ic ic-moon" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 '
+    '11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+)
+
 # File-type icons, chosen server-side from the filename extension (a MIME
 # lookup would need the provider's environ and a type table; the extension is
 # right here and dependency-free). Anything unrecognised falls back to the
@@ -232,6 +285,20 @@ header{
 .crumbs .cur{color:var(--fg); font-weight:600}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
+/* Header toggles: the view / hidden / theme switches are compact icons sitting
+   left of the identity, so the header stays one slim row. */
+.header-actions{display:flex; align-items:center; gap:.35rem}
+.iconbtn{display:inline-flex; align-items:center; justify-content:center;
+  color:var(--muted); background:none; border:none; cursor:pointer;
+  padding:.3rem; border-radius:6px}
+.iconbtn:hover{color:var(--accent)}
+.iconbtn .ic{opacity:1}
+/* The theme toggle shows the mode it will switch *to*: the sun while dark
+   (click for light), the moon while light. Pure CSS keyed off the same
+   data-theme the theme script sets, so it is correct before first paint. */
+#theme-toggle .ic{display:none}
+[data-theme="dark"] #theme-toggle .ic-sun{display:block}
+[data-theme="light"] #theme-toggle .ic-moon{display:block}
 table{width:100%; border-collapse:collapse; margin-top:.25rem}
 th{
   text-align:left; color:var(--muted); font-weight:600; font-size:.72rem;
@@ -346,8 +413,6 @@ GRID_CSS = """
 .toolbar button:disabled:hover{border-color:var(--border)}
 button.danger{color:#f85149}
 .toolbar button.danger:hover,.modalbtns button.danger:hover{border-color:#f85149}
-.viewlink{color:var(--muted); text-decoration:none}
-.viewlink:hover{color:var(--accent); text-decoration:underline}
 /* The grid view has no table headers, so the sort bar — which the table view
    hides on wide screens and shows only on mobile — is pinned into the toolbar
    here. Scoping under .toolbar lifts the base display:none without touching
@@ -482,10 +547,7 @@ JS_TOGGLE = """
 (function(){var b=document.getElementById('theme-toggle');if(!b)return;
 b.addEventListener('click',function(){var r=document.documentElement;
 var n=r.dataset.theme==='dark'?'light':'dark';r.dataset.theme=n;
-try{localStorage.setItem('theme',n);}catch(e){}
-b.textContent=n==='dark'?'light mode':'dark mode';});
-var t=document.documentElement.dataset.theme;
-b.textContent=t==='dark'?'light mode':'dark mode';})();
+try{localStorage.setItem('theme',n);}catch(e){}});})();
 """
 
 # Progressive enhancement: upgrade every server-rendered timestamp to the
@@ -2536,9 +2598,11 @@ class Listing:
         if is_grid:
             other_url = _abs(environ, path) + _url_with(qs, ui=None)
             other_label = "list view"
+            view_icon = ICON_LIST
         else:
             other_url = _abs(environ, path) + _url_with(qs, ui="grid")
             other_label = "grid view"
+            view_icon = ICON_GRID
 
         crumbs = [f'<a href="{nav("/")}">{escape(root_label)}</a>']
         for i, seg in enumerate(segments):
@@ -2802,7 +2866,7 @@ class Listing:
         else:
             toggle_url = _url_with(qs, hidden=hidden_val)
         toggle_label = "hide hidden" if show_hidden else "show hidden"
-        toggle = f'<a href="{base}{toggle_url}">{toggle_label}</a>'
+        hidden_icon = ICON_EYE_OFF if show_hidden else ICON_EYE
 
         body_class = "view-grid" if is_grid else "view-table"
         title = escape((script + path).rstrip("/") + "/")
@@ -2819,7 +2883,16 @@ class Listing:
             '<div class="wrap">\n'
             "<header>\n"
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
+            '<span class="header-actions">\n'
+            f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
+            f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
+            f'<a id="hidden-toggle" class="iconbtn" href="{base}{toggle_url}"'
+            f' title="{toggle_label}" aria-label="{toggle_label}">{hidden_icon}</a>\n'
+            '<button id="theme-toggle" class="iconbtn" type="button"'
+            ' title="toggle colour theme"'
+            f' aria-label="toggle colour theme">{ICON_SUN}{ICON_MOON}</button>\n'
             f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
+            "</span>\n"
             "</header>\n"
             '<div class="toolbar toolbar-top">\n'
             '<span class="status" id="status"></span>\n'
@@ -2830,7 +2903,6 @@ class Listing:
             ' is selected">download</button>\n'
             f"{upload_html}"
             f"{mkdir_html}"
-            f'<a class="viewlink" href="{other_url}">{other_label}</a>\n'
             "</div>\n"
             '<div class="toolbar">\n'
             '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
@@ -2843,8 +2915,6 @@ class Listing:
             + entries_html
             + "<footer>\n"
             f'<span class="count">{count_txt}</span>\n'
-            f"{toggle}\n"
-            '<button id="theme-toggle" type="button">light mode</button>\n'
             "</footer>\n"
             "</div>\n"
             f"{upload_ui}"
