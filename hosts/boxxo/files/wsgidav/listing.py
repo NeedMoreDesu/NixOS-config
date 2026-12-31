@@ -332,6 +332,18 @@ button.danger{color:#f85149}
 .toolbar button.danger:hover,.modalbtns button.danger:hover{border-color:#f85149}
 .viewlink{color:var(--muted); text-decoration:none}
 .viewlink:hover{color:var(--accent); text-decoration:underline}
+/* The rich view has no table headers, so the sort bar — which the table view
+   hides on wide screens and shows only on mobile — is pinned into the toolbar
+   here. Scoping under .toolbar lifts the base display:none without touching
+   the table view. */
+.toolbar .sortbar{display:flex; flex-wrap:wrap; align-items:center;
+  gap:.3rem .9rem}
+.toolbar .sortbar .lbl{text-transform:uppercase; letter-spacing:.05em;
+  color:var(--muted)}
+.toolbar .sortbar a{color:var(--muted); text-decoration:none;
+  white-space:nowrap}
+.toolbar .sortbar a:hover{color:var(--accent)}
+.toolbar .sortbar a.active{color:var(--fg); font-weight:600}
 .empty{grid-column:1/-1; padding:2.5rem 1rem; text-align:center;
   color:var(--muted); font-style:italic}
 .modal{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20;
@@ -687,6 +699,40 @@ def _url_with(qs, **updates):
         else:
             merged[key] = val
     return ("?" + urlencode(merged)) if merged else ""
+
+
+def _sortbar_link(qs, sort_key, desc, column, label):
+    """One link of the compact sort bar (shared by both views).
+
+    The active column shows its direction and flips on a click; an inactive
+    column switches to that column's default direction. The rest of the query
+    string — notably ``ui=rich`` — rides along via ``_url_with``.
+    """
+    if sort_key == column:
+        href = _url_with(qs, dir="asc" if desc else "desc")
+        arrow = " \u2193" if desc else " \u2191"
+        cls = ' class="active"'
+    else:
+        href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
+        arrow = ""
+        cls = ""
+    return f'<a href="{href}"{cls}>{label}{arrow}</a>'
+
+
+def _sortbar_nav(qs, sort_key, desc):
+    """The compact name/size/date sort bar, as a ``<nav>``.
+
+    Shared by the table view (its only sort control on narrow screens) and the
+    rich toolbar (its only sort control, since the grid has no table headers).
+    """
+    return (
+        '<nav class="sortbar" aria-label="sort">'
+        '<span class="lbl">sort</span>'
+        + _sortbar_link(qs, sort_key, desc, "name", "name")
+        + _sortbar_link(qs, sort_key, desc, "size", "size")
+        + _sortbar_link(qs, sort_key, desc, "date", "date")
+        + "</nav>"
+    )
 
 
 def human_size(num):
@@ -1128,26 +1174,10 @@ class Listing:
         # Mobile sort bar: the Size/Modified <th>s that carry the sort links are
         # hidden on narrow screens (and the whole <thead> with them), so a phone
         # would otherwise be able to sort by Name only. This compact bar offers
-        # all three columns and is the sole sort control on mobile.
-        def sortbar_link(column, label):
-            if sort_key == column:
-                href = _url_with(qs, dir="asc" if desc else "desc")
-                arrow = " ↓" if desc else " ↑"
-                cls = ' class="active"'
-            else:
-                href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
-                arrow = ""
-                cls = ""
-            return f'<a href="{href}"{cls}>{label}{arrow}</a>'
-
-        sortbar = (
-            '<nav class="sortbar" aria-label="sort">'
-            '<span class="lbl">sort</span>'
-            + sortbar_link("name", "name")
-            + sortbar_link("size", "size")
-            + sortbar_link("date", "date")
-            + "</nav>"
-        )
+        # all three columns and is the sole sort control on mobile; the rich
+        # toolbar reuses the same bar (the grid has no table headers to hang
+        # sort links on).
+        sortbar = _sortbar_nav(qs, sort_key, desc)
 
         title = escape((script + path).rstrip("/") + "/")
         return (
@@ -1229,6 +1259,10 @@ class Listing:
         # "list view" drops back to the minimal listing: same path and state,
         # minus ui=rich.
         simple_url = _abs(environ, path) + _url_with(qs, ui=None)
+
+        # The grid has no table headers, so sorting lives in the toolbar via the
+        # same compact bar the table view shows on narrow screens.
+        sortbar = _sortbar_nav(qs, sort_key, desc)
 
         # Upload is offered only where a PUT would actually be allowed: the
         # current folder must resolve to read-write. The share root (no rule
@@ -1355,6 +1389,7 @@ class Listing:
             '<label><input type="checkbox" id="selall"> all</label>\n'
             '<span class="selcount" id="selcount"></span>\n'
             '<span class="status" id="status"></span>\n'
+            f"{sortbar}\n"
             '<span class="spacer"></span>\n'
             f"{upload_html}"
             '<button type="button" id="btn-delete" class="danger"'
