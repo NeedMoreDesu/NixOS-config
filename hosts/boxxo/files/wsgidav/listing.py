@@ -397,6 +397,8 @@ button.danger{color:#f85149}
 .trayhead button:hover{border-color:var(--accent)}
 .traylist{display:flex; flex-direction:column; gap:.5rem; max-height:16rem;
   overflow-y:auto}
+.traysum{font-weight:600; color:var(--fg); border-top:1px solid var(--border);
+  padding-top:.4rem; margin-top:.1rem}
 .uprow{display:flex; flex-direction:column; gap:.25rem}
 .uptop{display:flex; justify-content:space-between; align-items:baseline;
   gap:.5rem}
@@ -535,7 +537,6 @@ JS_UPLOAD = """
 var base=document.body.getAttribute('data-upload-url');
 var dropzone=document.getElementById('dropzone');
 var tray=document.getElementById('tray');
-var traytitle=document.getElementById('traytitle');
 var traylist=document.getElementById('traylist');
 var trayclose=document.getElementById('trayclose');
 var btn=document.getElementById('btn-upload');
@@ -569,6 +570,10 @@ function makeRow(name){
   traylist.appendChild(el);
   return{fill:fill,st:st,el:el};
 }
+function sumRow(text){
+  var el=document.createElement('div');el.className='traysum';
+  el.textContent=text;traylist.appendChild(el);
+}
 function failMsg(s){
   if(s===403)return'not allowed';
   if(s===409)return'folder missing';
@@ -597,10 +602,9 @@ function put(name,file,r){
 function handleFiles(files){
   files=(files||[]).filter(function(f){return f;});
   if(!files.length||uploading)return;
-  uploading=true;tray.hidden=false;traylist.textContent='';
+  uploading=true;tray.hidden=false;
   var items=files.map(function(f){return{f:f,r:makeRow(f.name)};});
   var ok=0,fail=0;
-  traytitle.textContent='Uploading '+files.length+' file'+(files.length===1?'':'s')+'...';
   var chain=Promise.resolve();
   items.forEach(function(it){
     chain=chain.then(function(){
@@ -610,8 +614,8 @@ function handleFiles(files){
   });
   chain.then(function(){
     uploading=false;
-    if(fail){traytitle.textContent=ok+' uploaded, '+fail+' failed';}
-    else{traytitle.textContent='Uploaded '+ok+' file'+(ok===1?'':'s');
+    if(fail){sumRow(ok+' uploaded, '+fail+' failed');}
+    else{sumRow('Uploaded '+ok+' file'+(ok===1?'':'s'));
       setTimeout(function(){window.location.reload();},600);}
   });
 }
@@ -629,7 +633,8 @@ btn.addEventListener('click',function(){picker.click();});
 picker.addEventListener('change',function(){
   if(picker.files&&picker.files.length)handleFiles([].slice.call(picker.files));
   picker.value='';});
-trayclose.addEventListener('click',function(){tray.hidden=true;});
+trayclose.addEventListener('click',function(){
+  traylist.textContent='';tray.hidden=true;});
 })();
 """
 
@@ -658,7 +663,6 @@ var mcancel=document.getElementById('move-cancel');
 var pathEl=document.getElementById('picker-path');
 var listEl=document.getElementById('picker-list');
 var tray=document.getElementById('tray');
-var traytitle=document.getElementById('traytitle');
 var traylist=document.getElementById('traylist');
 if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
@@ -737,6 +741,10 @@ function makeRow(name){
   traylist.appendChild(el);
   return{st:st,el:el};
 }
+function sumRow(text){
+  var el=document.createElement('div');el.className='traysum';
+  el.textContent=text;traylist.appendChild(el);
+}
 function failMsg(s){
   if(s===403)return'not allowed';
   if(s===404)return'not found';
@@ -778,9 +786,7 @@ function start(){
   if(!sel.length){closeModal();return;}
   var destPath=stripSlash(cur);
   busy=true;mok.disabled=true;mcancel.disabled=true;closeModal();
-  tray.hidden=false;traylist.textContent='';
-  traytitle.textContent=(mode==='move'?'Moving ':'Copying ')+sel.length+
-    ' item'+(sel.length===1?'':'s')+'...';
+  tray.hidden=false;
   var verb=mode.toUpperCase();
   var ok=0,fail=0;
   var chain=Promise.resolve();
@@ -796,9 +802,9 @@ function start(){
   chain.then(function(){
     busy=false;mok.disabled=false;mcancel.disabled=false;
     if(fail){
-      traytitle.textContent=ok+' '+(mode==='move'?'moved':'copied')+', '+fail+' failed';
+      sumRow(ok+' '+(mode==='move'?'moved':'copied')+', '+fail+' failed');
     }else{
-      traytitle.textContent=(mode==='move'?'Moved ':'Copied ')+ok+' item'+(ok===1?'':'s');
+      sumRow((mode==='move'?'Moved ':'Copied ')+ok+' item'+(ok===1?'':'s'));
       setTimeout(function(){window.location.reload();},600);
     }
   });
@@ -1860,7 +1866,7 @@ class Listing:
                 '<div class="dropbox">Drop files to upload to<br>'
                 f"<b>{path_label}</b></div></div>\n"
                 '<div class="tray" id="tray" hidden>'
-                '<div class="trayhead"><span id="traytitle"></span>'
+                '<div class="trayhead"><span id="traytitle">transfers</span>'
                 '<button type="button" id="trayclose" '
                 'aria-label="close">&times;</button></div>'
                 '<div class="traylist" id="traylist"></div></div>\n'
