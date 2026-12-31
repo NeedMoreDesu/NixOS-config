@@ -59,6 +59,7 @@ from datetime import datetime, timezone
 from html import escape
 from urllib.parse import quote, parse_qs, unquote, urlencode
 
+import metadata_trigger  # beside this file; deduped queue + worker for --refresh
 from tailscale_identity import resolve_permission
 
 logger = logging.getLogger("wsgidav.listing")
@@ -680,6 +681,11 @@ class Listing:
             )
             return [b""]
 
+        # Trigger 2: if this folder has no precomputed metadata yet, queue a
+        # targeted refresh so the *next* view shows real sizes/thumbnails.
+        # The current render is unaffected (fire-and-forget); see the helper.
+        self._maybe_refresh_browsed(provider, path)
+
         qs = environ.get("QUERY_STRING") or ""
         show_hidden = _query_flag(qs, "hidden")
         # ?ui=rich opts into the grid view; anything else is the minimal
@@ -695,6 +701,30 @@ class Listing:
         if method == "HEAD":
             return []
         return [body]
+
+    def _maybe_refresh_browsed(self, provider, path):
+        """Trigger 2: queue a targeted metadata refresh for the folder being
+        browsed when it has no precomputed metadata yet.
+
+        A folder that has never been reconciled — just created, or one whose
+        ``.folder_metadata/`` is absent — would otherwise show ``–`` sizes and
+        type icons instead of thumbnails until the 15-min timer runs. Firing
+        here, server-side at render, means the *next* view of the folder is
+        complete while the current one degrades gracefully (the placeholder,
+        never a wrong number). Fire-and-forget: the render is not waited on,
+        and metadata_trigger dedupes so repeated views of a folder that is
+        still pending do not pile up. The share root is folders-only and is
+        never queued.
+        """
+        fs_root = getattr(provider, "root_folder_path", "") or ""
+        if not fs_root:
+            return
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        if not segments:
+            return
+        if os.path.isdir(os.path.join(fs_root, *segments, ".folder_metadata")):
+            return  # already reconciled
+        metadata_trigger.maybe_recalc(os.path.join(fs_root, *segments))
 
     # -- PROPFIND filtering -------------------------------------------------
     def _handle_propfind(self, environ, start_response):
