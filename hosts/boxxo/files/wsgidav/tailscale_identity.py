@@ -74,6 +74,39 @@ DEFAULT_TTL = 2.0  # seconds between re-reads of settings.json / ip-map.json
 DEFAULT_LOG_PATH = "/home/boxxo/logs/webdav/webdav.log"
 
 
+def is_download_request(environ):
+    """True when this request carries the bulk-zip download marker.
+
+    A bulk download is a *read* that ships its (potentially large) selection
+    list in the POST body instead of the URL, so it is signalled by a
+    ``download`` query parameter on a POST. The gate (which must classify it
+    as a read, not a write) and the listing middleware (which streams the zip)
+    both key off this one predicate, so they can never disagree about what a
+    download is.
+    """
+    qs = environ.get("QUERY_STRING") or ""
+    if not qs:
+        return False
+    try:
+        return "download" in urllib.parse.parse_qs(qs, keep_blank_values=True)
+    except ValueError:
+        return False
+
+
+def is_read_request(environ, method):
+    """Does this request count as a read — no write privilege needed, never
+    audited?
+
+    A request is a read when its verb is a read verb, or when it is a POST
+    carrying the download marker: a zip download only reads files and changes
+    nothing, so it must be gated (and audited) as the read it is, not as the
+    mutation its verb suggests.
+    """
+    if method in READ_VERBS:
+        return True
+    return method == "POST" and is_download_request(environ)
+
+
 def _canonical_ip(ip):
     """Canonicalise an IPv4/IPv6 literal so map keys and REMOTE_ADDR match
     however each side spelled it (``fd7a:...::1`` vs the fully expanded form,
@@ -235,8 +268,9 @@ class TailscaleIdentity:
         segments = [seg for seg in path.split("/") if seg and seg != "."]
 
         if not segments:
-            # Share root: listable, not writable.
-            if method not in READ_VERBS:
+            # Share root: listable, not writable — except a zip download, which
+            # is a read (see is_read_request).
+            if not is_read_request(environ, method):
                 return self._deny(
                     environ, start_response, who, "share root is not writable", login
                 )
@@ -248,7 +282,7 @@ class TailscaleIdentity:
                 environ, start_response, who, f"no privilege for /{segments[0]}", login
             )
 
-        if method not in READ_VERBS:  # a write
+        if not is_read_request(environ, method):  # a write
             if perm != "rw":
                 return self._deny(
                     environ, start_response, who, f"/{prefix} is read-only", login
@@ -340,7 +374,7 @@ class TailscaleIdentity:
         environ["wsgidav.auth.permissions"] = tuple(perms)
 
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
-        if method in READ_VERBS:
+        if is_read_request(environ, method):
             # A read: never audited ("don't log that the user saw something").
             return self.next_app(environ, start_response)
 
@@ -425,7 +459,7 @@ class TailscaleIdentity:
             who,
             reason,
         )
-        if method not in READ_VERBS:
+        if not is_read_request(environ, method):
             # A denied *write* is audited (reads are not): this is the record of
             # someone trying to change something they may not touch.
             self._audit.write(

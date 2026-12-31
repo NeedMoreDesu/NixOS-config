@@ -54,13 +54,15 @@ needs the class to be importable and honour the
 import json
 import logging
 import os
+import struct
 import xml.etree.ElementTree as ET
+import zlib
 from datetime import datetime, timezone
 from html import escape
 from urllib.parse import quote, parse_qs, unquote, urlencode
 
 import metadata_trigger  # beside this file; deduped queue + worker for --refresh
-from tailscale_identity import resolve_permission
+from tailscale_identity import resolve_permission, is_download_request
 
 logger = logging.getLogger("wsgidav.listing")
 
@@ -451,6 +453,7 @@ var count=document.getElementById('selcount');
 var delbtn=document.getElementById('btn-delete');
 var movebtn=document.getElementById('btn-move');
 var copybtn=document.getElementById('btn-copy');
+var dlbtn=document.getElementById('btn-download');
 var modal=document.getElementById('modal-delete');
 var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
@@ -464,6 +467,7 @@ function refresh(){
   delbtn.disabled=!n;
   if(movebtn)movebtn.disabled=!n;
   if(copybtn)copybtn.disabled=!n;
+  if(dlbtn)dlbtn.textContent=n?('download ('+n+')'):'download';
   var all=cards.length>0&&n===cards.length;
   selall.checked=all;selall.indeterminate=n>0&&!all;
 }
@@ -724,6 +728,35 @@ function start(){
 """
 
 
+# Bulk ZIP download: the button POSTs the current selection (one filename per
+# form field) to the folder being viewed with a `download` marker, and lets the
+# browser stream the archive straight to disk — no JS buffering, so even a
+# multi-gigabyte selection downloads without eating memory. With nothing
+# selected the body is empty and the server zips the whole folder.
+JS_DOWNLOAD = """
+(function(){
+var btn=document.getElementById('btn-download');if(!btn)return;
+var grid=document.getElementById('grid');if(!grid)return;
+btn.addEventListener('click',function(){
+  var cards=[].slice.call(grid.querySelectorAll('.card[data-name]'));
+  var names=cards.filter(function(c){return c.querySelector('.sel').checked;})
+                .map(function(c){return c.getAttribute('data-name');});
+  var form=document.createElement('form');
+  form.method='POST';
+  form.action=window.location.pathname+'?download=1';
+  names.forEach(function(n){
+    var inp=document.createElement('input');
+    inp.type='hidden';inp.name='items';inp.value=n;
+    form.appendChild(inp);
+  });
+  document.body.appendChild(form);
+  form.submit();
+  setTimeout(function(){form.remove();},1000);
+});
+})();
+"""
+
+
 def _abs(environ, rel):
     """Absolute, server-relative URL for a share-relative path (percent-quoted).
 
@@ -949,6 +982,222 @@ def _time_attrs(epoch):
     return iso, fb
 
 
+# -- Streaming ZIP download --------------------------------------------------
+#
+# A bulk download is assembled on the fly and streamed straight to the client:
+# no temp file (PrivateTmp makes /tmp a RAM-backed tmpfs, so a temp zip would
+# buffer the whole archive in memory) and no RAM ceiling (file data is read and
+# deflated in 64 KiB chunks). wsgidav has no archive support, and Python's
+# zipfile needs a seekable stream an HTTP response is not, so the archive is
+# written by hand: a local header per file, a data descriptor after each file's
+# compressed bytes (flag bit 3 lets the header go out before the CRC/size are
+# known), and a central directory + end record at the very end. Only the central
+# directory (headers, never file data) is held in memory.
+
+_LOCAL_SIG = 0x04034B50
+_CD_SIG = 0x02014B50
+_EOCD_SIG = 0x06054B50
+_DD_SIG = 0x08074B50
+_FLAG_DD = 0x0008  # a data descriptor follows each file's compressed data
+_FLAG_UTF8 = 0x0800  # filenames are UTF-8
+_ZIP_CHUNK = 65536
+_ZIP_LEVEL = 6
+# Directories that hold derived data, never user files: never zipped.
+_ZIP_SKIP_DIRS = frozenset({".folder_metadata"})
+
+
+def _zip_dos_dt(epoch):
+    """(dos_time, dos_date) for a ZIP entry's timestamps.
+
+    DOS timestamps start at 1980; anything earlier (or unparsable) becomes
+    1980-01-01, which is what zipfile itself writes for a zero mtime.
+    """
+    if not epoch:
+        return 0, 0x21
+    try:
+        dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return 0, 0x21
+    if dt.year < 1980:
+        return 0, 0x21
+    dos_time = (dt.hour << 11) | (dt.minute << 5) | (dt.second // 2)
+    dos_date = ((dt.year - 1980) << 9) | (dt.month << 5) | dt.day
+    return dos_time, dos_date
+
+
+def _collect_zip_entries(world_writable, folders, segments, fs_root, selection):
+    """Files to put in the download zip, as {name, path, mtime} dicts.
+
+    Mirrors the listing's permission filter exactly: a child is included only
+    when ``resolve_permission`` returns a permission for it — the same call the
+    listing and the gate make — so the archive can never contain a file the
+    viewer would be 403'd on. ``.folder_metadata`` (derived data) and symlinks
+    are always skipped: the DAV layer refuses to follow symlinks, so the zip
+    must not either.
+
+    ``selection`` is None (zip everything readable under ``segments``,
+    recursively) or a list of names inside ``segments`` (each a file, or a
+    folder to recurse into). Selection names come from the client, so they are
+    sanitised: anything that is not a plain filename (a separator, "..", a NUL)
+    is dropped, which also rules out traversal out of the share.
+    """
+    files = []
+    disk_root = os.path.join(fs_root, *segments)
+
+    def add(disk_dir, prefix, segs):
+        try:
+            names = sorted(os.listdir(disk_dir))
+        except OSError:
+            return
+        for name in names:
+            if name in _ZIP_SKIP_DIRS:
+                continue
+            child_segs = segs + [name]
+            perm, _ = resolve_permission(world_writable, folders, child_segs)
+            if perm is None:
+                continue  # would 403 -> do not include (and do not leak)
+            disk_path = os.path.join(disk_dir, name)
+            if os.path.islink(disk_path):
+                continue  # the DAV layer will not follow it; neither do we
+            if os.path.isdir(disk_path):
+                add(disk_path, prefix + name + "/", child_segs)
+            elif os.path.isfile(disk_path):
+                try:
+                    mtime = os.path.getmtime(disk_path)
+                except OSError:
+                    mtime = 0
+                files.append(
+                    {"name": prefix + name, "path": disk_path, "mtime": mtime}
+                )
+
+    if selection is None:
+        add(disk_root, "", list(segments))
+        return files
+
+    for name in selection:
+        # Sanitise: a plain filename only (no traversal, no NUL, no separator).
+        if (
+            not name
+            or "\x00" in name
+            or "/" in name
+            or "\\" in name
+            or name in (".", "..")
+            or name in _ZIP_SKIP_DIRS
+        ):
+            continue
+        child_segs = segments + [name]
+        perm, _ = resolve_permission(world_writable, folders, child_segs)
+        if perm is None:
+            continue
+        disk_path = os.path.join(disk_root, name)
+        if os.path.islink(disk_path):
+            continue
+        if os.path.isdir(disk_path):
+            add(disk_path, name + "/", child_segs)
+        elif os.path.isfile(disk_path):
+            try:
+                mtime = os.path.getmtime(disk_path)
+            except OSError:
+                mtime = 0
+            files.append({"name": name, "path": disk_path, "mtime": mtime})
+    files.sort(key=lambda f: f["name"].lower())
+    return files
+
+
+def _zip_filename(segments):
+    """A safe ASCII archive name for the current folder (e.g. "mika.zip")."""
+    base = segments[-1] if segments else "download"
+    safe = "".join(
+        c if (c.isascii() and (c.isalnum() or c in "-_..")) else "_" for c in base
+    ).strip("._")
+    return (safe or "download") + ".zip"
+
+
+def _stream_zip(file_entries):
+    """Yield the bytes of a ZIP archive built from *file_entries*, streaming.
+
+    Each entry is a ``{name, path, mtime}`` dict. File data is read and deflated
+    in ``_ZIP_CHUNK`` pieces and yielded immediately, so memory stays flat no
+    matter how large the archive is; only the central directory is buffered (and
+    it holds headers, not data). A file that vanishes between collection and
+    reading is skipped cleanly rather than corrupting the stream.
+    """
+    central = bytearray()
+    offset = 0
+    n = 0
+    for ent in file_entries:
+        try:
+            fh = open(ent["path"], "rb")
+        except OSError:
+            continue  # source vanished; skip it without corrupting the archive
+        name = ent["name"].encode("utf-8")
+        dos_t, dos_d = _zip_dos_dt(ent.get("mtime"))
+        co = zlib.compressobj(_ZIP_LEVEL, zlib.DEFLATED, -zlib.MAX_WBITS)
+        local = struct.pack(
+            "<IHHHHHIIIHH",
+            _LOCAL_SIG,
+            20,
+            _FLAG_DD | _FLAG_UTF8,
+            8,
+            dos_t,
+            dos_d,
+            0,
+            0,
+            0,
+            len(name),
+            0,
+        )
+        yield local
+        yield name
+        crc = 0
+        usize = 0
+        csize = 0
+        with fh:
+            while True:
+                chunk = fh.read(_ZIP_CHUNK)
+                if not chunk:
+                    break
+                crc = zlib.crc32(chunk, crc)
+                usize += len(chunk)
+                comp = co.compress(chunk)
+                if comp:
+                    csize += len(comp)
+                    yield comp
+        comp = co.flush()  # finalise the deflate stream (reaches EOF)
+        if comp:
+            csize += len(comp)
+            yield comp
+        crc &= 0xFFFFFFFF
+        yield struct.pack("<IIII", _DD_SIG, crc, csize, usize)
+        central += struct.pack(
+            "<IHHHHHHIIIHHHHHII",
+            _CD_SIG,
+            20,
+            20,
+            _FLAG_UTF8,
+            8,
+            dos_t,
+            dos_d,
+            crc,
+            csize,
+            usize,
+            len(name),
+            0,
+            0,
+            0,
+            0,
+            0,
+            offset,
+        )
+        central += name  # a CD record is the 46-byte header FOLLOWED by the name
+        offset += len(local) + len(name) + csize + 16
+        n += 1
+
+    cd = bytes(central)
+    yield cd
+    yield struct.pack("<IHHHHIIH", _EOCD_SIG, 0, 0, n, n, len(cd), offset, 0)
+
+
 class Listing:
     """WSGI middleware: render a permission-aware HTML directory listing."""
 
@@ -964,6 +1213,11 @@ class Listing:
     # -- request handling --------------------------------------------------
     def __call__(self, environ, start_response):
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        # A POST carrying the download marker is a bulk zip download: stream it.
+        # It is a *read* (the gate has already classified it as one and attached
+        # the viewer's identity); every file is re-checked as it is collected.
+        if method == "POST" and is_download_request(environ):
+            return self._handle_download(environ, start_response)
         if method == "PROPFIND":
             return self._handle_propfind(environ, start_response)
         if method not in ("GET", "HEAD"):
@@ -1016,6 +1270,69 @@ class Listing:
         if method == "HEAD":
             return []
         return [body]
+
+    def _parse_selection(self, environ):
+        """The selection from the POST body, or None for "the whole folder".
+
+        The JS posts a form (application/x-www-form-urlencoded) carrying one
+        "items" field per selected filename. An empty body (or a missing /
+        oversized Content-Length) means "no selection" -> zip the whole folder.
+        A selection is a list of short names, so it is read whole with a generous
+        cap; a body larger than the cap is treated as "whole folder" rather than
+        buffered without bound.
+        """
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 16 * 1024 * 1024:
+            return None
+        stream = environ.get("wsgi.input")
+        if stream is None:
+            return None
+        try:
+            raw = stream.read(length)
+        except Exception:  # noqa: BLE001 - a broken body degrades to whole folder
+            return None
+        body = raw.decode("utf-8", "replace")
+        ctype = (environ.get("CONTENT_TYPE") or "").lower()
+        if "x-www-form-urlencoded" in ctype:
+            names = parse_qs(body, keep_blank_values=True).get("items", [])
+        else:
+            names = body.splitlines()
+        names = [n.strip() for n in names]
+        return [n for n in names if n] or None
+
+    def _handle_download(self, environ, start_response):
+        """Stream a ZIP of the current folder (or the POSTed selection).
+
+        This is a read: the gate has already classified it as one (see
+        ``is_read_request``) and handed us the request with the viewer's identity
+        attached. Every file is re-checked with ``resolve_permission`` as it is
+        collected, so the archive can never leak a file the viewer could not open
+        in the listing.
+        """
+        identity = environ.get("tailscale.identity") or {}
+        folders = identity.get("folders") or GUEST_FOLDERS
+        path = environ.get("PATH_INFO") or ""
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        provider = environ.get("wsgidav.provider")
+        fs_root = getattr(provider, "root_folder_path", "") if provider else ""
+        selection = self._parse_selection(environ)
+        files = []
+        if fs_root:
+            files = _collect_zip_entries(
+                self._world_writable, folders, segments, fs_root, selection
+            )
+        zip_name = _zip_filename(segments)
+        headers = [
+            ("Content-Type", "application/zip"),
+            ("Content-Disposition", f'attachment; filename="{zip_name}"'),
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+        ]
+        start_response("200 OK", headers)
+        return _stream_zip(files)
 
     def _maybe_refresh_browsed(self, provider, path):
         """Trigger 2: queue a targeted metadata refresh for the folder being
@@ -1538,6 +1855,9 @@ class Listing:
             '<span class="status" id="status"></span>\n'
             f"{sortbar}\n"
             '<span class="spacer"></span>\n'
+            '<button type="button" id="btn-download"'
+            ' title="download the selection, or the whole folder if nothing'
+            ' is selected">download</button>\n'
             f"{upload_html}"
             f"{movecopy_html}"
             '<button type="button" id="btn-delete" class="danger"'
@@ -1565,6 +1885,7 @@ class Listing:
             "</div>\n</div>\n</div>\n"
             f"{upload_js}"
             f"<script>{JS_RICH}</script>\n"
+            f"<script>{JS_DOWNLOAD}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
             "</body>\n</html>\n"
