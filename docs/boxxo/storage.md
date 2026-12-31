@@ -267,15 +267,32 @@ protocol were kept.
 - **Type icons**: a small inline SVG per entry, picked server-side from the file
   extension (folder, image, video, audio, archive, code, text, …).
 - **Folder sizes are precomputed, not walked per view.** A `folder-metadata`
-  systemd oneshot (timer: every 15 min) walks `/data` bottom-up and writes each
-  directory's recursive size — the sum of its regular-file bytes plus its child
-  folders' already-computed sizes — to `<dir>/.folder_metadata/size.json`. The
-  listing reads that file straight off disk: it runs as the server user, not
-  over WebDAV, so the `.folder_metadata` 403 that other viewers hit never
-  applies here. The reconciler is idempotent (an unchanged size is not
-  rewritten), writes nothing at the share root (it stays folders-only), and
-  needs no orphan cleanup because each `.folder_metadata/` lives *inside* the
-  directory it describes — delete the directory and its metadata goes with it.
+  reconciler writes each directory's recursive size — the sum of its
+  regular-file bytes plus its child folders' already-computed sizes — and an
+  image thumbnail for each picture it finds, to `<dir>/.folder_metadata/`
+  (`size.json` and `thumbs/`). The listing reads those straight off disk: it
+  runs as the server user, not over WebDAV, so the `.folder_metadata` 403 that
+  other viewers hit never applies here. The reconciler is idempotent (an
+  unchanged size is not rewritten), writes nothing at the share root (it stays
+  folders-only), and needs no orphan cleanup for sizes because each
+  `.folder_metadata/` lives *inside* the directory it describes — delete the
+  directory and its metadata goes with it (thumbnails of deleted files are
+  pruned on the next pass).
+- **Metadata updates are event-driven; the timer is only a safety net.** Two
+  server-side triggers feed a deduped in-process queue that a single worker
+  drains by running the reconciler in a targeted `--refresh <folder>` mode:
+  recompute that folder and walk *up* its ancestors, but never re-walk sibling
+  subtrees and never write the share root. The first trigger fires in the
+  permission gate after a successful `PUT`/`DELETE`/`MKCOL`/`MOVE`/`COPY`,
+  queueing the folder whose size or thumbnails the mutation could have changed
+  (the containing folder for file ops, the created folder for `MKCOL`, both
+  sides for `MOVE`/`COPY`). The second fires when a folder is *browsed* and its
+  `.folder_metadata/` is absent — a folder created moments ago, say — so the
+  current page still shows its `–`/type-icon placeholders but the next view is
+  complete. Both are fire-and-forget: they add no latency to a WebDAV response
+  or a page render, and there is no client-side polling. The 15-min
+  `folder-metadata` timer remains as a full-walk backstop that repairs anything
+  the event path missed and populates the whole share on first boot.
 - **Quiet by default**: dot-files are hidden, revealed by a `?hidden=1` link
   (server-rendered, zero JS); entries you have no right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
