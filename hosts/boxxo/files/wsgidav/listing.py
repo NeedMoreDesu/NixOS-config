@@ -501,6 +501,12 @@ delok.addEventListener('click',function(){
     window.location.reload();
   });});
 refresh();
+// Browsers restore checkbox state on reload/back-navigate; the selection must
+// not survive an action, so force it empty whenever the page is shown.
+window.addEventListener('pageshow',function(){
+  cards.forEach(function(c){c.querySelector('.sel').checked=false;});
+  refresh();
+});
 })();
 """
 
