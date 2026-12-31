@@ -354,6 +354,13 @@ button.danger{color:#f85149}
 .modalbox p{margin:.25rem 0}
 .modalbox .warn{color:#f85149; font-size:.85rem}
 .modalbtns{display:flex; justify-content:flex-end; gap:.5rem; margin-top:1.1rem}
+.modalbox .hint{color:var(--muted); font-size:.85rem}
+.modalbox code{background:var(--surface); border:1px solid var(--border);
+  border-radius:.25rem; padding:0 .3rem; font-size:.85em}
+.modalbox input[type="text"]{font:inherit; width:100%; box-sizing:border-box;
+  margin:.3rem 0; padding:.4rem .6rem; border:1px solid var(--border);
+  border-radius:.375rem; background:var(--bg); color:var(--fg)}
+.modalbox input[type="text"]:focus{outline:none; border-color:var(--accent)}
 .dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; pointer-events:none}
 .dropzone[hidden]{display:none}
@@ -442,6 +449,8 @@ var cards=[].slice.call(grid.querySelectorAll('.card[data-name]'));
 var selall=document.getElementById('selall');
 var count=document.getElementById('selcount');
 var delbtn=document.getElementById('btn-delete');
+var movebtn=document.getElementById('btn-move');
+var copybtn=document.getElementById('btn-copy');
 var modal=document.getElementById('modal-delete');
 var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
@@ -453,6 +462,8 @@ function refresh(){
   cards.forEach(function(c){c.classList.toggle('selected',c.querySelector('.sel').checked);});
   count.textContent=n?(n+' selected'):'';
   delbtn.disabled=!n;
+  if(movebtn)movebtn.disabled=!n;
+  if(copybtn)copybtn.disabled=!n;
   var all=cards.length>0&&n===cards.length;
   selall.checked=all;selall.indeterminate=n>0&&!all;
 }
@@ -594,6 +605,121 @@ picker.addEventListener('change',function(){
   if(picker.files&&picker.files.length)handleFiles([].slice.call(picker.files));
   picker.value='';});
 trayclose.addEventListener('click',function(){tray.hidden=true;});
+})();
+"""
+
+
+# Rich-view move/copy of the current selection into another folder. Each
+# selected item is one WebDAV MOVE/COPY to the destination the user typed
+# (resolved against the folder being viewed), so the gate permission-checks
+# the source and the Destination exactly like any other WebDAV client, and
+# audits it. Overwrite is F, so an existing target is reported, not clobbered.
+# Rendered only where the folder is read-write (the gate requires the source to
+# be rw even for COPY), with per-item progress in the same tray the upload
+# uses. Without JS none of this is reachable.
+JS_MOVECOPY = """
+(function(){
+var base=document.body.getAttribute('data-upload-url');
+var movebtn=document.getElementById('btn-move');
+var copybtn=document.getElementById('btn-copy');
+var modal=document.getElementById('modal-move');
+var motitle=document.getElementById('move-title');
+var modest=document.getElementById('move-dest');
+var mok=document.getElementById('move-ok');
+var mcancel=document.getElementById('move-cancel');
+var tray=document.getElementById('tray');
+var traytitle=document.getElementById('traytitle');
+var traylist=document.getElementById('traylist');
+if(!base||!movebtn||!copybtn||!modal||!mok||!tray)return;
+if(base.charAt(base.length-1)!=='/')base+='/';
+var busy=false;
+var mode='move';
+var cards=[].slice.call(document.querySelectorAll('.card[data-name]'));
+function sels(){return cards.filter(function(c){return c.querySelector('.sel').checked;});}
+function makeRow(name){
+  var el=document.createElement('div');el.className='uprow';
+  var top=document.createElement('div');top.className='uptop';
+  var nm=document.createElement('span');nm.className='upname';
+  nm.textContent=name;nm.title=name;
+  var st=document.createElement('span');st.className='upstatus';
+  top.appendChild(nm);top.appendChild(st);
+  el.appendChild(top);
+  traylist.appendChild(el);
+  return{st:st,el:el};
+}
+function failMsg(s){
+  if(s===403)return'not allowed';
+  if(s===404)return'not found';
+  if(s===409)return'folder missing';
+  if(s===412)return'already exists';
+  return'HTTP '+s;
+}
+function doOne(src,dest,verb,r){
+  return fetch(src,{method:verb,headers:{
+    'Destination':dest,'Overwrite':'F','Depth':'infinity'}}
+  ).then(function(resp){
+    if(resp.ok){r.st.textContent='done';r.el.className='uprow ok';return true;}
+    r.st.textContent=failMsg(resp.status);r.el.className='uprow bad';
+    return false;
+  },function(){
+    r.st.textContent='network error';r.el.className='uprow bad';return false;
+  });
+}
+function openModal(m){
+  var n=sels().length;if(!n)return;
+  mode=m;
+  motitle.textContent=(m==='move'?'Move ':'Copy ')+n+' item'+(n===1?'':'s')+' to:';
+  mok.textContent=m;
+  modest.value='';
+  modal.hidden=false;modest.focus();
+}
+function closeModal(){modal.hidden=true;}
+movebtn.addEventListener('click',function(){openModal('move');});
+copybtn.addEventListener('click',function(){openModal('copy');});
+mcancel.addEventListener('click',closeModal);
+modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&!modal.hidden)closeModal();});
+modest.addEventListener('keydown',function(e){
+  if(e.key==='Enter'){e.preventDefault();start();}});
+mok.addEventListener('click',start);
+function start(){
+  if(busy)return;
+  var dest=modest.value.trim();
+  var sel=sels();
+  if(!dest){modest.focus();return;}
+  if(!sel.length){closeModal();return;}
+  var destPath;
+  try{destPath=new URL(dest,window.location.origin+base).pathname;
+  }catch(err){modest.focus();return;}
+  while(destPath.length>1&&destPath.charAt(destPath.length-1)==='/')
+    destPath=destPath.slice(0,-1);
+  busy=true;mok.disabled=true;mcancel.disabled=true;closeModal();
+  tray.hidden=false;traylist.textContent='';
+  traytitle.textContent=(mode==='move'?'Moving ':'Copying ')+sel.length+
+    ' item'+(sel.length===1?'':'s')+'...';
+  var verb=mode.toUpperCase();
+  var ok=0,fail=0;
+  var chain=Promise.resolve();
+  sel.forEach(function(c){
+    var name=c.getAttribute('data-name');
+    var src=c.getAttribute('data-href').split('?')[0];
+    var r=makeRow(name);
+    chain=chain.then(function(){
+      return doOne(src,destPath+'/'+encodeURIComponent(name),verb,r)
+        .then(function(good){if(good)ok++;else fail++;});
+    });
+  });
+  chain.then(function(){
+    busy=false;mok.disabled=false;mcancel.disabled=false;
+    if(fail){
+      traytitle.textContent=ok+' '+(mode==='move'?'moved':'copied')+', '+fail+' failed';
+    }else{
+      traytitle.textContent=(mode==='move'?'Moved ':'Copied ')+ok+' item'+(ok===1?'':'s');
+      setTimeout(function(){window.location.reload();},600);
+    }
+  });
+}
 })();
 """
 
@@ -1281,6 +1407,10 @@ class Listing:
                 '<button type="button" id="btn-upload">upload</button>\n'
                 '<input type="file" id="file-input" multiple hidden>\n'
             )
+            movecopy_html = (
+                '<button type="button" id="btn-move" disabled>move</button>\n'
+                '<button type="button" id="btn-copy" disabled>copy</button>\n'
+            )
             upload_ui = (
                 '<div class="dropzone" id="dropzone" hidden>'
                 '<div class="dropbox">Drop files to upload to<br>'
@@ -1290,11 +1420,28 @@ class Listing:
                 '<button type="button" id="trayclose" '
                 'aria-label="close">&times;</button></div>'
                 '<div class="traylist" id="traylist"></div></div>\n'
+                '<div class="modal" id="modal-move" hidden>\n'
+                '<div class="modalbox" role="dialog" aria-modal="true"'
+                ' aria-labelledby="move-title">\n'
+                '<p id="move-title">Move items to:</p>\n'
+                '<p class="hint">Relative to this folder, e.g. <code>sub</code>'
+                ' or <code>../other</code>.</p>\n'
+                '<input type="text" id="move-dest" autocomplete="off"'
+                ' autocapitalize="off" spellcheck="false"'
+                ' placeholder="destination folder">\n'
+                '<div class="modalbtns">\n'
+                '<button type="button" id="move-cancel">cancel</button>\n'
+                '<button type="button" id="move-ok">move</button>\n'
+                "</div>\n</div>\n</div>\n"
             )
-            upload_js = f"<script>{JS_UPLOAD}</script>\n"
+            upload_js = (
+                f"<script>{JS_UPLOAD}</script>\n"
+                f"<script>{JS_MOVECOPY}</script>\n"
+            )
         else:
             body_attrs = ""
             upload_html = ""
+            movecopy_html = ""
             upload_ui = ""
             upload_js = ""
 
@@ -1392,6 +1539,7 @@ class Listing:
             f"{sortbar}\n"
             '<span class="spacer"></span>\n'
             f"{upload_html}"
+            f"{movecopy_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
             f'<a class="viewlink" href="{simple_url}">list view</a>\n'
