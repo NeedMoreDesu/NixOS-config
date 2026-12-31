@@ -273,11 +273,11 @@ protocol were kept.
   extension (folder, image, video, audio, archive, code, text, …).
 - **Folder sizes are precomputed, not walked per view.** A `folder-metadata`
   reconciler writes each directory's recursive size — the sum of its
-  regular-file bytes plus its child folders' already-computed sizes — and an
-  image thumbnail for each picture it finds, to `<dir>/.folder_metadata/`
-  (`size.json` and `thumbs/`). The listing reads those straight off disk: it
-  runs as the server user, not over WebDAV, so the `.folder_metadata` 403 that
-  other viewers hit never applies here. The reconciler is idempotent (an
+  regular-file bytes plus its child folders' already-computed sizes — and a
+  thumbnail for every image, video, PDF and office document it finds, to
+  `<dir>/.folder_metadata/` (`size.json` and `thumbs/`). The listing reads
+  those straight off disk: it runs as the server user, not over WebDAV, so the
+  `.folder_metadata` 403 that other viewers hit never applies here. The reconciler is idempotent (an
   unchanged size is not rewritten), writes nothing at the share root (it stays
   folders-only), and needs no orphan cleanup for sizes because each
   `.folder_metadata/` lives *inside* the directory it describes — delete the
@@ -395,11 +395,15 @@ Edit off clears the selection. The operations below all act on that selection:
   gate classifies the `POST` as a read through a predicate the listing shares:
   it needs no write privilege and is **never audited**, so — unlike the write
   operations above — the download button appears in **every** folder.
-- **Image thumbnails** in the grid view, from the reconciler's `thumbs/`
-  (falling back to the type icon until one is generated); the table view uses
-  type icons. Both views sort through the same server-side, URL-driven control:
-  a **sort bar** (name / size / date) in the toolbar, plus the table's
-  clickable column headers on wide screens.
+- **Thumbnails** in the grid view — for images, videos, PDFs and office
+  documents — from the reconciler's `thumbs/`; the table view uses type icons.
+  Images are thumbnailed directly by Pillow; videos get a poster frame
+  (ffmpeg), PDFs their first page (pdftoppm) and office documents a
+  LibreOffice-rendered first page. Each renderer is optional: a file whose
+  renderer is missing, or that fails to render, falls back to its type icon
+  exactly as an unthumbnailed image does. Both views sort through the same
+  server-side, URL-driven control: a **sort bar** (name / size / date) in the
+  toolbar, plus the table's clickable column headers on wide screens.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer tray — and the "Uploaded N

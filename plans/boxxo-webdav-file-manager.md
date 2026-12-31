@@ -124,7 +124,9 @@ The minimal listing stays the default/baseline; the rich view is opt-in.
 - **Search** — dropped. Owner plans *semantic* search as a separate project; a
   throwaway client-side filter would be wasted work.
 - **Inline text/PDF preview, image lightbox** — dropped. Link the file; the
-  browser's native viewer opens it.
+  browser's native viewer opens it. (Clicking a file still opens it through
+  the browser's viewer; what was added later is grid *thumbnails* — see
+  "Thumbnails beyond images" below — a separate thing.)
 - **Undo toast** — dropped. Delete gets a confirm dialog and nothing more (an
   undo would show `MOVE` in the audit log where a `DELETE` belongs).
 - **Folder-as-zip download** — optional, via streaming zip (no temp file); not
@@ -366,6 +368,30 @@ is kept as a back-compat alias so bookmarked links keep working).
       padding (`2rem` → `3.5rem`, phone breakpoint likewise), and the bar keeps
       `max-width:60rem; margin:0 auto` so its edges still line up with the
       content column.
+
+## Thumbnails beyond images (2026-12-31)
+
+The grid view shows a thumbnail for every file that has one in
+`.folder_metadata/thumbs/`, but the reconciler originally generated those for
+images only — videos, PDFs and office documents fell back to their type icon.
+The owner asked for previews across "all reasonable formats" (office documents
+explicitly included), authorising the new server dependencies.
+
+- [x] **Thumbnail videos, PDFs and office documents** — `706610a`: the
+      reconciler now renders a poster frame for videos (ffmpeg, seeking to ~1s
+      and falling back to the first frame for shorter clips), the first page of
+      PDFs (pdftoppm) and the first page of office documents (headless
+      LibreOffice → PDF → pdftoppm), each saved through the same atomic,
+      staleness-checked `_write_thumb` path images use. Renderers are resolved
+      on PATH once per run and are optional — a missing or failing renderer
+      leaves the file on its type icon, so a single bad file never fails the
+      reconciler. The tools (ffmpeg, poppler-utils, libreoffice-still) ride on
+      PATH only inside a `folderMetadataRun` wrapper that both the
+      folder-metadata timer and the wsgidav metadata trigger now invoke, so
+      they never sit on the wsgidav server's own PATH. The trigger itself is
+      unchanged — it already ran `[FOLDER_METADATA_PYTHON,
+      FOLDER_METADATA_SCRIPT, …]` as a plain command list, and the wrapper's
+      shebang handles the exec.
 
 ## Testing / procedure
 
