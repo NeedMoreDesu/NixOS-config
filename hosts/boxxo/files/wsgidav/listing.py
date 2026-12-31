@@ -828,7 +828,7 @@ function suggestNames(name){
   var dot=name.lastIndexOf('.');
   var stem=dot>0?name.slice(0,dot):name;
   var ext=dot>0?name.slice(dot):'';
-  return{dup:stem+'_copy'+ext,backup:stem+'_dup'+ext};
+  return{dup:stem+'_copy'+ext,backup:stem+'_bkp'+ext};
 }
 function makeConflict(kind,dest,name,existingIsDir){
   var s=suggestNames(name);
