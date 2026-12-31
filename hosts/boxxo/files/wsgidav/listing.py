@@ -365,6 +365,19 @@ button.danger{color:#f85149}
   margin:.3rem 0; padding:.4rem .6rem; border:1px solid var(--border);
   border-radius:.375rem; background:var(--bg); color:var(--fg)}
 .modalbox input[type="text"]:focus{outline:none; border-color:var(--accent)}
+.pickerpath{font-size:.85rem; color:var(--muted); word-break:break-all;
+  margin:.4rem 0 .3rem; padding:.35rem .55rem; background:var(--surface);
+  border:1px solid var(--border); border-radius:.375rem}
+.pickerlist{max-height:13rem; overflow-y:auto; margin:.3rem 0;
+  border:1px solid var(--border); border-radius:.375rem}
+.pickerrow{display:block; width:100%; text-align:left; font:inherit;
+  padding:.4rem .6rem; border:0; border-bottom:1px solid var(--border);
+  background:var(--bg); color:var(--fg); cursor:pointer}
+.pickerrow:last-child{border-bottom:0}
+.pickerrow:hover{background:var(--surface); color:var(--accent)}
+.pickerrow.up{color:var(--muted); font-style:italic}
+.pickerempty{padding:.5rem .6rem; color:var(--muted); font-style:italic;
+  font-size:.85rem}
 .dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; pointer-events:none}
 .dropzone[hidden]{display:none}
@@ -621,33 +634,98 @@ trayclose.addEventListener('click',function(){tray.hidden=true;});
 """
 
 
-# Rich-view move/copy of the current selection into another folder. Each
-# selected item is one WebDAV MOVE/COPY to the destination the user typed
-# (resolved against the folder being viewed), so the gate permission-checks
-# the source and the Destination exactly like any other WebDAV client, and
-# audits it. Overwrite is F, so an existing target is reported, not clobbered.
-# Rendered only where the folder is read-write (the gate requires the source to
-# be rw even for COPY), with per-item progress in the same tray the upload
-# uses. Without JS none of this is reachable.
+# Rich-view move/copy of the current selection into another folder. The
+# destination is picked in an in-modal directory browser: each folder is
+# fetched on demand with PROPFIND Depth:1 (permission-filtered and leak-scrubbed
+# by the gate, like every other request), dot-entries are skipped, and the
+# user navigates into and back out of folders until the move/copy button is
+# pressed. Each selected item is then one WebDAV MOVE/COPY to that destination,
+# so the gate permission-checks the source and the Destination exactly like any
+# other WebDAV client, and audits it. Overwrite is F, so an existing target is
+# reported, not clobbered. Rendered only where the folder is read-write (the
+# gate requires the source to be rw even for COPY), with per-item progress in
+# the same tray the upload uses. Without JS none of this is reachable.
 JS_MOVECOPY = """
 (function(){
 var base=document.body.getAttribute('data-upload-url');
+var rootUrl=document.body.getAttribute('data-root-url')||'/';
 var movebtn=document.getElementById('btn-move');
 var copybtn=document.getElementById('btn-copy');
 var modal=document.getElementById('modal-move');
 var motitle=document.getElementById('move-title');
-var modest=document.getElementById('move-dest');
 var mok=document.getElementById('move-ok');
 var mcancel=document.getElementById('move-cancel');
+var pathEl=document.getElementById('picker-path');
+var listEl=document.getElementById('picker-list');
 var tray=document.getElementById('tray');
 var traytitle=document.getElementById('traytitle');
 var traylist=document.getElementById('traylist');
-if(!base||!movebtn||!copybtn||!modal||!mok||!tray)return;
+if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
+if(rootUrl.charAt(rootUrl.length-1)!=='/')rootUrl+='/';
 var busy=false;
 var mode='move';
+var cur=base;
 var cards=[].slice.call(document.querySelectorAll('.card[data-name]'));
 function sels(){return cards.filter(function(c){return c.querySelector('.sel').checked;});}
+var PROPFIND_BODY='<?xml version="1.0" encoding="utf-8"?>'
+  +'<D:propfind xmlns:D="DAV:"><D:prop>'
+  +'<D:resourcetype/><D:displayname/></D:prop></D:propfind>';
+function stripSlash(p){
+  while(p.length>1&&p.charAt(p.length-1)==='/')p=p.slice(0,-1);
+  return p;
+}
+function parentPath(p){
+  var s=stripSlash(p);
+  var i=s.lastIndexOf('/');
+  if(i<=0)return rootUrl;
+  return s.slice(0,i+1);
+}
+function nameFromHref(href){
+  var s=stripSlash(href);
+  var i=s.lastIndexOf('/');
+  var last=i>=0?s.slice(i+1):s;
+  try{return decodeURIComponent(last);}catch(e){return last;}
+}
+function note(t){var d=document.createElement('div');d.className='pickerempty';d.textContent=t;return d;}
+function mkPickRow(label,isUp,onclick){
+  var b=document.createElement('button');
+  b.type='button';b.className='pickerrow'+(isUp?' up':'');
+  b.textContent=label;b.addEventListener('click',onclick);
+  return b;
+}
+function navTo(h){return function(){cur=h;loadDir();};}
+function loadDir(){
+  pathEl.textContent=cur;
+  listEl.textContent='';
+  listEl.appendChild(note('loading...'));
+  fetch(cur,{method:'PROPFIND',headers:{'Depth':'1','Content-Type':'application/xml'},body:PROPFIND_BODY})
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+    .then(function(text){
+      var doc=new DOMParser().parseFromString(text,'application/xml');
+      var resps=doc.getElementsByTagNameNS('DAV:','response');
+      listEl.textContent='';
+      if(cur!==rootUrl)listEl.appendChild(mkPickRow('..',true,function(){cur=parentPath(cur);loadDir();}));
+      var nf=0;
+      for(var i=0;i<resps.length;i++){
+        var hrefEl=resps[i].getElementsByTagNameNS('DAV:','href')[0];
+        if(!hrefEl)continue;
+        var href=hrefEl.textContent;
+        if(stripSlash(href)===stripSlash(cur))continue;
+        var rt=resps[i].getElementsByTagNameNS('DAV:','resourcetype')[0];
+        if(!rt||!rt.getElementsByTagNameNS('DAV:','collection').length)continue;
+        var nm=nameFromHref(href);
+        if(nm.charAt(0)==='.')continue;
+        nf++;
+        listEl.appendChild(mkPickRow(nm+'/',false,navTo(href)));
+      }
+      if(nf===0)listEl.appendChild(note('no subfolders'));
+    })
+    .catch(function(){
+      listEl.textContent='';
+      listEl.appendChild(note('could not load folders'));
+    });
+}
 function makeRow(name){
   var el=document.createElement('div');el.className='uprow';
   var top=document.createElement('div');top.className='uptop';
@@ -681,9 +759,10 @@ function openModal(m){
   var n=sels().length;if(!n)return;
   mode=m;
   motitle.textContent=(m==='move'?'Move ':'Copy ')+n+' item'+(n===1?'':'s')+' to:';
-  mok.textContent=m;
-  modest.value='';
-  modal.hidden=false;modest.focus();
+  mok.textContent=m+' here';
+  cur=base;
+  modal.hidden=false;
+  loadDir();
 }
 function closeModal(){modal.hidden=true;}
 movebtn.addEventListener('click',function(){openModal('move');});
@@ -692,20 +771,12 @@ mcancel.addEventListener('click',closeModal);
 modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'&&!modal.hidden)closeModal();});
-modest.addEventListener('keydown',function(e){
-  if(e.key==='Enter'){e.preventDefault();start();}});
 mok.addEventListener('click',start);
 function start(){
   if(busy)return;
-  var dest=modest.value.trim();
   var sel=sels();
-  if(!dest){modest.focus();return;}
   if(!sel.length){closeModal();return;}
-  var destPath;
-  try{destPath=new URL(dest,window.location.origin+base).pathname;
-  }catch(err){modest.focus();return;}
-  while(destPath.length>1&&destPath.charAt(destPath.length-1)==='/')
-    destPath=destPath.slice(0,-1);
+  var destPath=stripSlash(cur);
   busy=true;mok.disabled=true;mcancel.disabled=true;closeModal();
   tray.hidden=false;traylist.textContent='';
   traytitle.textContent=(mode==='move'?'Moving ':'Copying ')+sel.length+
@@ -1771,6 +1842,7 @@ class Listing:
         if writable:
             body_attrs = (
                 f' data-upload-url="{escape(_abs(environ, path), quote=True)}"'
+                f' data-root-url="{escape(_abs(environ, "/"), quote=True)}"'
             )
             upload_html = (
                 '<button type="button" id="btn-upload">upload</button>\n'
@@ -1796,11 +1868,8 @@ class Listing:
                 '<div class="modalbox" role="dialog" aria-modal="true"'
                 ' aria-labelledby="move-title">\n'
                 '<p id="move-title">Move items to:</p>\n'
-                '<p class="hint">Relative to this folder, e.g. <code>sub</code>'
-                ' or <code>../other</code>.</p>\n'
-                '<input type="text" id="move-dest" autocomplete="off"'
-                ' autocapitalize="off" spellcheck="false"'
-                ' placeholder="destination folder">\n'
+                '<div class="pickerpath" id="picker-path"></div>\n'
+                '<div class="pickerlist" id="picker-list"></div>\n'
                 '<div class="modalbtns">\n'
                 '<button type="button" id="move-cancel">cancel</button>\n'
                 '<button type="button" id="move-ok">move</button>\n'
