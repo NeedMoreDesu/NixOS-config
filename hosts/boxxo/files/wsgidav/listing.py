@@ -2750,9 +2750,9 @@ class Listing:
         # (see the body.view-table rules in the CSS).
         sortbar = _sortbar_nav(qs, sort_key, desc)
 
-        # Entries: grid cards or table rows, over the same sorted entries. A
-        # ".." parent link (when not at root) comes first and is not selectable
-        # (it carries data-href but no data-name).
+        # Entries: grid cards or table rows, over the same sorted entries. An
+        # up-icon parent link (when not at root) comes first and is not
+        # selectable (it carries data-href but no data-name).
         if is_grid:
             cards = []
             if segments:
@@ -2761,9 +2761,8 @@ class Listing:
                 purl = nav(parent_rel)
                 cards.append(
                     f'<div class="card up" data-href="{purl}">'
-                    f'<a class="cardlink" href="{purl}">'
-                    f'<span class="thumb">{ICON_UP}</span>'
-                    f'<span class="cname">..</span></a></div>'
+                    f'<a class="cardlink" href="{purl}" aria-label="up">'
+                    f'<span class="thumb">{ICON_UP}</span></a></div>'
                 )
             for e in entries:
                 name = e["name"]
@@ -2824,7 +2823,7 @@ class Listing:
                 parent_url = nav(parent_rel)
                 rows.append(
                     f'<tr class="parent" data-href="{parent_url}"><td colspan="4">'
-                    f'<a class="up" href="{parent_url}">{ICON_UP} ..</a>'
+                    f'<a class="up" href="{parent_url}" aria-label="up">{ICON_UP}</a>'
                     f"</td></tr>"
                 )
             for e in entries:
