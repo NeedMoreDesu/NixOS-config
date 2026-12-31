@@ -44,7 +44,7 @@ folder sizes, grid view) while:
 - not JS-bloating the minimal listing (track 1 stays zero-JS),
 - not leaking existence, version, or auth information.
 
-And decide what *not* to build — search, inline preview, folder upload — so the
+And decide what *not* to build — search, inline preview — so the
 effort goes where it pays.
 
 ## Evidence / what is verified (wsgidav 4.4.1; gate + listing source read; live tests)
@@ -126,8 +126,6 @@ The minimal listing stays the default/baseline; the rich view is opt-in.
   browser's native viewer opens it.
 - **Undo toast** — dropped. Delete gets a confirm dialog and nothing more (an
   undo would show `MOVE` in the audit log where a `DELETE` belongs).
-- **Folder upload** — deferred. Browsers won't PUT directories; needs manual
-  zip+extract, and folder *download* is the more common need.
 - **Folder-as-zip download** — optional, via streaming zip (no temp file); not
   in phase 1.
 - **Client-side filter + number-key navigation** — deferred to track 2,
@@ -297,9 +295,13 @@ metadata / upload machinery:
       single metadata worker time to drain the fire-and-forget triggers the
       batch just queued, so the re-render lands with fresh sizes/thumbnails
       instead of placeholders.
-- [ ] **Folder upload** — pending: `webkitdirectory` picks plus
+- [x] **Folder upload** — done: `webkitdirectory` picks plus
       `webkitGetAsEntry` drops, decomposed into the same per-file PUTs and
-      the same conflict dialog.
+      the same conflict dialog. Fresh folder names are `MKCOL`'d; folder-vs-folder
+      clashes are compared file-by-file with a full-depth scan; folder-vs-file
+      clashes get a structural row (backup by `MOVE`, then `MKCOL`). Dot-files
+      inside a dropped folder upload too — unlike move/copy, which skip
+      dot-paths, the local folder is fully visible to the browser.
 
 ## Testing / procedure
 

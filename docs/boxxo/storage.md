@@ -355,8 +355,14 @@ multi-select, and the operations below all act on that selection:
   created between the scan and the PUT is reported (412) rather than
   clobbered, and a failed scan aborts the batch instead of guessing. The
   affordance is rendered only in a folder that resolves read-write, so it
-  never appears where a `PUT` would be refused; directory drops are ignored
-  (there is no folder upload).
+  never appears where a `PUT` would be refused. Folder drops and the
+  *upload folder* button decompose the tree client-side into the same
+  per-file PUTs: a fresh folder name is `MKCOL`'d first, a folder colliding
+  with an existing one is compared file-by-file with a full-depth scan, and
+  a folder colliding with a file gets a structural row (backup by `MOVE`,
+  then `MKCOL`). Dot-files inside a dropped folder are uploaded too — unlike
+  move/copy, which skip dot-paths, the local folder is fully visible to the
+  browser, so nothing is silently dropped.
 - **Bulk download as a ZIP** — the selection, or the whole folder when nothing
   is selected. wsgidav has no archive support, and the service's `/tmp` is a
   RAM-backed tmpfs, so a temp archive would buffer the whole selection in

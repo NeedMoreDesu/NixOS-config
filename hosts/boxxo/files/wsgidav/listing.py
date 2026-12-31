@@ -708,7 +708,9 @@ var traylist=document.getElementById('traylist');
 var trayclose=document.getElementById('trayclose');
 var btn=document.getElementById('btn-upload');
 var picker=document.getElementById('file-input');
-if(!base||!dropzone||!tray||!btn||!picker)return;
+var dbtn=document.getElementById('btn-uploaddir');
+var dinput=document.getElementById('dir-input');
+if(!base||!dropzone||!tray||!btn||!picker||!dbtn||!dinput)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
 var uploading=false;
 var PROPFIND_BODY='<?xml version="1.0" encoding="utf-8"?>'
@@ -717,15 +719,39 @@ var PROPFIND_BODY='<?xml version="1.0" encoding="utf-8"?>'
 function isFileDrag(e){
   return e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types||[],'Files')!==-1;
 }
-function filesFromDrop(dt){
-  var out=[];
-  if(dt.items&&dt.items.length){
-    for(var i=0;i<dt.items.length;i++){
-      if(dt.items[i].kind==='file'){var f=dt.items[i].getAsFile();if(f)out.push(f);}
-    }
-  }
-  if(!out.length&&dt.files)out=[].slice.call(dt.files);
-  return out;
+function stripSlash(u){
+  var s=u;
+  while(s.length>1&&s.charAt(s.length-1)==='/')s=s.slice(0,-1);
+  return s;
+}
+function encPath(p){
+  return p.split('/').map(function(s){return encodeURIComponent(s);}).join('/');
+}
+function nameFromRel(rel){var i=rel.lastIndexOf('/');return i>=0?rel.slice(i+1):rel;}
+function mkcol(path){
+  return fetch(path,{method:'MKCOL'}).then(function(r){return r.ok||r.status===405;},
+    function(){return false;});
+}
+function propfindAll(url){
+  return fetch(url,{method:'PROPFIND',headers:{'Depth':'infinity','Content-Type':'application/xml'},body:PROPFIND_BODY})
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+    .then(function(text){
+      var doc=new DOMParser().parseFromString(text,'application/xml');
+      var resps=doc.getElementsByTagNameNS('DAV:','response');
+      var b=stripSlash(url);
+      var map={};
+      for(var i=0;i<resps.length;i++){
+        var hrefEl=resps[i].getElementsByTagNameNS('DAV:','href')[0];
+        if(!hrefEl)continue;
+        var href=stripSlash(hrefEl.textContent);
+        if(href===b||href.indexOf(b+'/')!==0)continue;
+        var rel;
+        try{rel=decodeURIComponent(href.slice(b.length+1));}catch(e){continue;}
+        var rt=resps[i].getElementsByTagNameNS('DAV:','resourcetype')[0];
+        map[rel]=!!(rt&&rt.getElementsByTagNameNS('DAV:','collection').length);
+      }
+      return map;
+    });
 }
 function makeRow(name){
   var el=document.createElement('div');el.className='uprow';
@@ -772,20 +798,18 @@ function putRow(url,file,r,overwrite){
     xhr.send(file);
   });
 }
-function scanForConflicts(files){
+function scanBatch(entries){
   return fetch(base,{method:'PROPFIND',headers:{'Depth':'1','Content-Type':'application/xml'},body:PROPFIND_BODY})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
     .then(function(text){
       var doc=new DOMParser().parseFromString(text,'application/xml');
       var resps=doc.getElementsByTagNameNS('DAV:','response');
       var destMap={};
-      var b=base;
-      while(b.length>1&&b.charAt(b.length-1)==='/')b=b.slice(0,-1);
+      var b=stripSlash(base);
       for(var i=0;i<resps.length;i++){
         var hrefEl=resps[i].getElementsByTagNameNS('DAV:','href')[0];
         if(!hrefEl)continue;
-        var s=hrefEl.textContent;
-        while(s.length>1&&s.charAt(s.length-1)==='/')s=s.slice(0,-1);
+        var s=stripSlash(hrefEl.textContent);
         if(s===b||s.indexOf(b+'/')!==0)continue;
         var rel=s.slice(b.length+1);
         if(rel.indexOf('/')>=0)continue;
@@ -794,18 +818,72 @@ function scanForConflicts(files){
         var rt=resps[i].getElementsByTagNameNS('DAV:','resourcetype')[0];
         destMap[nm]=!!(rt&&rt.getElementsByTagNameNS('DAV:','collection').length);
       }
-      var items=files.map(function(f){
-        return{f:f,r:makeRow(f.name),url:base+encodeURIComponent(f.name)};
+      // Classify every incoming file by its top-level name: a fresh name is
+      // conflict-free, a name that is an existing folder is compared
+      // file-by-file against a full-depth scan (the move/copy decomposition),
+      // and a name that is an existing file gets a structural row.
+      var plan={entries:[],groups:[],conflicts:[]};
+      var roots={};
+      entries.forEach(function(e){
+        var i=e.rel.indexOf('/');
+        if(i<0){
+          var it={f:e.f,r:makeRow(e.rel),url:base+encodeURIComponent(e.rel)};
+          var ex=destMap[e.rel];
+          if(ex!==undefined){
+            it.cf=window.resolveDialog.makeConflict('file',it.url,e.rel,!!ex);
+            plan.conflicts.push(it.cf);
+          }
+          plan.entries.push(it);
+          return;
+        }
+        var root=e.rel.slice(0,i);
+        var top=destMap[root];
+        if(top===undefined){
+          if(!roots[root])roots[root]={kind:'new',dest:base+encodeURIComponent(root),files:[]};
+          roots[root].files.push({file:e.f,rel:e.rel.slice(root.length+1),
+            dest:base+encPath(e.rel),cf:null});
+          return;
+        }
+        if(top===false){
+          if(!roots[root]){
+            var cf=window.resolveDialog.makeConflict('folderstruct',
+              base+encodeURIComponent(root),root,false);
+            roots[root]={kind:'struct',cf:cf,root:root,files:[]};
+            plan.conflicts.push(cf);
+          }
+          roots[root].files.push(e);
+          return;
+        }
+        if(!roots[root])roots[root]={kind:'dir',root:root,files:[]};
+        roots[root].files.push(e);
       });
-      var conflicts=[];
-      items.forEach(function(it){
-        var ex=destMap[it.f.name];
-        if(ex===undefined)return;
-        var cf=window.resolveDialog.makeConflict('file',it.url,it.f.name,!!ex);
-        it.cf=cf;
-        conflicts.push(cf);
+      var chain=Promise.resolve();
+      Object.keys(roots).forEach(function(root){
+        var g=roots[root];
+        if(g.kind!=='dir')return;
+        chain=chain.then(function(){
+          return propfindAll(base+encodeURIComponent(root)+'/').then(function(destSMap){
+            var group={kind:'folder',dest:base+encodeURIComponent(root),files:[]};
+            g.files.forEach(function(e){
+              var inner=e.rel.slice(root.length+1);
+              var f={file:e.f,rel:inner,dest:base+encPath(e.rel),cf:null};
+              if(destSMap[inner]!==undefined){
+                f.cf=window.resolveDialog.makeConflict('file',f.dest,
+                  nameFromRel(e.rel),!!destSMap[inner]);
+                plan.conflicts.push(f.cf);
+              }
+              group.files.push(f);
+            });
+            plan.groups.push(group);
+          });
+        });
       });
-      return{items:items,conflicts:conflicts};
+      Object.keys(roots).forEach(function(root){
+        var g=roots[root];
+        if(g.kind==='new')plan.groups.push({kind:'folder',dest:g.dest,files:g.files});
+        else if(g.kind==='struct')plan.groups.push({kind:'folderstruct',cf:g.cf,files:g.files});
+      });
+      return chain.then(function(){return plan;});
     });
 }
 function resolveRow(cf,it,ex,inc){
@@ -833,25 +911,114 @@ function resolveRow(cf,it,ex,inc){
   }
   return chain.then(function(){return{ok:ok,fail:fail};});
 }
-function executeBatch(items,bulk){
+function applyEntryConflict(it,bulk){
+  var cf=it.cf;
+  var ex=cf.row.existing.value.trim(),inc=cf.row.incoming.value.trim();
+  if(ex!==''&&ex!==inc)return resolveRow(cf,it,ex,inc);
+  if(bulk==='overwrite')
+    return putRow(it.url,it.f,it.r,true).then(function(good){
+      return{ok:good?1:0,fail:good?0:1};});
+  it.r.st.textContent='skipped';
+  return Promise.resolve({ok:0,fail:0,skipped:1});
+}
+function executeGroupUpload(g,bulk){
+  if(g.kind==='folderstruct')return executeStructUpload(g,bulk);
+  return executeFolderUpload(g,bulk);
+}
+function executeFolderUpload(g,bulk){
   var ok=0,fail=0,skipped=0;
   var chain=Promise.resolve();
-  items.forEach(function(it){
+  chain=chain.then(function(){return mkcol(g.dest+'/');});
+  var dirs=[];
+  g.files.forEach(function(f){
+    var parts=f.rel.split('/');
+    var acc=g.dest+'/';
+    for(var i=0;i<parts.length-1;i++){
+      acc+=encodeURIComponent(parts[i])+'/';
+      if(dirs.indexOf(acc)<0)dirs.push(acc);
+    }
+  });
+  dirs.forEach(function(d){
+    chain=chain.then(function(){return mkcol(d);});
+  });
+  g.files.forEach(function(f){
+    chain=chain.then(function(){
+      var it={f:f.file,url:f.dest,r:makeRow(nameFromRel(f.rel)),cf:f.cf};
+      if(!f.cf){
+        return putRow(f.dest,f.file,it.r,false).then(function(good){
+          if(good)ok++;else fail++;});
+      }
+      return applyEntryConflict(it,bulk).then(function(r){
+        ok+=r.ok;fail+=r.fail;if(r.skipped)skipped++;});
+    });
+  });
+  return chain.then(function(){return{ok:ok,fail:fail,skipped:skipped};});
+}
+function executeStructUpload(g,bulk){
+  var cf=g.cf;
+  var ex=cf.row.existing.value.trim(),inc=cf.row.incoming.value.trim();
+  var parent=cf.dest.slice(0,cf.dest.lastIndexOf('/')+1);
+  var resolved=(ex!==''&&ex!==inc);
+  var target,chain=Promise.resolve();
+  if(!resolved){
+    if(bulk!=='overwrite')return Promise.resolve({ok:0,fail:0});
+    target=cf.dest;
+    chain=chain.then(function(){
+      return fetch(cf.dest,{method:'DELETE'}).then(function(){},function(){});
+    });
+  }else{
+    target=parent+encodeURIComponent(inc);
+    if(ex!==cf.name){
+      chain=chain.then(function(){
+        return fetch(cf.dest,{method:'MOVE',headers:{'Destination':parent+encodeURIComponent(ex),'Overwrite':'F','Depth':'0'}})
+          .then(function(r){return r.ok;},function(){return false;});
+      });
+    }
+  }
+  return chain.then(function(){return mkcol(target);}).then(function(){
+    var ok=0,fail=0;
+    var dirs=[];
+    g.files.forEach(function(e){
+      var rel=e.rel.slice(cf.name.length+1);
+      var parts=rel.split('/');
+      var acc=target+'/';
+      for(var i=0;i<parts.length-1;i++){
+        acc+=encodeURIComponent(parts[i])+'/';
+        if(dirs.indexOf(acc)<0)dirs.push(acc);
+      }
+    });
+    var chain2=Promise.resolve();
+    dirs.forEach(function(d){
+      chain2=chain2.then(function(){return mkcol(d);});
+    });
+    g.files.forEach(function(e){
+      var rel=e.rel.slice(cf.name.length+1);
+      chain2=chain2.then(function(){
+        var r=makeRow(nameFromRel(e.rel));
+        return putRow(target+'/'+encPath(rel),e.f,r,false)
+          .then(function(good){if(good)ok++;else fail++;});
+      });
+    });
+    return chain2.then(function(){return{ok:ok,fail:fail};});
+  },function(){return{ok:0,fail:1};});
+}
+function executeBatch(plan,bulk){
+  var ok=0,fail=0,skipped=0;
+  var chain=Promise.resolve();
+  plan.entries.forEach(function(it){
     chain=chain.then(function(){
       if(!it.cf){
         return putRow(it.url,it.f,it.r,false).then(function(good){
           if(good)ok++;else fail++;});
       }
-      var cf=it.cf;
-      var ex=cf.row.existing.value.trim(),inc=cf.row.incoming.value.trim();
-      if(ex!==''&&ex!==inc){
-        return resolveRow(cf,it,ex,inc).then(function(r){ok+=r.ok;fail+=r.fail;});
-      }
-      if(bulk==='overwrite'){
-        return putRow(it.url,it.f,it.r,true).then(function(good){
-          if(good)ok++;else fail++;});
-      }
-      it.r.st.textContent='skipped';skipped++;
+      return applyEntryConflict(it,bulk).then(function(r){
+        ok+=r.ok;fail+=r.fail;if(r.skipped)skipped++;});
+    });
+  });
+  plan.groups.forEach(function(g){
+    chain=chain.then(function(){
+      return executeGroupUpload(g,bulk).then(function(r){
+        ok+=r.ok;fail+=r.fail;skipped+=(r.skipped||0);});
     });
   });
   chain.then(function(){
@@ -869,23 +1036,86 @@ function executeBatch(items,bulk){
     }
   });
 }
-function handleFiles(files){
-  files=(files||[]).filter(function(f){return f;});
-  if(!files.length||uploading)return;
+function handleEntries(entries){
+  entries=(entries||[]).filter(function(e){return e&&e.f;});
+  if(!entries.length||uploading)return;
   uploading=true;tray.hidden=false;
-  scanForConflicts(files).then(function(res){
-    if(res.conflicts.length){
-      window.resolveDialog.open(res.conflicts,{
-        onApply:function(bulk){executeBatch(res.items,bulk);},
+  scanBatch(entries).then(function(plan){
+    if(plan.conflicts.length){
+      window.resolveDialog.open(plan.conflicts,{
+        onApply:function(bulk){executeBatch(plan,bulk);},
         onClose:function(){uploading=false;sumRow('upload cancelled');}
       });
     }
-    else{executeBatch(res.items,null);}
+    else{executeBatch(plan,null);}
   },function(){
     // The scan failed (network or gate): do not guess — a blind PUT would
     // silently clobber, which is exactly what the dialog exists to prevent.
     uploading=false;
     sumRow('could not scan the destination — upload not started');
+  });
+}
+function readAll(reader){
+  return new Promise(function(resolve){
+    reader.readEntries(function(batch){resolve(batch);},function(){resolve([]);});
+  });
+}
+function walkEntry(entry,prefix,out){
+  if(entry.isFile){
+    return new Promise(function(resolve){
+      entry.file(function(f){out.push({f:f,rel:prefix+entry.name});resolve();},
+        function(){resolve();});
+    });
+  }
+  if(entry.isDirectory){
+    var reader=entry.createReader();
+    var all=[];
+    var step=function(){
+      return readAll(reader).then(function(batch){
+        if(!batch.length)return;
+        all=all.concat(batch);
+        return step();
+      });
+    };
+    return step().then(function(){
+      var sub=Promise.resolve();
+      all.forEach(function(en){
+        sub=sub.then(function(){
+          return walkEntry(en,prefix+entry.name+'/',out);
+        });
+      });
+      return sub;
+    });
+  }
+  return Promise.resolve();
+}
+function handleDrop(dt){
+  var out=[];
+  var items=(dt&&dt.items)||[];
+  var gotEntry=false;
+  var chain=Promise.resolve();
+  for(var i=0;i<items.length;i++){
+    (function(it){
+      if(it.kind!=='file')return;
+      chain=chain.then(function(){
+        var entry=it.webkitGetAsEntry?it.webkitGetAsEntry():null;
+        if(entry){
+          gotEntry=true;
+          if(entry.isDirectory)return walkEntry(entry,'',out);
+          return new Promise(function(resolve){
+            entry.file(function(f){out.push({f:f,rel:entry.name});resolve();},
+              function(){resolve();});
+          });
+        }
+        var f=it.getAsFile?it.getAsFile():null;
+        if(f)out.push({f:f,rel:f.name});
+      });
+    })(items[i]);
+  }
+  chain.then(function(){
+    if(!gotEntry&&dt&&dt.files)
+      [].slice.call(dt.files).forEach(function(f){out.push({f:f,rel:f.name});});
+    handleEntries(out);
   });
 }
 var depth=0;
@@ -897,11 +1127,19 @@ window.addEventListener('dragleave',function(e){if(!isFileDrag(e))return;
   depth--;if(depth<=0){depth=0;dropzone.hidden=true;}});
 window.addEventListener('drop',function(e){if(!isFileDrag(e))return;
   e.preventDefault();depth=0;dropzone.hidden=true;
-  handleFiles(filesFromDrop(e.dataTransfer));});
+  handleDrop(e.dataTransfer);});
 btn.addEventListener('click',function(){picker.click();});
 picker.addEventListener('change',function(){
-  if(picker.files&&picker.files.length)handleFiles([].slice.call(picker.files));
+  if(picker.files&&picker.files.length)
+    handleEntries([].slice.call(picker.files).map(function(f){
+      return{f:f,rel:f.name};}));
   picker.value='';});
+dbtn.addEventListener('click',function(){dinput.click();});
+dinput.addEventListener('change',function(){
+  if(dinput.files&&dinput.files.length)
+    handleEntries([].slice.call(dinput.files).map(function(f){
+      return{f:f,rel:f.webkitRelativePath||f.name};}));
+  dinput.value='';});
 trayclose.addEventListener('click',function(){
   traylist.textContent='';tray.hidden=true;});
 })();
@@ -2388,6 +2626,8 @@ class Listing:
             upload_html = (
                 '<button type="button" id="btn-upload">upload</button>\n'
                 '<input type="file" id="file-input" multiple hidden>\n'
+                '<button type="button" id="btn-uploaddir">upload folder</button>\n'
+                '<input type="file" id="dir-input" webkitdirectory hidden>\n'
             )
             movecopy_html = (
                 '<button type="button" id="btn-move" disabled>move</button>\n'
@@ -2398,7 +2638,7 @@ class Listing:
             )
             upload_ui = (
                 '<div class="dropzone" id="dropzone" hidden>'
-                '<div class="dropbox">Drop files to upload to<br>'
+                '<div class="dropbox">Drop files or folders to upload to<br>'
                 f"<b>{path_label}</b></div></div>\n"
                 '<div class="tray" id="tray" hidden>'
                 '<div class="trayhead"><span id="traytitle">transfers</span>'
