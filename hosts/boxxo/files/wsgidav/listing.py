@@ -342,6 +342,39 @@ button.danger{color:#f85149}
 .modalbox p{margin:.25rem 0}
 .modalbox .warn{color:#f85149; font-size:.85rem}
 .modalbtns{display:flex; justify-content:flex-end; gap:.5rem; margin-top:1.1rem}
+.dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
+  display:flex; align-items:center; justify-content:center; pointer-events:none}
+.dropzone[hidden]{display:none}
+.dropbox{background:var(--bg); border:2px dashed var(--accent);
+  border-radius:.6rem; padding:1.5rem 2rem; text-align:center; line-height:1.6}
+.dropbox b{color:var(--accent); word-break:break-all}
+.tray{position:fixed; right:1rem; bottom:1rem; z-index:25;
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:.5rem; padding:.7rem .8rem; width:20rem;
+  max-width:calc(100vw - 2rem); box-shadow:0 4px 16px rgba(0,0,0,.3)}
+.tray[hidden]{display:none}
+.trayhead{display:flex; align-items:center; justify-content:space-between;
+  gap:.5rem; margin-bottom:.5rem; font-size:.85rem; color:var(--muted)}
+.trayhead button{font:inherit; cursor:pointer; border:1px solid var(--border);
+  border-radius:.3rem; background:var(--bg); color:var(--fg);
+  padding:.05rem .5rem; line-height:1.4}
+.trayhead button:hover{border-color:var(--accent)}
+.traylist{display:flex; flex-direction:column; gap:.5rem; max-height:16rem;
+  overflow-y:auto}
+.uprow{display:flex; flex-direction:column; gap:.25rem}
+.uptop{display:flex; justify-content:space-between; align-items:baseline;
+  gap:.5rem}
+.upname{font-size:.8rem; min-width:0; white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis}
+.upstatus{font-size:.72rem; color:var(--muted); flex-shrink:0;
+  font-variant-numeric:tabular-nums}
+.upbar{height:.35rem; border-radius:.2rem; background:var(--border);
+  overflow:hidden}
+.upbarfill{height:100%; width:0; background:var(--accent); transition:width .1s}
+.uprow.ok .upbarfill{background:#3fb950}
+.uprow.ok .upstatus{color:#3fb950}
+.uprow.bad .upbarfill{background:#f85149}
+.uprow.bad .upstatus{color:#f85149}
 """
 
 # Theme: apply the saved choice before first paint (no flash), then the toggle
@@ -439,6 +472,116 @@ delok.addEventListener('click',function(){
     window.location.reload();
   });});
 refresh();
+})();
+"""
+
+
+# Rich-view upload: drag-and-drop files (or use the upload button) onto the
+# folder being viewed, with per-file progress. Pure client-side — each file is
+# a plain WebDAV PUT to the current folder, so the gate permission-checks and
+# audits it exactly like any other WebDAV client would. The affordance is only
+# rendered when the current folder is read-write, and directory drops are
+# skipped (there is no folder upload). Without JS none of this is reachable.
+JS_UPLOAD = """
+(function(){
+var base=document.body.getAttribute('data-upload-url');
+var dropzone=document.getElementById('dropzone');
+var tray=document.getElementById('tray');
+var traytitle=document.getElementById('traytitle');
+var traylist=document.getElementById('traylist');
+var trayclose=document.getElementById('trayclose');
+var btn=document.getElementById('btn-upload');
+var picker=document.getElementById('file-input');
+if(!base||!dropzone||!tray||!btn||!picker)return;
+var uploading=false;
+function isFileDrag(e){
+  return e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types||[],'Files')!==-1;
+}
+function filesFromDrop(dt){
+  var out=[];
+  if(dt.items&&dt.items.length){
+    for(var i=0;i<dt.items.length;i++){
+      if(dt.items[i].kind==='file'){var f=dt.items[i].getAsFile();if(f)out.push(f);}
+    }
+  }
+  if(!out.length&&dt.files)out=[].slice.call(dt.files);
+  return out;
+}
+function makeRow(name){
+  var el=document.createElement('div');el.className='uprow';
+  var top=document.createElement('div');top.className='uptop';
+  var nm=document.createElement('span');nm.className='upname';
+  nm.textContent=name;nm.title=name;
+  var st=document.createElement('span');st.className='upstatus';
+  top.appendChild(nm);top.appendChild(st);
+  var bar=document.createElement('div');bar.className='upbar';
+  var fill=document.createElement('div');fill.className='upbarfill';
+  bar.appendChild(fill);
+  el.appendChild(top);el.appendChild(bar);
+  traylist.appendChild(el);
+  return{fill:fill,st:st,el:el};
+}
+function failMsg(s){
+  if(s===403)return'not allowed';
+  if(s===409)return'folder missing';
+  if(s===507)return'out of space';
+  return'HTTP '+s;
+}
+function put(name,file,r){
+  return new Promise(function(resolve){
+    var xhr=new XMLHttpRequest();
+    xhr.open('PUT',base+encodeURIComponent(name),true);
+    xhr.upload.onprogress=function(e){
+      if(e.lengthComputable){var p=Math.round(e.loaded/e.total*100);
+        r.fill.style.width=p+'%';r.st.textContent=p+'%';}
+    };
+    xhr.onload=function(){
+      if(xhr.status>=200&&xhr.status<300){r.fill.style.width='100%';
+        r.st.textContent='done';r.el.className='uprow ok';resolve(true);}
+      else{r.st.textContent=failMsg(xhr.status);r.el.className='uprow bad';
+        resolve(false);}
+    };
+    xhr.onerror=function(){r.st.textContent='network error';
+      r.el.className='uprow bad';resolve(false);};
+    xhr.send(file);
+  });
+}
+function handleFiles(files){
+  files=(files||[]).filter(function(f){return f;});
+  if(!files.length||uploading)return;
+  uploading=true;tray.hidden=false;traylist.textContent='';
+  var items=files.map(function(f){return{f:f,r:makeRow(f.name)};});
+  var ok=0,fail=0;
+  traytitle.textContent='Uploading '+files.length+' file'+(files.length===1?'':'s')+'...';
+  var chain=Promise.resolve();
+  items.forEach(function(it){
+    chain=chain.then(function(){
+      return put(it.f.name,it.f,it.r).then(function(good){
+        if(good)ok++;else fail++;});
+    });
+  });
+  chain.then(function(){
+    uploading=false;
+    if(fail){traytitle.textContent=ok+' uploaded, '+fail+' failed';}
+    else{traytitle.textContent='Uploaded '+ok+' file'+(ok===1?'':'s');
+      setTimeout(function(){window.location.reload();},600);}
+  });
+}
+var depth=0;
+window.addEventListener('dragenter',function(e){if(!isFileDrag(e))return;
+  e.preventDefault();depth++;dropzone.hidden=false;});
+window.addEventListener('dragover',function(e){if(!isFileDrag(e))return;
+  e.preventDefault();});
+window.addEventListener('dragleave',function(e){if(!isFileDrag(e))return;
+  depth--;if(depth<=0){depth=0;dropzone.hidden=true;}});
+window.addEventListener('drop',function(e){if(!isFileDrag(e))return;
+  e.preventDefault();depth=0;dropzone.hidden=true;
+  handleFiles(filesFromDrop(e.dataTransfer));});
+btn.addEventListener('click',function(){picker.click();});
+picker.addEventListener('change',function(){
+  if(picker.files&&picker.files.length)handleFiles([].slice.call(picker.files));
+  picker.value='';});
+trayclose.addEventListener('click',function(){tray.hidden=true;});
 })();
 """
 
@@ -1087,6 +1230,40 @@ class Listing:
         # minus ui=rich.
         simple_url = _abs(environ, path) + _url_with(qs, ui=None)
 
+        # Upload is offered only where a PUT would actually be allowed: the
+        # current folder must resolve to read-write. The share root (no rule
+        # covers it) and read-only folders get no affordance, matching the
+        # gate's 403. Everything below is progressive enhancement — with JS
+        # off, or in a read-only folder, the page is exactly as before.
+        writable = (
+            resolve_permission(self._world_writable, folders, segments)[0] == "rw"
+        )
+        path_label = escape((script + path).rstrip("/") + "/")
+        if writable:
+            body_attrs = (
+                f' data-upload-url="{escape(_abs(environ, path), quote=True)}"'
+            )
+            upload_html = (
+                '<button type="button" id="btn-upload">upload</button>\n'
+                '<input type="file" id="file-input" multiple hidden>\n'
+            )
+            upload_ui = (
+                '<div class="dropzone" id="dropzone" hidden>'
+                '<div class="dropbox">Drop files to upload to<br>'
+                f"<b>{path_label}</b></div></div>\n"
+                '<div class="tray" id="tray" hidden>'
+                '<div class="trayhead"><span id="traytitle"></span>'
+                '<button type="button" id="trayclose" '
+                'aria-label="close">&times;</button></div>'
+                '<div class="traylist" id="traylist"></div></div>\n'
+            )
+            upload_js = f"<script>{JS_UPLOAD}</script>\n"
+        else:
+            body_attrs = ""
+            upload_html = ""
+            upload_ui = ""
+            upload_js = ""
+
         cards = []
         if segments:
             parent_segs = segments[:-1]
@@ -1168,7 +1345,7 @@ class Listing:
             f'<link rel="icon" href="{FAVICON}">\n'
             f"<script>{JS_THEME}</script>\n"
             f"<style>{CSS}{RICH_CSS}</style>\n"
-            "</head>\n<body>\n"
+            f"</head>\n<body{body_attrs}>\n"
             '<div class="wrap">\n'
             "<header>\n"
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
@@ -1179,6 +1356,7 @@ class Listing:
             '<span class="selcount" id="selcount"></span>\n'
             '<span class="status" id="status"></span>\n'
             '<span class="spacer"></span>\n'
+            f"{upload_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
             f'<a class="viewlink" href="{simple_url}">list view</a>\n'
@@ -1192,6 +1370,7 @@ class Listing:
             '<button id="theme-toggle" type="button">light mode</button>\n'
             "</footer>\n"
             "</div>\n"
+            f"{upload_ui}"
             '<div class="modal" id="modal-delete" hidden>\n'
             '<div class="modalbox" role="dialog" aria-modal="true"'
             ' aria-labelledby="del-title">\n'
@@ -1201,6 +1380,7 @@ class Listing:
             '<button type="button" id="del-cancel">cancel</button>\n'
             '<button type="button" id="del-ok" class="danger">delete</button>\n'
             "</div>\n</div>\n</div>\n"
+            f"{upload_js}"
             f"<script>{JS_RICH}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
