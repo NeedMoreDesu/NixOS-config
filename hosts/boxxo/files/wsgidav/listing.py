@@ -207,10 +207,12 @@ CSS = """
 :root{
   --bg:#0d1117; --surface:#161b22; --fg:#e6edf3; --muted:#7d8590;
   --border:#30363d; --hover:#161b22; --accent:#58a6ff; --dir:#79c0ff;
+  --selbg:rgba(56,139,253,.15);
 }
 [data-theme="light"]{
   --bg:#ffffff; --surface:#f6f8fa; --fg:#1f2328; --muted:#59636e;
   --border:#d1d9e0; --hover:#f6f8fa; --accent:#0969da; --dir:#0550ae;
+  --selbg:rgba(9,105,218,.1);
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -245,7 +247,14 @@ th a:hover{color:var(--accent)}
 .sortbar{display:none}
 td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
 tbody tr:hover td{background:var(--hover)}
+tbody tr.selected td{background:var(--selbg)}
 tbody tr.rowlink{cursor:pointer}
+/* Leading selection column: hugs its checkbox so it costs no horizontal space.
+   Hidden on phones together with nothing else — selection must stay reachable
+   there, so only the size/date columns drop out (see the media query). */
+td.selcell{width:1%; padding-right:0}
+.selcell .sel{cursor:pointer; accent-color:var(--accent); width:1.05rem;
+  height:1.05rem; vertical-align:middle; margin:0}
 td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
   font-variant-numeric:tabular-nums}
 td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
@@ -292,10 +301,12 @@ footer .count{margin-right:auto}
 }
 """
 
-# Rich view (?ui=rich): a grid of cards instead of a table. Appended after the
+# Grid view (?ui=grid): a grid of cards instead of a table. Appended after the
 # base CSS, so it reuses the same custom properties; only the presentation
-# differs — the data, permission filtering and sorting are identical.
-RICH_CSS = """
+# differs — the data, permission filtering and sorting are identical. Most of
+# this block is shared chrome (toolbar, modals, dropzone, tray) that both views
+# emit; the card/grid rules only apply where those elements exist.
+GRID_CSS = """
 .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));
   gap:.75rem; padding:.9rem 0}
 .card{position:relative; border:1px solid var(--border); border-radius:.5rem;
@@ -337,7 +348,7 @@ button.danger{color:#f85149}
 .toolbar button.danger:hover,.modalbtns button.danger:hover{border-color:#f85149}
 .viewlink{color:var(--muted); text-decoration:none}
 .viewlink:hover{color:var(--accent); text-decoration:underline}
-/* The rich view has no table headers, so the sort bar — which the table view
+/* The grid view has no table headers, so the sort bar — which the table view
    hides on wide screens and shows only on mobile — is pinned into the toolbar
    here. Scoping under .toolbar lifts the base display:none without touching
    the table view. */
@@ -349,6 +360,16 @@ button.danger{color:#f85149}
   white-space:nowrap}
 .toolbar .sortbar a:hover{color:var(--accent)}
 .toolbar .sortbar a.active{color:var(--fg); font-weight:600}
+/* The table view sorts via its <th> links on wide screens, so its toolbar sort
+   bar is hidden there and appears only on mobile — where the <thead> (and with
+   it the th sort links) is hidden. The grid has no headers, so its toolbar sort
+   bar is always visible (the rule above). body.view-table out-specifies the
+   .toolbar .sortbar rule; the mobile block re-shows it inside the breakpoint. */
+body.view-table .toolbar .sortbar{display:none}
+@media (max-width:40rem){
+  body.view-table .toolbar .sortbar{display:flex; flex-wrap:wrap;
+    align-items:center; gap:.3rem .9rem}
+}
 .empty{grid-column:1/-1; padding:2.5rem 1rem; text-align:center;
   color:var(--muted); font-style:italic}
 .modal{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20;
@@ -467,24 +488,31 @@ l[i].textContent=g.day+' '+g.month+' '+g.year+' '+g.hour+':'+g.minute;
 
 # Progressive enhancement: make each listing row a click target, not just the
 # name link. The rowlink class (and thus the pointer cursor) is only added when
-# JS is running, so without JS nothing looks clickable that isn't.
+# JS is running, so without JS nothing looks clickable that isn't. Clicks on
+# the selection checkbox (or its cell) are left alone so ticking a box selects
+# rather than navigating into the entry.
 JS_ROW = """
 (function(){var r=document.querySelectorAll('tbody tr[data-href]');
 for(var i=0;i<r.length;i++){(function(row){row.classList.add('rowlink');
-row.addEventListener('click',function(ev){if(ev.target.closest('a,button'))
+row.addEventListener('click',function(ev){if(ev.target.closest(
+'a,button,input,label,.selcell'))
 return;window.location=row.getAttribute('data-href');});})(r[i]);}})();
 """
 
-# Rich-view interactivity: multi-select over the server-rendered cards, and
-# delete behind a confirm dialog. The cards and their data-href URLs are
-# already in the HTML; this only tracks selection and issues WebDAV DELETEs —
-# the gate permission-checks and audits each one, exactly as a manual client
-# would. Without JS the page is still a browsable grid (the cards are links);
-# only selection/acting is lost.
-JS_RICH = """
+# Listing interactivity, shared by the table and grid views: multi-select over
+# the server-rendered entries, and delete behind a confirm dialog. The entries
+# and their data-href URLs are already in the HTML; this only tracks selection
+# and issues WebDAV DELETEs — the gate permission-checks and audits each one,
+# exactly as a manual client would. It finds the entries by [data-name] inside
+# whichever listing container this view renders (#grid for the grid, <tbody>
+# for the table), so the same code drives both. Without JS the page is still a
+# browsable listing (the entries are links); only selection/acting is lost.
+JS_LISTING = """
 (function(){
-var grid=document.getElementById('grid');if(!grid)return;
-var cards=[];
+var isGrid=!!document.getElementById('grid');
+var listing=isGrid?document.getElementById('grid'):document.querySelector('tbody');
+if(!listing)return;
+var items=[];
 var selall=document.getElementById('selall');
 var count=document.getElementById('selcount');
 var delbtn=document.getElementById('btn-delete');
@@ -496,38 +524,38 @@ var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
 var delcancel=document.getElementById('del-cancel');
 var status=document.getElementById('status');
-function sels(){return cards.filter(function(c){return c.querySelector('.sel').checked;});}
+function sels(){return items.filter(function(c){return c.querySelector('.sel').checked;});}
 function refresh(){
   var n=sels().length;
-  cards.forEach(function(c){c.classList.toggle('selected',c.querySelector('.sel').checked);});
+  items.forEach(function(c){c.classList.toggle('selected',c.querySelector('.sel').checked);});
   count.textContent=n?(n+' selected'):'';
   delbtn.disabled=!n;
   if(movebtn)movebtn.disabled=!n;
   if(copybtn)copybtn.disabled=!n;
   if(dlbtn)dlbtn.textContent=n?('download ('+n+')'):'download';
-  var all=cards.length>0&&n===cards.length;
+  var all=items.length>0&&n===items.length;
   selall.checked=all;selall.indeterminate=n>0&&!all;
 }
-function wireCards(){
-  cards=[].slice.call(grid.querySelectorAll('.card[data-name]'));
-  cards.forEach(function(c){c.querySelector('.sel').addEventListener('change',refresh);});
+function wireItems(){
+  items=[].slice.call(listing.querySelectorAll('[data-name]'));
+  items.forEach(function(c){c.querySelector('.sel').addEventListener('change',refresh);});
 }
 function refreshListing(){
   fetch(window.location.href,{cache:'no-store'}).then(function(r){return r.text();}).then(function(html){
     var doc=new DOMParser().parseFromString(html,'text/html');
-    var ng=doc.getElementById('grid');
-    if(ng)grid.innerHTML=ng.innerHTML;
+    var nl=isGrid?doc.getElementById('grid'):doc.querySelector('tbody');
+    if(nl)listing.innerHTML=nl.innerHTML;
     var nc=doc.querySelector('footer .count');
     var cc=document.querySelector('footer .count');
     if(nc&&cc)cc.textContent=nc.textContent;
-    wireCards();
+    wireItems();
     refresh();
   },function(){window.location.reload();});
 }
 window.refreshListing=refreshListing;
-wireCards();
+wireItems();
 selall.addEventListener('change',function(){
-  cards.forEach(function(c){c.querySelector('.sel').checked=selall.checked;});
+  items.forEach(function(c){c.querySelector('.sel').checked=selall.checked;});
   refresh();});
 function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
@@ -556,7 +584,7 @@ refresh();
 // Browsers restore checkbox state on reload/back-navigate; the selection must
 // not survive an action, so force it empty whenever the page is shown.
 window.addEventListener('pageshow',function(){
-  cards.forEach(function(c){c.querySelector('.sel').checked=false;});
+  items.forEach(function(c){c.querySelector('.sel').checked=false;});
   refresh();
 });
 })();
@@ -1178,7 +1206,7 @@ if(rootUrl.charAt(rootUrl.length-1)!=='/')rootUrl+='/';
 var busy=false;
 var mode='move';
 var cur=base;
-function sels(){return [].slice.call(document.querySelectorAll('.card[data-name]')).filter(function(c){return c.querySelector('.sel').checked;});}
+function sels(){return [].slice.call(document.querySelectorAll('[data-name]')).filter(function(c){return c.querySelector('.sel').checked;});}
 var PROPFIND_BODY='<?xml version="1.0" encoding="utf-8"?>'
   +'<D:propfind xmlns:D="DAV:"><D:prop>'
   +'<D:resourcetype/><D:displayname/></D:prop></D:propfind>';
@@ -1636,10 +1664,9 @@ function create(){
 JS_DOWNLOAD = """
 (function(){
 var btn=document.getElementById('btn-download');if(!btn)return;
-var grid=document.getElementById('grid');if(!grid)return;
 btn.addEventListener('click',function(){
-  var cards=[].slice.call(grid.querySelectorAll('.card[data-name]'));
-  var names=cards.filter(function(c){return c.querySelector('.sel').checked;})
+  var items=[].slice.call(document.querySelectorAll('[data-name]'));
+  var names=items.filter(function(c){return c.querySelector('.sel').checked;})
                 .map(function(c){return c.getAttribute('data-name');});
   var form=document.createElement('form');
   form.method='POST';
@@ -1765,7 +1792,7 @@ def _sortbar_link(qs, sort_key, desc, column, label):
 
     The active column shows its direction and flips on a click; an inactive
     column switches to that column's default direction. The rest of the query
-    string — notably ``ui=rich`` — rides along via ``_url_with``.
+    string — notably ``ui=grid`` — rides along via ``_url_with``.
     """
     if sort_key == column:
         href = _url_with(qs, dir="asc" if desc else "desc")
@@ -1781,8 +1808,10 @@ def _sortbar_link(qs, sort_key, desc, column, label):
 def _sortbar_nav(qs, sort_key, desc):
     """The compact name/size/date sort bar, as a ``<nav>``.
 
-    Shared by the table view (its only sort control on narrow screens) and the
-    rich toolbar (its only sort control, since the grid has no table headers).
+    The grid's only sort control (it has no table headers), so it is always
+    shown there. The table view sorts via its ``<th>`` links on wide screens
+    (where this bar is hidden) and falls back to it on narrow screens, where
+    the ``<thead>`` is hidden.
     """
     return (
         '<nav class="sortbar" aria-label="sort">'
@@ -1848,17 +1877,17 @@ def _has_thumb(fs_root, segments, name):
     return os.path.isfile(path)
 
 
-def _is_rich(qs):
-    """True when ``?ui=rich`` selects the rich (grid) view.
-
-    The minimal listing stays the default; anything else (absent, ``simple``,
-    a typo) renders the table.
+def _is_grid(qs):
+    """True when ``?ui=grid`` selects the grid view.
+    The table listing is the default; anything else (absent, ``table``, a
+    typo) renders it. ``?ui=rich`` is still accepted as the old name for the
+    grid so bookmarked/shareable links keep working.
     """
     try:
         found = parse_qs(qs or "", keep_blank_values=True)
     except Exception:  # noqa: BLE001 - a malformed query must not 500 the page
         return False
-    return (found.get("ui") or [""])[0].strip().lower() == "rich"
+    return (found.get("ui") or [""])[0].strip().lower() in ("grid", "rich")
 
 
 def _time_attrs(epoch):
@@ -2158,10 +2187,12 @@ class Listing:
 
         qs = environ.get("QUERY_STRING") or ""
         show_hidden = _query_flag(qs, "hidden")
-        # ?ui=rich opts into the grid view; anything else is the minimal
-        # listing. Both render the same permission-filtered entries.
-        render = self._render_rich_page if _is_rich(qs) else self._render_page
-        body = render(environ, dav_res, path, show_hidden).encode("utf-8")
+        # ?ui=grid opts into the grid view; anything else is the table listing.
+        # Both render the same permission-filtered entries over the same chrome.
+        view = "grid" if _is_grid(qs) else "table"
+        body = self._render_page(
+            environ, dav_res, path, show_hidden, view
+        ).encode("utf-8")
         headers = [
             ("Content-Type", "text/html; charset=utf-8"),
             ("Content-Length", str(len(body))),
@@ -2400,7 +2431,19 @@ class Listing:
         entries.sort(key=lambda e: e["name"].lower())
         return entries
 
-    def _render_page(self, environ, dav_res, path, show_hidden):
+    def _render_page(self, environ, dav_res, path, show_hidden, view):
+        """Render the folder listing as the table (default) or grid view.
+
+        ``view`` is "grid" when ``?ui=grid`` is set, otherwise "table". Both
+        are the same page over the same permission-filtered entries with the
+        same chrome — toolbar, multi-select, upload/move/copy/delete/new
+        folder, the conflict dialog — and differ only in the entry markup:
+        table rows with sortable headers, or grid cards with thumbnails. The
+        data, permission filtering and sorting are identical; the interactive
+        parts are progressive enhancement, so with JS off every entry is still
+        a plain link and both views stay browsable (only selection/acting is
+        lost).
+        """
         identity = environ.get("tailscale.identity") or {}
         folders = identity.get("folders") or GUEST_FOLDERS
         who_label = identity.get("username") or "guest"
@@ -2424,197 +2467,40 @@ class Listing:
         # Breadcrumb: share root, then each ancestor dir; the last is current.
         script = environ.get("SCRIPT_NAME") or ""
         root_label = script.rstrip("/").rsplit("/", 1)[-1] or "root"
-        crumbs = [f'<a href="{_abs(environ, "/")}">{escape(root_label)}</a>']
-        for i, seg in enumerate(segments):
-            if i == len(segments) - 1:
-                crumbs.append(f'<span class="cur">{escape(seg)}</span>')
-            else:
-                rel = "/" + "/".join(segments[: i + 1]) + "/"
-                crumbs.append(f'<a href="{_abs(environ, rel)}">{escape(seg)}</a>')
-        crumb_html = '<span class="sep">/</span>'.join(crumbs)
+        is_grid = view == "grid"
 
-        # Rows: a ".." parent link (when not at root), then the entries.
-        rows = []
-        if segments:
-            parent_segs = segments[:-1]
-            parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
-            parent_url = _abs(environ, parent_rel)
-            rows.append(
-                f'<tr class="parent" data-href="{parent_url}"><td colspan="3">'
-                f'<a class="up" href="{parent_url}">{ICON_UP} ..</a>'
-                f"</td></tr>"
-            )
-        for e in entries:
-            name = e["name"]
-            url = _abs(environ, path + name)
-            if e["is_dir"]:
-                url += "/"
-                icon, link_cls = ICON_DIR, "dir"
-                size_txt = human_size(e["size"])  # precomputed folder size, or None
-                disp = escape(name) + "/"
-            else:
-                icon = _icon_for(name)
-                link_cls, size_txt = "file", human_size(e["size"])
-                disp = escape(name)
-            iso, fb = _time_attrs(e["last_modified"])
-            time_html = (
-                f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
-            )
-            title = ' title="symlink"' if e["is_link"] else ""
-            # On phones the size/date columns are hidden; this muted line under
-            # the name keeps that metadata reachable: the date always, plus the
-            # size whenever it is known (files always have one; directories once
-            # the folder-metadata reconciler has filled theirs in).
-            meta = time_html
-            if size_txt != "–":
-                meta = f"{time_html} · {size_txt}"
-            rows.append(
-                f'<tr class="{"dir" if e["is_dir"] else "file"}" data-href="{url}">'
-                f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
-                f'{icon}<span class="nm">{disp}</span></a>'
-                f'<span class="meta">{meta}</span></td>'
-                f'<td class="size">{size_txt}</td>'
-                f'<td class="date">{time_html}</td>'
-                f"</tr>"
-            )
-        if not entries:
-            rows.append(
-                '<tr><td colspan="3" class="empty">empty'
-                + ("" if show_hidden else " (no visible items)")
-                + "</td></tr>"
-            )
+        # Every navigation link carries the current view (ui=grid for the grid;
+        # no ui for the table) plus the sort/dir/hidden state, so browsing never
+        # loses context and switching views keeps it.
+        def nav(rel):
+            if is_grid:
+                return _abs(environ, rel) + _url_with(qs, ui="grid")
+            return _abs(environ, rel) + _url_with(qs)
 
-        # Footer: item count, hidden toggle, theme toggle.
-        n = len(entries)
-        count_txt = f"{n} item{'s' if n != 1 else ''}"
-        base = _abs(environ, path)
-        if show_hidden:
-            toggle = f'<a href="{base}{_url_with(qs, hidden=None)}">hide hidden</a>'
+        # The link to the *other* view: the grid points back at the table
+        # (drop ui), the table points at the grid (add ui=grid).
+        if is_grid:
+            other_url = _abs(environ, path) + _url_with(qs, ui=None)
+            other_label = "list view"
         else:
-            toggle = f'<a href="{base}{_url_with(qs, hidden="1")}">show hidden</a>'
-        # Link to the opt-in rich (grid) view, carrying the same sort/dir/hidden
-        # state so switching views never loses context.
-        gridlink = f'<a href="{base}{_url_with(qs, ui="rich")}">grid view</a>'
+            other_url = _abs(environ, path) + _url_with(qs, ui="grid")
+            other_label = "grid view"
 
-        # Sortable column headers: clicking sorts server-side; the active column
-        # shows its direction and clicking it again flips. The hidden flag rides
-        # along so toggling hidden never loses the sort (and vice versa).
-        def sort_link(column, label, css):
-            if sort_key == column:
-                href = _url_with(qs, dir="asc" if desc else "desc")
-                arrow = " ↓" if desc else " ↑"
-            else:
-                href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
-                arrow = ""
-            cls = f' class="{css}"' if css else ""
-            return f'<th{cls}><a href="{href}">{label}{arrow}</a></th>'
-
-        thead = (
-            "<thead><tr>"
-            + sort_link("name", "Name", "")
-            + sort_link("size", "Size", "size")
-            + sort_link("date", "Modified", "date")
-            + "</tr></thead>"
-        )
-
-        # Mobile sort bar: the Size/Modified <th>s that carry the sort links are
-        # hidden on narrow screens (and the whole <thead> with them), so a phone
-        # would otherwise be able to sort by Name only. This compact bar offers
-        # all three columns and is the sole sort control on mobile; the rich
-        # toolbar reuses the same bar (the grid has no table headers to hang
-        # sort links on).
-        sortbar = _sortbar_nav(qs, sort_key, desc)
-
-        title = escape((script + path).rstrip("/") + "/")
-        return (
-            "<!DOCTYPE html>\n"
-            '<html lang="en" data-theme="dark">\n<head>\n'
-            '<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            f"<title>{title}</title>\n"
-            f'<link rel="icon" href="{FAVICON}">\n'
-            f"<script>{JS_THEME}</script>\n"
-            f"<style>{CSS}</style>\n"
-            "</head>\n<body>\n"
-            '<div class="wrap">\n'
-            "<header>\n"
-            f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
-            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
-            "</header>\n"
-            + sortbar
-            + "<table>\n"
-            + thead
-            + "\n"
-            "<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>\n"
-            "<footer>\n"
-            f'<span class="count">{count_txt}</span>\n'
-            f"{toggle}\n"
-            f"{gridlink}\n"
-            '<button id="theme-toggle" type="button">light mode</button>\n'
-            "</footer>\n"
-            "</div>\n"
-            f"<script>{JS_TOGGLE}</script>\n"
-            f"<script>{JS_TIME}</script>\n"
-            f"<script>{JS_ROW}</script>\n"
-            "</body>\n</html>\n"
-        )
-
-    def _render_rich_page(self, environ, dav_res, path, show_hidden):
-        """The opt-in ``?ui=rich`` view: a grid of cards over the same entries.
-
-        The data and permission filtering are identical to :meth:`_render_page`
-        (same :meth:`_visible_entries`, dir-size pre-pass and sort); only the
-        presentation differs — cards with thumbnails instead of a table, plus
-        the selection/delete toolbar. The interactive parts are progressive
-        enhancement: with JS off the cards are still plain links, so the grid
-        stays browsable and only selection/acting is lost.
-        """
-        identity = environ.get("tailscale.identity") or {}
-        folders = identity.get("folders") or GUEST_FOLDERS
-        who_label = identity.get("username") or "guest"
-        qs = environ.get("QUERY_STRING") or ""
-        entries = self._visible_entries(dav_res, path, show_hidden, folders)
-        segments = [seg for seg in path.split("/") if seg and seg != "."]
-        provider = environ.get("wsgidav.provider")
-        fs_root = getattr(provider, "root_folder_path", "") if provider else ""
-        # Directories display (and sort by) their precomputed recursive size,
-        # exactly as the table view does; "–" until the reconciler fills it in.
-        for e in entries:
-            if e["is_dir"]:
-                e["size"] = _read_folder_size(fs_root, segments + [e["name"]])
-        sort_key, desc = _sort_params(qs)
-        _sort_entries(entries, sort_key, desc)
-
-        script = environ.get("SCRIPT_NAME") or ""
-        root_label = script.rstrip("/").rsplit("/", 1)[-1] or "root"
-
-        # Every navigation link in this view carries ?ui=rich (plus the current
-        # sort/dir/hidden state) so browsing stays in the rich view.
-        def rurl(rel):
-            return _abs(environ, rel) + _url_with(qs, ui="rich")
-
-        crumbs = [f'<a href="{rurl("/")}">{escape(root_label)}</a>']
+        crumbs = [f'<a href="{nav("/")}">{escape(root_label)}</a>']
         for i, seg in enumerate(segments):
             if i == len(segments) - 1:
                 crumbs.append(f'<span class="cur">{escape(seg)}</span>')
             else:
                 rel = "/" + "/".join(segments[: i + 1]) + "/"
-                crumbs.append(f'<a href="{rurl(rel)}">{escape(seg)}</a>')
+                crumbs.append(f'<a href="{nav(rel)}">{escape(seg)}</a>')
         crumb_html = '<span class="sep">/</span>'.join(crumbs)
 
-        # "list view" drops back to the minimal listing: same path and state,
-        # minus ui=rich.
-        simple_url = _abs(environ, path) + _url_with(qs, ui=None)
-
-        # The grid has no table headers, so sorting lives in the toolbar via the
-        # same compact bar the table view shows on narrow screens.
-        sortbar = _sortbar_nav(qs, sort_key, desc)
-
-        # Upload is offered only where a PUT would actually be allowed: the
-        # current folder must resolve to read-write. The share root (no rule
-        # covers it) and read-only folders get no affordance, matching the
-        # gate's 403. Everything below is progressive enhancement — with JS
-        # off, or in a read-only folder, the page is exactly as before.
+        # Upload/move/copy/new-folder are offered only where a write would
+        # actually be allowed: the current folder must resolve read-write. The
+        # share root (no rule covers it) and read-only folders get no
+        # affordance, matching the gate's 403. Everything below is progressive
+        # enhancement — with JS off, or in a read-only folder, the page is
+        # exactly the plain listing.
         writable = (
             resolve_permission(self._world_writable, folders, segments)[0] == "rw"
         )
@@ -2634,9 +2520,7 @@ class Listing:
                 '<button type="button" id="btn-move" disabled>move</button>\n'
                 '<button type="button" id="btn-copy" disabled>copy</button>\n'
             )
-            mkdir_html = (
-                '<button type="button" id="btn-mkdir">new folder</button>\n'
-            )
+            mkdir_html = '<button type="button" id="btn-mkdir">new folder</button>\n'
             upload_ui = (
                 '<div class="dropzone" id="dropzone" hidden>'
                 '<div class="dropbox">Drop files or folders to upload to<br>'
@@ -2699,80 +2583,176 @@ class Listing:
             upload_ui = ""
             upload_js = ""
 
-        cards = []
-        if segments:
-            parent_segs = segments[:-1]
-            parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
-            purl = rurl(parent_rel)
-            cards.append(
-                f'<div class="card up" data-href="{purl}">'
-                f'<a class="cardlink" href="{purl}">'
-                f'<span class="thumb">{ICON_UP}</span>'
-                f'<span class="cname">..</span></a></div>'
-            )
-        for e in entries:
-            name = e["name"]
-            is_dir = e["is_dir"]
-            if is_dir:
-                url = rurl(path + name + "/")
-                thumb = ICON_DIR
-                disp = escape(name) + "/"
-            else:
-                url = _abs(environ, path + name)
-                if _has_thumb(fs_root, segments, name):
-                    turl = _abs(
-                        environ, path + ".folder_metadata/thumbs/" + name
-                    )
-                    thumb = (
-                        f'<img class="timg" src="{turl}" alt="" loading="lazy">'
-                    )
+        # The grid has no table headers, so sorting lives in the toolbar via the
+        # same compact bar; the table view also carries it in the toolbar but
+        # hides it on wide screens, where its sortable <th> headers take over
+        # (see the body.view-table rules in the CSS).
+        sortbar = _sortbar_nav(qs, sort_key, desc)
+
+        # Entries: grid cards or table rows, over the same sorted entries. A
+        # ".." parent link (when not at root) comes first and is not selectable
+        # (it carries data-href but no data-name).
+        if is_grid:
+            cards = []
+            if segments:
+                parent_segs = segments[:-1]
+                parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
+                purl = nav(parent_rel)
+                cards.append(
+                    f'<div class="card up" data-href="{purl}">'
+                    f'<a class="cardlink" href="{purl}">'
+                    f'<span class="thumb">{ICON_UP}</span>'
+                    f'<span class="cname">..</span></a></div>'
+                )
+            for e in entries:
+                name = e["name"]
+                is_dir = e["is_dir"]
+                if is_dir:
+                    url = nav(path + name + "/")
+                    thumb = ICON_DIR
+                    disp = escape(name) + "/"
                 else:
-                    thumb = _icon_for(name)
-                disp = escape(name)
-            iso, fb = _time_attrs(e["last_modified"])
-            time_html = (
-                f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
+                    url = nav(path + name)
+                    if _has_thumb(fs_root, segments, name):
+                        turl = _abs(
+                            environ, path + ".folder_metadata/thumbs/" + name
+                        )
+                        thumb = (
+                            f'<img class="timg" src="{turl}" alt="" loading="lazy">'
+                        )
+                    else:
+                        thumb = _icon_for(name)
+                    disp = escape(name)
+                iso, fb = _time_attrs(e["last_modified"])
+                time_html = (
+                    f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
+                )
+                size_txt = human_size(e["size"])
+                # Date and size on separate lines: joined with a middot they
+                # wrap to two ragged lines on a narrow card anyway, so give each
+                # its own line up front — aligned and predictable.
+                meta = f'<span class="cdate">{time_html}</span>'
+                if size_txt != "–":
+                    meta += f'<span class="csize">{size_txt}</span>'
+                link_title = ' title="symlink"' if e["is_link"] else ""
+                cards.append(
+                    f'<div class="card {"dir" if is_dir else "file"}"'
+                    f' data-href="{url}" data-name="{escape(name, quote=True)}"'
+                    f' data-isdir="{"1" if is_dir else "0"}">'
+                    f'<label class="selhit"><input type="checkbox" class="sel"'
+                    f' aria-label="select {escape(name)}"></label>'
+                    f'<a class="cardlink" href="{url}"{link_title}>'
+                    f'<span class="thumb">{thumb}</span>'
+                    f'<span class="cname">{disp}</span>'
+                    f'<span class="cmeta">{meta}</span></a></div>'
+                )
+            if not entries:
+                cards.append(
+                    '<div class="empty">empty'
+                    + ("" if show_hidden else " (no visible items)")
+                    + "</div>"
+                )
+            entries_html = (
+                '<div class="grid" id="grid">\n' + "\n".join(cards) + "\n</div>\n"
             )
-            size_txt = human_size(e["size"])
-            # Date and size on separate lines: joined with a middot they wrap to
-            # two ragged lines on a narrow card anyway, so give each its own
-            # line up front — aligned and predictable instead of wrapping.
-            meta = f'<span class="cdate">{time_html}</span>'
-            if size_txt != "–":
-                meta += f'<span class="csize">{size_txt}</span>'
-            link_title = ' title="symlink"' if e["is_link"] else ""
-            cards.append(
-                f'<div class="card {"dir" if is_dir else "file"}"'
-                f' data-href="{url}" data-name="{escape(name, quote=True)}"'
-                f' data-isdir="{"1" if is_dir else "0"}">'
-                f'<label class="selhit"><input type="checkbox" class="sel"'
-                f' aria-label="select {escape(name)}"></label>'
-                f'<a class="cardlink" href="{url}"{link_title}>'
-                f'<span class="thumb">{thumb}</span>'
-                f'<span class="cname">{disp}</span>'
-                f'<span class="cmeta">{meta}</span></a></div>'
+            row_nav_js = ""  # the grid navigates through its card links natively
+        else:
+            rows = []
+            if segments:
+                parent_segs = segments[:-1]
+                parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
+                parent_url = nav(parent_rel)
+                rows.append(
+                    f'<tr class="parent" data-href="{parent_url}"><td colspan="4">'
+                    f'<a class="up" href="{parent_url}">{ICON_UP} ..</a>'
+                    f"</td></tr>"
+                )
+            for e in entries:
+                name = e["name"]
+                if e["is_dir"]:
+                    url = nav(path + name + "/")
+                    icon, link_cls = ICON_DIR, "dir"
+                    size_txt = human_size(e["size"])  # precomputed, or None
+                    disp = escape(name) + "/"
+                else:
+                    url = nav(path + name)
+                    icon = _icon_for(name)
+                    link_cls, size_txt = "file", human_size(e["size"])
+                    disp = escape(name)
+                iso, fb = _time_attrs(e["last_modified"])
+                time_html = (
+                    f'<time datetime="{iso}">{escape(fb)}</time>' if iso else escape(fb)
+                )
+                title = ' title="symlink"' if e["is_link"] else ""
+                # On phones the size/date columns are hidden; this muted line
+                # under the name keeps that metadata reachable: the date always,
+                # plus the size whenever it is known.
+                meta = time_html
+                if size_txt != "–":
+                    meta = f"{time_html} · {size_txt}"
+                rows.append(
+                    f'<tr class="{"dir" if e["is_dir"] else "file"}"'
+                    f' data-href="{url}" data-name="{escape(name, quote=True)}"'
+                    f' data-isdir="{"1" if e["is_dir"] else "0"}">'
+                    f'<td class="selcell"><input type="checkbox" class="sel"'
+                    f' aria-label="select {escape(name)}"></td>'
+                    f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
+                    f'{icon}<span class="nm">{disp}</span></a>'
+                    f'<span class="meta">{meta}</span></td>'
+                    f'<td class="size">{size_txt}</td>'
+                    f'<td class="date">{time_html}</td>'
+                    f"</tr>"
+                )
+            if not entries:
+                rows.append(
+                    '<tr><td colspan="4" class="empty">empty'
+                    + ("" if show_hidden else " (no visible items)")
+                    + "</td></tr>"
+                )
+
+            # Sortable column headers: clicking sorts server-side; the active
+            # column shows its direction and clicking it again flips. The href
+            # is a bare query string, so it keeps the current path and every
+            # other param (hidden, and the view — the table carries no ui).
+            def sort_link(column, label, css):
+                if sort_key == column:
+                    href = _url_with(qs, dir="asc" if desc else "desc")
+                    arrow = " ↓" if desc else " ↑"
+                else:
+                    href = _url_with(qs, sort=column, dir=SORT_DEFAULT_DIR[column])
+                    arrow = ""
+                cls = f' class="{css}"' if css else ""
+                return f'<th{cls}><a href="{href}">{label}{arrow}</a></th>'
+
+            thead = (
+                "<thead><tr>"
+                '<th class="selcell"></th>'
+                + sort_link("name", "Name", "")
+                + sort_link("size", "Size", "size")
+                + sort_link("date", "Modified", "date")
+                + "</tr></thead>"
             )
-        if not entries:
-            cards.append(
-                '<div class="empty">empty'
-                + ("" if show_hidden else " (no visible items)")
-                + "</div>"
+            entries_html = (
+                "<table>\n"
+                + thead
+                + "\n<tbody>\n"
+                + "\n".join(rows)
+                + "\n</tbody>\n</table>\n"
             )
+            row_nav_js = f"<script>{JS_ROW}</script>\n"
 
         n = len(entries)
         count_txt = f"{n} item{'s' if n != 1 else ''}"
         base = _abs(environ, path)
-        if show_hidden:
-            toggle = (
-                f'<a href="{base}{_url_with(qs, hidden=None, ui="rich")}">'
-                f"hide hidden</a>"
-            )
+        hidden_val = None if show_hidden else "1"
+        if is_grid:
+            toggle_url = _url_with(qs, hidden=hidden_val, ui="grid")
         else:
-            toggle = (
-                f'<a href="{base}{_url_with(qs, hidden="1", ui="rich")}">'
-                f"show hidden</a>"
-            )
+            toggle_url = _url_with(qs, hidden=hidden_val)
+        toggle_label = "hide hidden" if show_hidden else "show hidden"
+        toggle = f'<a href="{base}{toggle_url}">{toggle_label}</a>'
 
+        body_class = "view-grid" if is_grid else "view-table"
         title = escape((script + path).rstrip("/") + "/")
         return (
             "<!DOCTYPE html>\n"
@@ -2782,8 +2762,8 @@ class Listing:
             f"<title>{title}</title>\n"
             f'<link rel="icon" href="{FAVICON}">\n'
             f"<script>{JS_THEME}</script>\n"
-            f"<style>{CSS}{RICH_CSS}</style>\n"
-            f"</head>\n<body{body_attrs}>\n"
+            f"<style>{CSS}{GRID_CSS}</style>\n"
+            f"</head>\n<body class=\"{body_class}\"{body_attrs}>\n"
             '<div class="wrap">\n'
             "<header>\n"
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
@@ -2803,12 +2783,10 @@ class Listing:
             f"{movecopy_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
-            f'<a class="viewlink" href="{simple_url}">list view</a>\n'
+            f'<a class="viewlink" href="{other_url}">{other_label}</a>\n'
             "</div>\n"
-            '<div class="grid" id="grid">\n'
-            + "\n".join(cards)
-            + "\n</div>\n"
-            "<footer>\n"
+            + entries_html
+            + "<footer>\n"
             f'<span class="count">{count_txt}</span>\n'
             f"{toggle}\n"
             '<button id="theme-toggle" type="button">light mode</button>\n'
@@ -2825,7 +2803,8 @@ class Listing:
             '<button type="button" id="del-ok" class="danger">delete</button>\n'
             "</div>\n</div>\n</div>\n"
             f"{upload_js}"
-            f"<script>{JS_RICH}</script>\n"
+            f"<script>{JS_LISTING}</script>\n"
+            f"{row_nav_js}"
             f"<script>{JS_DOWNLOAD}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
