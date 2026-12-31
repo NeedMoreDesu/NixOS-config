@@ -398,12 +398,13 @@ Edit off clears the selection. The operations below all act on that selection:
 - **Thumbnails** in the grid view — for images, videos, PDFs and office
   documents — from the reconciler's `thumbs/`; the table view uses type icons.
   Images are thumbnailed directly by Pillow; videos get a poster frame
-  (ffmpeg), PDFs their first page (pdftoppm) and office documents a
-  LibreOffice-rendered first page. Each renderer is optional: a file whose
-  renderer is missing, or that fails to render, falls back to its type icon
-  exactly as an unthumbnailed image does. Both views sort through the same
-  server-side, URL-driven control: a **sort bar** (name / size / date) in the
-  toolbar, plus the table's clickable column headers on wide screens.
+  sampled a fifth of the way in (ffmpeg), PDFs their first page (pdftoppm)
+  and office documents a LibreOffice-rendered first page. Each renderer is
+  optional: a file whose renderer is missing, or that fails to render, falls
+  back to its type icon exactly as an unthumbnailed image does. Both views
+  sort through the same server-side, URL-driven control: a **sort bar** (name
+  / size / date) in the toolbar, plus the table's clickable column headers on
+  wide screens.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer tray — and the "Uploaded N

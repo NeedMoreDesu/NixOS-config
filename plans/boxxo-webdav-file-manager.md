@@ -378,14 +378,16 @@ The owner asked for previews across "all reasonable formats" (office documents
 explicitly included), authorising the new server dependencies.
 
 - [x] **Thumbnail videos, PDFs and office documents** — `706610a`: the
-      reconciler now renders a poster frame for videos (ffmpeg, seeking to ~1s
-      and falling back to the first frame for shorter clips), the first page of
-      PDFs (pdftoppm) and the first page of office documents (headless
-      LibreOffice → PDF → pdftoppm), each saved through the same atomic,
-      staleness-checked `_write_thumb` path images use. Renderers are resolved
-      on PATH once per run and are optional — a missing or failing renderer
-      leaves the file on its type icon, so a single bad file never fails the
-      reconciler. The tools (ffmpeg, poppler-utils, libreoffice-still) ride on
+      reconciler now renders a poster frame for videos (ffmpeg, probing the
+      duration and seeking to a fifth of the way in for a representative
+      frame, falling back to ~1s then the first frame — refined in `fe66165`),
+      the first page of PDFs (pdftoppm) and the first page of office documents
+      (headless LibreOffice → PDF → pdftoppm), each saved through the same
+      atomic, staleness-checked `_write_thumb` path images use. Renderers are
+      resolved on PATH once per run and are optional — a missing or failing
+      renderer leaves the file on its type icon, so a single bad file never
+      fails the reconciler. The tools (ffmpeg, poppler-utils,
+      libreoffice-still) ride on
       PATH only inside a `folderMetadataRun` wrapper that both the
       folder-metadata timer and the wsgidav metadata trigger now invoke, so
       they never sit on the wsgidav server's own PATH. The trigger itself is
