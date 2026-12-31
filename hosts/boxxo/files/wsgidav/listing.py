@@ -736,6 +736,50 @@ function start(){
 """
 
 
+# Rich-view folder creation: a "new folder" button opens a small modal and
+# issues a single WebDAV MKCOL into the folder being viewed, so the gate
+# permission-checks and audits it exactly like any other client. MKCOL onto an
+# existing name returns 405, reported as "already exists"; success reloads.
+JS_MKDIR = """
+(function(){
+var base=document.body.getAttribute('data-upload-url');
+var btn=document.getElementById('btn-mkdir');
+var modal=document.getElementById('modal-mkdir');
+var nameEl=document.getElementById('mkdir-name');
+var ok=document.getElementById('mkdir-ok');
+var cancel=document.getElementById('mkdir-cancel');
+var status=document.getElementById('status');
+if(!base||!btn||!modal||!ok||!cancel||!nameEl)return;
+if(base.charAt(base.length-1)!=='/')base+='/';
+function setStatus(t){if(!status)return;status.textContent=t||'';
+  if(t)setTimeout(function(){status.textContent='';},4000);}
+function open(){nameEl.value='';modal.hidden=false;nameEl.focus();}
+function close(){modal.hidden=true;}
+btn.addEventListener('click',open);
+cancel.addEventListener('click',close);
+modal.addEventListener('click',function(e){if(e.target===modal)close();});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&!modal.hidden)close();});
+nameEl.addEventListener('keydown',function(e){
+  if(e.key==='Enter'){e.preventDefault();create();}});
+ok.addEventListener('click',create);
+function create(){
+  var v=nameEl.value.trim();
+  if(!v){nameEl.focus();return;}
+  ok.disabled=true;cancel.disabled=true;
+  fetch(base+encodeURIComponent(v),{method:'MKCOL'}).then(function(r){
+    ok.disabled=false;cancel.disabled=false;
+    if(r.ok){window.location.reload();return;}
+    close();
+    setStatus(r.status===405?'a folder with that name already exists':
+      (r.status===409?'that parent folder does not exist':'HTTP '+r.status));
+  },function(){ok.disabled=false;cancel.disabled=false;close();
+    setStatus('network error');});
+}
+})();
+"""
+
+
 # Bulk ZIP download: the button POSTs the current selection (one filename per
 # form field) to the folder being viewed with a `download` marker, and lets the
 # browser stream the archive straight to disk — no JS buffering, so even a
@@ -1736,6 +1780,9 @@ class Listing:
                 '<button type="button" id="btn-move" disabled>move</button>\n'
                 '<button type="button" id="btn-copy" disabled>copy</button>\n'
             )
+            mkdir_html = (
+                '<button type="button" id="btn-mkdir">new folder</button>\n'
+            )
             upload_ui = (
                 '<div class="dropzone" id="dropzone" hidden>'
                 '<div class="dropbox">Drop files to upload to<br>'
@@ -1758,15 +1805,29 @@ class Listing:
                 '<button type="button" id="move-cancel">cancel</button>\n'
                 '<button type="button" id="move-ok">move</button>\n'
                 "</div>\n</div>\n</div>\n"
+                '<div class="modal" id="modal-mkdir" hidden>\n'
+                '<div class="modalbox" role="dialog" aria-modal="true"'
+                ' aria-labelledby="mkdir-title">\n'
+                '<p id="mkdir-title">New folder</p>\n'
+                f'<p class="hint">in <code>{path_label}</code></p>\n'
+                '<input type="text" id="mkdir-name" autocomplete="off"'
+                ' autocapitalize="off" spellcheck="false"'
+                ' placeholder="folder name">\n'
+                '<div class="modalbtns">\n'
+                '<button type="button" id="mkdir-cancel">cancel</button>\n'
+                '<button type="button" id="mkdir-ok">create</button>\n'
+                "</div>\n</div>\n</div>\n"
             )
             upload_js = (
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
+                f"<script>{JS_MKDIR}</script>\n"
             )
         else:
             body_attrs = ""
             upload_html = ""
             movecopy_html = ""
+            mkdir_html = ""
             upload_ui = ""
             upload_js = ""
 
@@ -1867,6 +1928,7 @@ class Listing:
             ' title="download the selection, or the whole folder if nothing'
             ' is selected">download</button>\n'
             f"{upload_html}"
+            f"{mkdir_html}"
             f"{movecopy_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
