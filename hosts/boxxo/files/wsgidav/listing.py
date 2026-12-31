@@ -286,7 +286,7 @@ body{
   margin:0; background:var(--bg); color:var(--fg);
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
-.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 2rem}
+.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 3.5rem}
 .crumbs{font-size:1rem; word-break:break-word}
 .crumbs a{color:var(--accent); text-decoration:none}
 .crumbs a:hover{text-decoration:underline}
@@ -296,18 +296,21 @@ body{
    in one bar pinned to the bottom of the viewport — the most reachable spot on
    a phone, with the bar's own hide/show control at its far right. Collapsing
    clears the whole bar — background, border and contents — leaving just that
-   control, ringed in the accent colour so it cannot be missed; sticky (in
-   flow) so it never overlaps content or needs padding maths. */
-.crumbbar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center;
-  gap:.5rem; background:var(--bg); border-top:1px solid var(--border);
-  margin-top:1.5rem; padding:.5rem 0}
+   control, ringed in the accent colour so it cannot be missed. Fixed rather
+   than sticky so it holds the exact same spot at the bottom of the screen at
+   any scroll position or page length; the listing reserves clearance for it
+   through .wrap's bottom padding. Centred on the same 60rem column as the
+   content so the bar's edges line up with the list's. */
+.crumbbar{position:fixed; bottom:0; left:0; right:0; z-index:10; display:flex;
+  align-items:center; gap:.5rem; max-width:60rem; margin:0 auto;
+  background:var(--bg); border-top:1px solid var(--border); padding:.5rem 1rem}
 .crumbbar .crumbs{flex:1; min-width:0}
 .bar-actions{display:flex; align-items:center; gap:.35rem}
 .crumbbar #crumb-toggle{margin-left:auto}
 /* Collapsed: the bar steps aside entirely — no strip, no border — and only the
    restore control remains, drawn with a thick accent outline. */
 .crumbbar.collapsed{background:transparent; border-top-color:transparent;
-  margin-top:.5rem; padding:.25rem 0}
+  padding-top:.25rem; padding-bottom:.25rem}
 .crumbbar.collapsed .crumbs,.crumbbar.collapsed .bar-actions{display:none}
 .crumbbar.collapsed #crumb-toggle{outline:2px solid var(--accent); outline-offset:2px}
 #crumb-toggle .ic{display:none}
@@ -376,7 +379,8 @@ footer a:hover,footer button:hover{text-decoration:underline}
 footer .count{margin-right:auto}
 @media (max-width:40rem){
   body{font-size:16px}
-  .wrap{padding:0 .5rem 1.5rem}
+  .wrap{padding:0 .5rem 3.5rem}
+  .crumbbar{padding-left:.5rem; padding-right:.5rem}
   /* Size/Modified don't fit on a phone, so their metadata moves into each
      row's .meta line. The whole <thead> goes with them — its sort links would
      be stranded — and .sortbar below becomes the only sort control. */
