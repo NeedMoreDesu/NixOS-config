@@ -562,6 +562,137 @@ window.addEventListener('pageshow',function(){
 """
 
 
+# Rich-view conflict-resolution dialog, shared by move/copy and upload: one
+# row per clash with two editable name fields stacked on separate lines
+# (existing / incoming, both pre-filled with the colliding name); editing a
+# field resolves that row. Global "New as duplicate" / "Backup existing"
+# buttons fill every row at once (<stem>_copy<ext> / <stem>_bkp<ext>), and
+# "Undo" resets every field to the original name. The bottom row is Overwrite
+# / Skip / Cancel while any row is unresolved and gives way to Proceed once
+# every row is resolved, so nothing reaches the server until each clash is
+# decided.
+#
+# The dialog knows nothing about what executes the plan: the caller passes
+# {onApply, onClose} to open() and reads the resolved names back off the
+# conflict objects afterwards (cf.row.existing.value / cf.row.incoming.value)
+# — the modal stays in the DOM (hidden), so the rows survive close. Conflict
+# objects come from makeConflict(); a kind of 'folderstruct' marks a folder
+# clashing with a file (the executor decomposes or renames accordingly).
+# Emitted before the scripts that use it, and only on read-write folders
+# (the modal markup is likewise only rendered there).
+JS_RESOLVE = """
+(function(){
+var rmodal=document.getElementById('modal-resolve');
+if(!rmodal)return;
+var rtitle=document.getElementById('resolve-title');
+var rlist=document.getElementById('resolve-list');
+var rovw=document.getElementById('resolve-overwrite');
+var rskip=document.getElementById('resolve-skip');
+var rproceed=document.getElementById('resolve-proceed');
+var rcancel=document.getElementById('resolve-cancel');
+var rdup=document.getElementById('resolve-dup');
+var rbackup=document.getElementById('resolve-backup');
+var rundo=document.getElementById('resolve-undo');
+var pending=null;
+function suggestNames(name){
+  var dot=name.lastIndexOf('.');
+  var stem=dot>0?name.slice(0,dot):name;
+  var ext=dot>0?name.slice(dot):'';
+  return{dup:stem+'_copy'+ext,backup:stem+'_bkp'+ext};
+}
+function makeConflict(kind,dest,name,existingIsDir){
+  var s=suggestNames(name);
+  return{kind:kind,dest:dest,name:name,existingIsDir:existingIsDir,
+    dupname:s.dup,backupname:s.backup,row:null};
+}
+function buildResolveRow(cf){
+  var el=document.createElement('div');el.className='resolverow';
+  var eg=document.createElement('label');eg.className='resolvefield-group';
+  var el1=document.createElement('span');el1.className='resolvelabel';
+  el1.textContent='existing';
+  var einp=document.createElement('input');einp.type='text';
+  einp.className='resolvefield';einp.value=cf.name;
+  einp.setAttribute('aria-label','name for the existing '+cf.name);
+  eg.appendChild(el1);eg.appendChild(einp);
+  var ig=document.createElement('label');ig.className='resolvefield-group';
+  var il1=document.createElement('span');il1.className='resolvelabel';
+  il1.textContent='incoming';
+  var iinp=document.createElement('input');iinp.type='text';
+  iinp.className='resolvefield';iinp.value=cf.name;
+  iinp.setAttribute('aria-label','name for the incoming '+cf.name);
+  ig.appendChild(il1);ig.appendChild(iinp);
+  el.appendChild(eg);el.appendChild(ig);
+  einp.addEventListener('input',refreshResolveButtons);
+  iinp.addEventListener('input',refreshResolveButtons);
+  return{el:el,existing:einp,incoming:iinp};
+}
+function isRowResolved(cf){
+  var a=cf.row.existing.value.trim(),b=cf.row.incoming.value.trim();
+  return a!==''&&a!==b;
+}
+function refreshResolveButtons(){
+  if(!pending)return;
+  var all=pending.conflicts.length>0;
+  pending.conflicts.forEach(function(cf){
+    var done=isRowResolved(cf);
+    cf.row.el.className=done?'resolverow resolved':'resolverow';
+    if(!done)all=false;
+  });
+  rovw.hidden=all;rskip.hidden=all;rproceed.hidden=!all;
+}
+function applyBulk(action){
+  if(!pending)return;
+  var p=pending;pending=null;
+  rmodal.hidden=true;
+  if(p.onApply)p.onApply(action);
+}
+function close(){rmodal.hidden=true;pending=null;}
+function cancel(){
+  var p=pending;pending=null;
+  rmodal.hidden=true;
+  if(p&&p.onClose)p.onClose();
+}
+rcancel.addEventListener('click',cancel);
+rmodal.addEventListener('click',function(e){if(e.target===rmodal)cancel();});
+rdup.addEventListener('click',function(){
+  if(!pending)return;
+  pending.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.dupname;
+  });
+  refreshResolveButtons();
+});
+rbackup.addEventListener('click',function(){
+  if(!pending)return;
+  pending.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.backupname;cf.row.incoming.value=cf.name;
+  });
+  refreshResolveButtons();
+});
+rundo.addEventListener('click',function(){
+  if(!pending)return;
+  pending.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.name;
+  });
+  refreshResolveButtons();
+});
+rovw.addEventListener('click',function(){applyBulk('overwrite');});
+rskip.addEventListener('click',function(){applyBulk('skip');});
+rproceed.addEventListener('click',function(){applyBulk(null);});
+function open(conflicts,opts){
+  opts=opts||{};
+  pending={conflicts:conflicts,onApply:opts.onApply,onClose:opts.onClose};
+  rtitle.textContent='Resolve '+conflicts.length+' conflict'
+    +(conflicts.length===1?'':'s');
+  rlist.textContent='';
+  conflicts.forEach(function(cf){cf.row=buildResolveRow(cf);rlist.appendChild(cf.row.el);});
+  refreshResolveButtons();
+  rmodal.hidden=false;
+}
+window.resolveDialog={open:open,close:close,makeConflict:makeConflict};
+})();
+"""
+
+
 # Rich-view upload: drag-and-drop files (or use the upload button) onto the
 # folder being viewed, with per-file progress. Pure client-side — each file is
 # a plain WebDAV PUT to the current folder, so the gate permission-checks and
@@ -700,17 +831,6 @@ var pathEl=document.getElementById('picker-path');
 var listEl=document.getElementById('picker-list');
 var tray=document.getElementById('tray');
 var traylist=document.getElementById('traylist');
-var rmodal=document.getElementById('modal-resolve');
-var rtitle=document.getElementById('resolve-title');
-var rlist=document.getElementById('resolve-list');
-var rovw=document.getElementById('resolve-overwrite');
-var rskip=document.getElementById('resolve-skip');
-var rproceed=document.getElementById('resolve-proceed');
-var rcancel=document.getElementById('resolve-cancel');
-var rdup=document.getElementById('resolve-dup');
-var rbackup=document.getElementById('resolve-backup');
-var rundo=document.getElementById('resolve-undo');
-var pendingPlan=null;
 if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
 if(rootUrl.charAt(rootUrl.length-1)!=='/')rootUrl+='/';
@@ -840,17 +960,6 @@ function propfindAll(url){
       return map;
     });
 }
-function suggestNames(name){
-  var dot=name.lastIndexOf('.');
-  var stem=dot>0?name.slice(0,dot):name;
-  var ext=dot>0?name.slice(dot):'';
-  return{dup:stem+'_copy'+ext,backup:stem+'_bkp'+ext};
-}
-function makeConflict(kind,dest,name,existingIsDir){
-  var s=suggestNames(name);
-  return{kind:kind,dest:dest,name:name,existingIsDir:existingIsDir,
-    dupname:s.dup,backupname:s.backup,row:null};
-}
 function openModal(m){
   if(busy)return;
   var n=sels().length;if(!n)return;
@@ -877,7 +986,12 @@ function beginScan(){
   scan(sel).then(function(plan){
     closeModal();
     tray.hidden=false;
-    if(plan.conflicts.length){showResolve(plan);}
+    if(plan.conflicts.length){
+      window.resolveDialog.open(plan.conflicts,{
+        onApply:function(bulk){plan.bulk=bulk;executePlan(plan);},
+        onClose:function(){setBusy(false);}
+      });
+    }
     else{executePlan(plan);}
   },function(){
     setBusy(false);closeModal();sumRow('could not scan the destination');
@@ -912,7 +1026,7 @@ function scan(sel){
             if(srcMap[rel]!==false||isDotPath(rel))return;
             var f={rel:rel,dest:destS+encPath(rel),conflict:null};
             if(destSMap[rel]!==undefined){
-              var cf=makeConflict('file',f.dest,nameFromRel(rel),!!destSMap[rel]);
+              var cf=window.resolveDialog.makeConflict('file',f.dest,nameFromRel(rel),!!destSMap[rel]);
               f.conflict=cf;plan.conflicts.push(cf);
             }
             group.files.push(f);
@@ -925,93 +1039,15 @@ function scan(sel){
   });
 }
 function addFileGroup(plan,it,dest,existingIsDir){
-  var cf=makeConflict('file',dest,it.name,existingIsDir);
+  var cf=window.resolveDialog.makeConflict('file',dest,it.name,existingIsDir);
   plan.groups.push({kind:'file',src:it.src,name:it.name,conflict:cf});
   plan.conflicts.push(cf);
 }
 function addStructGroup(plan,it,dest){
-  var cf=makeConflict('folderstruct',dest,it.name,false);
+  var cf=window.resolveDialog.makeConflict('folderstruct',dest,it.name,false);
   plan.groups.push({kind:'folderstruct',src:it.src,name:it.name,dest:dest,conflict:cf});
   plan.conflicts.push(cf);
 }
-function showResolve(plan){
-  pendingPlan=plan;
-  rtitle.textContent='Resolve '+plan.conflicts.length+' conflict'
-    +(plan.conflicts.length===1?'':'s');
-  rlist.textContent='';
-  plan.conflicts.forEach(function(cf){cf.row=buildResolveRow(cf);rlist.appendChild(cf.row.el);});
-  refreshResolveButtons();
-  rmodal.hidden=false;
-}
-function buildResolveRow(cf){
-  var el=document.createElement('div');el.className='resolverow';
-  var eg=document.createElement('label');eg.className='resolvefield-group';
-  var el1=document.createElement('span');el1.className='resolvelabel';
-  el1.textContent='existing';
-  var einp=document.createElement('input');einp.type='text';
-  einp.className='resolvefield';einp.value=cf.name;
-  einp.setAttribute('aria-label','name for the existing '+cf.name);
-  eg.appendChild(el1);eg.appendChild(einp);
-  var ig=document.createElement('label');ig.className='resolvefield-group';
-  var il1=document.createElement('span');il1.className='resolvelabel';
-  il1.textContent='incoming';
-  var iinp=document.createElement('input');iinp.type='text';
-  iinp.className='resolvefield';iinp.value=cf.name;
-  iinp.setAttribute('aria-label','name for the incoming '+cf.name);
-  ig.appendChild(il1);ig.appendChild(iinp);
-  el.appendChild(eg);el.appendChild(ig);
-  einp.addEventListener('input',refreshResolveButtons);
-  iinp.addEventListener('input',refreshResolveButtons);
-  return{el:el,existing:einp,incoming:iinp};
-}
-function isRowResolved(cf){
-  var a=cf.row.existing.value.trim(),b=cf.row.incoming.value.trim();
-  return a!==''&&a!==b;
-}
-function refreshResolveButtons(){
-  if(!pendingPlan)return;
-  var all=pendingPlan.conflicts.length>0;
-  pendingPlan.conflicts.forEach(function(cf){
-    var done=isRowResolved(cf);
-    cf.row.el.className=done?'resolverow resolved':'resolverow';
-    if(!done)all=false;
-  });
-  rovw.hidden=all;rskip.hidden=all;rproceed.hidden=!all;
-}
-function applyBulk(action){
-  if(!pendingPlan)return;
-  var plan=pendingPlan;pendingPlan=null;
-  plan.bulk=action;
-  rmodal.hidden=true;
-  executePlan(plan);
-}
-function closeResolve(){rmodal.hidden=true;pendingPlan=null;setBusy(false);}
-rcancel.addEventListener('click',closeResolve);
-rmodal.addEventListener('click',function(e){if(e.target===rmodal)closeResolve();});
-rdup.addEventListener('click',function(){
-  if(!pendingPlan)return;
-  pendingPlan.conflicts.forEach(function(cf){
-    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.dupname;
-  });
-  refreshResolveButtons();
-});
-rbackup.addEventListener('click',function(){
-  if(!pendingPlan)return;
-  pendingPlan.conflicts.forEach(function(cf){
-    cf.row.existing.value=cf.backupname;cf.row.incoming.value=cf.name;
-  });
-  refreshResolveButtons();
-});
-rundo.addEventListener('click',function(){
-  if(!pendingPlan)return;
-  pendingPlan.conflicts.forEach(function(cf){
-    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.name;
-  });
-  refreshResolveButtons();
-});
-rovw.addEventListener('click',function(){applyBulk('overwrite');});
-rskip.addEventListener('click',function(){applyBulk('skip');});
-rproceed.addEventListener('click',function(){applyBulk(null);});
 function executePlan(plan){
   setBusy(true);
   tray.hidden=false;
@@ -2303,6 +2339,7 @@ class Listing:
                 "</div>\n</div>\n</div>\n"
             )
             upload_js = (
+                f"<script>{JS_RESOLVE}</script>\n"
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
                 f"<script>{JS_MKDIR}</script>\n"
