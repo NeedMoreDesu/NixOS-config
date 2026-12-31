@@ -46,10 +46,12 @@ standalone; WsgiDAV only needs the class to be importable and to honour the
 import ipaddress
 import json
 import logging
+import os
 import threading
 import time
 import urllib.parse
 
+import metadata_trigger  # beside this file; deduped queue + worker for --refresh
 import webdav_audit  # beside this file; installed on PYTHONPATH together with it
 
 logger = logging.getLogger("wsgidav.tailscale_identity")
@@ -302,6 +304,34 @@ class TailscaleIdentity:
         except ValueError:
             return destination
 
+    def _queue_metadata_refresh(self, method, path, environ):
+        """Queue a targeted metadata refresh for the folder(s) a successful
+        mutation may have changed.
+
+        Fire-and-forget: metadata_trigger enqueues on a deduped queue drained
+        by a single out-of-process worker, so this never blocks the response
+        and a burst of changes to one folder collapses to a single refresh.
+
+        The affected folder is the one whose recursive size could have moved:
+        for PUT/DELETE the folder *containing* the path, for MKCOL the created
+        folder itself (it had no metadata before), and for MOVE/COPY the
+        parents of both source and destination. The share root is never
+        queued — it is folders-only — and metadata_trigger guards that too.
+        """
+        segments = [seg for seg in path.split("/") if seg and seg != "."]
+        targets = []
+        if method == "MKCOL":
+            targets.append(segments)
+        else:
+            targets.append(segments[:-1])
+        if method in ("MOVE", "COPY"):
+            dest = self._destination_segments(environ.get("HTTP_DESTINATION", ""))
+            if dest:
+                targets.append(dest[:-1])
+        for segs in targets:
+            if segs:  # empty -> the share root, which stays metadata-free
+                metadata_trigger.maybe_recalc(os.path.join(self._share, *segs))
+
     def _allow(self, environ, start_response, who, folder_perm, login=None):
         # (wsgidav.auth.user_name is already set in __call__.)
         perms = ["browse_dir"]
@@ -369,6 +399,17 @@ class TailscaleIdentity:
                     self._audit.write(who, login, ip, method, path, f"-> {dest} -> {status}")
                 else:
                     self._audit.write(who, login, ip, method, path, f"-> {status}")
+                # Fire-and-forget: a mutation that succeeded (2xx) may have
+                # changed a folder's recursive size or thumbnails. Queue a
+                # targeted refresh of the affected folder(s). The response is
+                # already fully sent by now, so this only adds an in-memory
+                # enqueue (microseconds); the refresh runs out of process. A
+                # rejected/failed mutation changes nothing, so it queues
+                # nothing.
+                if status.startswith("2") and method in (
+                    "PUT", "DELETE", "MKCOL", "MOVE", "COPY"
+                ):
+                    self._queue_metadata_refresh(method, path, environ)
                 if hasattr(app_iter, "close"):
                     app_iter.close()
 
