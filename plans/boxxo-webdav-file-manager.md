@@ -1,6 +1,6 @@
 # boxxo: /data WebDAV — file-manager UI (listing polish, folder sizes, rich view)
 
-**Status:** in progress — 2026-12-30
+**Status:** in progress — 2026-12-31 (track 1 + rich-view core landed)
 
 > Transient work state. When the design lands, fold the durable behaviour into
 > `docs/boxxo/storage.md` (the "Web interface" section) and delete this file.
@@ -166,8 +166,18 @@ Slice 2 — **1b: folder sizes + reconciler** — **landed as d5cb713**:
       sizes, so it always differs for folders with subdirectories).
 - [x] Commit (code), then docs.
 
-Slice 3+ — **track 2: rich view** (sub-slices per the leaning above; pick the
-first slice when slice 2 lands).
+Slice 3+ — **track 2: rich view** (sub-slices per the leaning above):
+
+- [x] Grid view + multi-select + delete behind a confirm dialog + reconciler
+      thumbnails — landed as `bab2838`.
+- [x] Drag-and-drop upload with a per-file progress tray — landed as `893586d`
+      (client-side PUTs the gate already permission-checks and audits; the
+      affordance is gated on the same `resolve_permission` as the gate's 403).
+- [ ] Move / copy / bulk-download of the selection — later sub-slice.
+- [ ] Folder-as-zip download (streaming, no temp file) — optional, not phase 1.
+- [ ] In-view sort controls — **parked, owner to decide**: state currently rides
+      in the URL and the sort is inherited from the list view's headers, so the
+      rich view has no sort controls of its own.
 
 Landing:
 
