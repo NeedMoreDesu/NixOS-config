@@ -233,13 +233,15 @@ landed; item 6 turned out not to be a bug.
       reworked into one append-only blob (`7b36e79`), then move/copy gained a
       full-depth `PROPFIND` scan before acting. The first resolution dialog
       (`35c76e0`, four per-row buttons) did not match the owner's model and was
-      **rebuilt** (`06567fb`): each conflict is one row with two editable name
-      fields (existing / incoming, both pre-filled); editing a field resolves
-      that row, and global **New as duplicate** / **Backup existing** buttons
-      fill every row at once (`<stem>_dup<ext>` / `<stem>_copy<ext>`). Overwrite
-      and Skip apply to untouched rows on a bottom row that gives way to
-      **Proceed** once every row is resolved, so nothing reaches the server
-      until each clash is decided. A colliding folder is **decomposed into its
+      **rebuilt** (`06567fb`, refined in `b51b4a3`): each conflict is one row
+      with two editable name fields stacked on separate lines (existing /
+      incoming, both pre-filled); editing a field resolves that row, and global
+      **New as duplicate** / **Backup existing** buttons fill every row at once
+      (`<stem>_copy<ext>` / `<stem>_dup<ext>`), with an **Undo** button
+      resetting every field to the original name. Overwrite and Skip apply to
+      untouched rows on a bottom row that gives way to **Proceed** once every
+      row is resolved, so nothing reaches the server until each clash is
+      decided. A colliding folder is **decomposed into its
       files** (a folder COPY/MOVE cannot merge — `Overwrite: T` would replace
       the destination wholesale); a folder clashing with a *file* gets its own
       structural row; after a decomposed MOVE the emptied source folders are
