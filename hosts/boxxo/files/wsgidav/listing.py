@@ -370,6 +370,21 @@ body.view-table .toolbar .sortbar{display:none}
   body.view-table .toolbar .sortbar{display:flex; flex-wrap:wrap;
     align-items:center; gap:.3rem .9rem}
 }
+/* Edit mode: the selection controls (select-all, count, move, copy, delete)
+   and the per-entry checkboxes stay hidden until Edit is on, so the default
+   toolbar is a browse toolbar. The Edit button lives on the second toolbar
+   row and glows while edit mode is active. .toolbar-top is the first row: no
+   border between the two rows, only one above the listing. */
+.toolbar-top{border-bottom:none}
+body:not(.editing) .selall-label,
+body:not(.editing) #selcount,
+body:not(.editing) #btn-move,
+body:not(.editing) #btn-copy,
+body:not(.editing) #btn-delete,
+body:not(.editing) .selcell,
+body:not(.editing) .selhit{display:none}
+#btn-edit.active{border-color:var(--accent); color:var(--accent);
+  box-shadow:0 0 9px -1px var(--accent)}
 .empty{grid-column:1/-1; padding:2.5rem 1rem; text-align:center;
   color:var(--muted); font-style:italic}
 .modal{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20;
@@ -486,27 +501,17 @@ l[i].textContent=g.day+' '+g.month+' '+g.year+' '+g.hour+':'+g.minute;
 }catch(e){}}})();
 """
 
-# Progressive enhancement: make each listing row a click target, not just the
-# name link. The rowlink class (and thus the pointer cursor) is only added when
-# JS is running, so without JS nothing looks clickable that isn't. Clicks on
-# the selection checkbox (or its cell) are left alone so ticking a box selects
-# rather than navigating into the entry.
-JS_ROW = """
-(function(){var r=document.querySelectorAll('tbody tr[data-href]');
-for(var i=0;i<r.length;i++){(function(row){row.classList.add('rowlink');
-row.addEventListener('click',function(ev){if(ev.target.closest(
-'a,button,input,label,.selcell'))
-return;window.location=row.getAttribute('data-href');});})(r[i]);}})();
-"""
-
 # Listing interactivity, shared by the table and grid views: multi-select over
-# the server-rendered entries, and delete behind a confirm dialog. The entries
-# and their data-href URLs are already in the HTML; this only tracks selection
-# and issues WebDAV DELETEs — the gate permission-checks and audits each one,
-# exactly as a manual client would. It finds the entries by [data-name] inside
-# whichever listing container this view renders (#grid for the grid, <tbody>
-# for the table), so the same code drives both. Without JS the page is still a
-# browsable listing (the entries are links); only selection/acting is lost.
+# the server-rendered entries, delete behind a confirm dialog, the edit-mode
+# toggle, and (table) whole-row click targets. The entries and their data-href
+# URLs are already in the HTML; this only tracks selection and issues WebDAV
+# DELETEs — the gate permission-checks and audits each one, exactly as a manual
+# client would. It finds the entries by [data-name] inside whichever listing
+# container this view renders (#grid for the grid, <tbody> for the table), so
+# the same code drives both. Entry clicks go through one delegated listener on
+# the container, so they survive the in-place refresh swapping the container's
+# contents. Without JS the page is still a browsable listing (the entries are
+# links); only selection/acting/edit-mode is lost.
 JS_LISTING = """
 (function(){
 var isGrid=!!document.getElementById('grid');
@@ -524,6 +529,7 @@ var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
 var delcancel=document.getElementById('del-cancel');
 var status=document.getElementById('status');
+var editbtn=document.getElementById('btn-edit');
 function sels(){return items.filter(function(c){return c.querySelector('.sel').checked;});}
 function refresh(){
   var n=sels().length;
@@ -539,6 +545,8 @@ function refresh(){
 function wireItems(){
   items=[].slice.call(listing.querySelectorAll('[data-name]'));
   items.forEach(function(c){c.querySelector('.sel').addEventListener('change',refresh);});
+  if(!isGrid){var rs=listing.querySelectorAll('tr[data-href]');
+    for(var i=0;i<rs.length;i++)rs[i].classList.add('rowlink');}
 }
 function refreshListing(){
   fetch(window.location.href,{cache:'no-store'}).then(function(r){return r.text();}).then(function(html){
@@ -557,6 +565,52 @@ wireItems();
 selall.addEventListener('change',function(){
   items.forEach(function(c){c.querySelector('.sel').checked=selall.checked;});
   refresh();});
+// One delegated click listener on the listing container: it survives the
+// in-place refresh (which swaps the container's contents, dropping per-entry
+// handlers) and drives both views. In edit mode a click selects instead of
+// opening; browsing the grid opens through the card links, while browsing the
+// table opens the whole row (clicks on its links act natively).
+listing.addEventListener('click',function(ev){
+  if(ev.target.closest('input'))return; // the checkbox toggles itself
+  var editing=document.body.classList.contains('editing');
+  if(isGrid){
+    if(!editing)return; // browsing: the card link navigates natively
+    var card=ev.target.closest('[data-name]');
+    if(!card||!listing.contains(card))return;
+    ev.preventDefault();
+    var ccb=card.querySelector('.sel');
+    if(ccb){ccb.checked=!ccb.checked;
+      ccb.dispatchEvent(new Event('change',{bubbles:true}));}
+    return;
+  }
+  var row=ev.target.closest('tr[data-href]');
+  if(!row||!listing.contains(row))return;
+  if(editing){
+    if(!row.hasAttribute('data-name'))return; // the ".." row is not selectable
+    ev.preventDefault();
+    var rcb=row.querySelector('.sel');
+    if(rcb){rcb.checked=!rcb.checked;
+      rcb.dispatchEvent(new Event('change',{bubbles:true}));}
+    return;
+  }
+  if(ev.target.closest('a,button,label,.selcell'))return;
+  window.location=row.getAttribute('data-href');
+});
+// Edit mode: reveal the selection controls (CSS keys off body.editing) and let
+// a click pick entries rather than open them. Toggling off clears the
+// selection so a stale count never lingers.
+if(editbtn)editbtn.addEventListener('click',function(){
+  var on=document.body.classList.toggle('editing');
+  editbtn.classList.toggle('active',on);
+  editbtn.setAttribute('aria-pressed',on?'true':'false');
+  editbtn.textContent=on?'Done':'Edit';
+  if(!on){
+    items.forEach(function(c){var cb=c.querySelector('.sel');
+      if(cb)cb.checked=false;});
+    selall.checked=false;
+    refresh();
+  }
+});
 function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
   var n=sels().length;if(!n)return;
@@ -2655,7 +2709,6 @@ class Listing:
             entries_html = (
                 '<div class="grid" id="grid">\n' + "\n".join(cards) + "\n</div>\n"
             )
-            row_nav_js = ""  # the grid navigates through its card links natively
         else:
             rows = []
             if segments:
@@ -2739,7 +2792,6 @@ class Listing:
                 + "\n".join(rows)
                 + "\n</tbody>\n</table>\n"
             )
-            row_nav_js = f"<script>{JS_ROW}</script>\n"
 
         n = len(entries)
         count_txt = f"{n} item{'s' if n != 1 else ''}"
@@ -2769,9 +2821,7 @@ class Listing:
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
             f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
             "</header>\n"
-            '<div class="toolbar">\n'
-            '<label><input type="checkbox" id="selall"> all</label>\n'
-            '<span class="selcount" id="selcount"></span>\n'
+            '<div class="toolbar toolbar-top">\n'
             '<span class="status" id="status"></span>\n'
             f"{sortbar}\n"
             '<span class="spacer"></span>\n'
@@ -2780,10 +2830,15 @@ class Listing:
             ' is selected">download</button>\n'
             f"{upload_html}"
             f"{mkdir_html}"
+            f'<a class="viewlink" href="{other_url}">{other_label}</a>\n'
+            "</div>\n"
+            '<div class="toolbar">\n'
+            '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
+            '<label class="selall-label"><input type="checkbox" id="selall"> all</label>\n'
+            '<span class="selcount" id="selcount"></span>\n'
             f"{movecopy_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
-            f'<a class="viewlink" href="{other_url}">{other_label}</a>\n'
             "</div>\n"
             + entries_html
             + "<footer>\n"
@@ -2804,7 +2859,6 @@ class Listing:
             "</div>\n</div>\n</div>\n"
             f"{upload_js}"
             f"<script>{JS_LISTING}</script>\n"
-            f"{row_nav_js}"
             f"<script>{JS_DOWNLOAD}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
             f"<script>{JS_TIME}</script>\n"
