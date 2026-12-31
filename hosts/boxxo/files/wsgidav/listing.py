@@ -385,15 +385,14 @@ button.danger{color:#f85149}
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg); padding:.3rem .8rem}
 .resolvebulk button:hover{border-color:var(--accent)}
-.resolverow{display:flex; align-items:center; gap:.4rem .6rem; flex-wrap:wrap;
-  padding:.5rem .6rem; border-bottom:1px solid var(--border)}
+.resolverow{display:flex; flex-direction:column; align-items:stretch;
+  gap:.45rem; padding:.5rem .6rem; border-bottom:1px solid var(--border)}
 .resolverow:last-child{border-bottom:0}
 .resolverow.resolved{background:var(--surface)}
-.resolvefield-group{display:flex; align-items:center; gap:.35rem; flex:1;
-  min-width:9rem}
+.resolvefield-group{display:flex; align-items:center; gap:.5rem}
 .resolvelabel{font-size:.72rem; text-transform:uppercase; letter-spacing:.04em;
-  color:var(--muted)}
-.modalbox input.resolvefield{flex:1; min-width:5rem; width:auto; margin:0;
+  color:var(--muted); min-width:4.5rem; flex:none}
+.modalbox input.resolvefield{flex:1; min-width:0; width:auto; margin:0;
   font:inherit; font-size:.85rem; padding:.3rem .5rem;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg)}
@@ -693,6 +692,7 @@ var rproceed=document.getElementById('resolve-proceed');
 var rcancel=document.getElementById('resolve-cancel');
 var rdup=document.getElementById('resolve-dup');
 var rbackup=document.getElementById('resolve-backup');
+var rundo=document.getElementById('resolve-undo');
 var pendingPlan=null;
 if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
@@ -828,7 +828,7 @@ function suggestNames(name){
   var dot=name.lastIndexOf('.');
   var stem=dot>0?name.slice(0,dot):name;
   var ext=dot>0?name.slice(dot):'';
-  return{dup:stem+'_dup'+ext,backup:stem+'_copy'+ext};
+  return{dup:stem+'_copy'+ext,backup:stem+'_dup'+ext};
 }
 function makeConflict(kind,dest,name,existingIsDir){
   var s=suggestNames(name);
@@ -983,6 +983,13 @@ rbackup.addEventListener('click',function(){
   if(!pendingPlan)return;
   pendingPlan.conflicts.forEach(function(cf){
     cf.row.existing.value=cf.backupname;cf.row.incoming.value=cf.name;
+  });
+  refreshResolveButtons();
+});
+rundo.addEventListener('click',function(){
+  if(!pendingPlan)return;
+  pendingPlan.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.name;
   });
   refreshResolveButtons();
 });
@@ -2254,6 +2261,7 @@ class Listing:
                 '<div class="resolvebulk">\n'
                 '<button type="button" id="resolve-dup">New as duplicate</button>\n'
                 '<button type="button" id="resolve-backup">Backup existing</button>\n'
+                '<button type="button" id="resolve-undo">Undo</button>\n'
                 "</div>\n"
                 '<div class="resolvelist" id="resolve-list"></div>\n'
                 '<div class="modalbtns">\n'
