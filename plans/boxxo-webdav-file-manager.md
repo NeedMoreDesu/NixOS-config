@@ -208,6 +208,43 @@ Landing:
       `docs/boxxo_short_summary.md`.
 - [ ] Delete this plan; commit.
 
+## Post-slice feedback round — "the UI looks messy" (2026-12-31)
+
+After the rich view landed, the owner reported six UI issues. Items 1–5 are
+landed; item 6 turned out not to be a bug.
+
+- [x] **Checkbox hit area too small** — landed as `e3ebd7d`: each card's
+      checkbox is wrapped in a `<label class="selhit">`, so the whole padded
+      box is the click target rather than just the small input.
+- [x] **Selection persisted after an action** — landed as `897f810`: a
+      `pageshow` listener clears every `.sel` and re-runs `refresh()`, so a
+      back/forward-cache restore never leaves a stale selection behind.
+- [x] **No way to create a folder** — landed as `98a5fa1`: a "new folder"
+      toolbar button + modal issues an `MKCOL` into the folder being viewed
+      (405 → "already exists", 409 → "parent folder does not exist").
+- [x] **Move/copy destination was a plaintext path** — landed as `50d77f7`:
+      an interactive directory-picker modal browses the share with on-demand
+      `PROPFIND Depth: 1` — the same gate-permission-checked request the
+      listing itself uses, so there is no new server endpoint — bounded at
+      `data-root-url` and skipping dot-entries and files. This **supersedes**
+      the typed-destination `Overwrite: F` approach recorded in the move/copy
+      slice above.
+- [x] **No pre-flight conflict resolution** — the shared transfer tray was
+      reworked into one append-only blob (`7b36e79`), then the resolution UI
+      landed as `35c76e0`: move/copy now runs a full-depth `PROPFIND` scan
+      before acting, and any collision opens a resolve-conflicts dialog with
+      four per-file choices (overwrite / skip / new name / backup the existing
+      file), with Proceed gated until every conflict is resolved. A colliding
+      folder is **decomposed into its files** (a folder COPY/MOVE cannot merge
+      — `Overwrite: T` would replace the destination wholesale); a folder
+      clashing with a *file* gets its own "folder exists" row; after a
+      decomposed MOVE the emptied source folders are deleted best-effort so
+      the result still looks like one atomic move.
+- [x] **"Copy/move don't trigger metadata updates"** — **not a bug** (D102):
+      verified three independent ways against the running server; the service
+      was simply stale. `sudo bash rebuild.sh` ships the event-driven refresh
+      hooks.
+
 ## Testing / procedure
 
 - **1a**: render the listing with each `?sort=`/`?dir=` combo → correct order,
