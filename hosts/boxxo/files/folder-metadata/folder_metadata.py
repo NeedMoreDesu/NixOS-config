@@ -236,15 +236,47 @@ def _run_tool(cmd, timeout, env=None):
     return proc.returncode
 
 
+def _video_duration(src):
+    """Length of ``src`` in seconds, or None when it cannot be read.
+
+    Uses ffprobe (shipped alongside ffmpeg, so it is on PATH whenever the video
+    renderer is). An unprobeable duration is not fatal — the caller simply
+    falls back to fixed seek points.
+    """
+    try:
+        proc = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "csv=p=0", src],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        return float(proc.stdout.decode().strip())
+    except (ValueError, AttributeError):
+        return None
+
+
 def _render_video_frame(src, tmpdir):
     """Extract a representative frame from a video into ``tmpdir`` as a PNG.
 
-    Seeks to one second in — past the fade-in black that opens so many clips —
-    and falls back to the very first frame for anything shorter. Returns the
-    frame's path, or None when ffmpeg produced nothing usable.
+    Seeks to a fifth of the way in — past the fade-in black and title cards
+    that open so many clips, and a representative moment at any length — then
+    falls back to one second and finally the very first frame when the duration
+    cannot be read or that frame cannot be grabbed. Returns the frame's path,
+    or None when ffmpeg produced nothing usable.
     """
     out = os.path.join(tmpdir, "frame.png")
-    for seek in ("1", "0"):
+    seeks = []
+    duration = _video_duration(src)
+    if duration is not None and duration > 0:
+        seeks.append(f"{0.2 * duration:.3f}")
+    seeks += ["1", "0"]
+    for seek in seeks:
         rc = _run_tool(
             ["ffmpeg", "-y", "-ss", seek, "-i", src, "-frames:v", "1", out],
             timeout=60,
