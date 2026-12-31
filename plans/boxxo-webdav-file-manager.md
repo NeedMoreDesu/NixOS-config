@@ -1,6 +1,6 @@
 # boxxo: /data WebDAV — file-manager UI (listing polish, folder sizes, rich view)
 
-**Status:** in progress — 2026-12-31 (track 1 + rich-view core landed)
+**Status:** in progress — 2026-12-31 (track 1 + full rich view landed; final landing pending)
 
 > Transient work state. When the design lands, fold the durable behaviour into
 > `docs/boxxo/storage.md` (the "Web interface" section) and delete this file.
@@ -181,12 +181,22 @@ Slice 3+ — **track 2: rich view** (sub-slices per the leaning above):
       is reported not clobbered; the affordance is gated on the same
       `resolve_permission` "rw" as upload, matching the gate which requires the
       *source* to be rw even for COPY).
-- [ ] Bulk-download of the selection — open. Needs a streaming zip (no native
-      wsgidav archive support; `zipfile` needs seek, an HTTP response is a pipe)
-      and a per-entry `resolve_permission` pass because the zip reads the
-      filesystem directly and would otherwise leak gate-403 entries.
-- [ ] Folder-as-zip download (streaming, no temp file) — open; same mechanism
-      as bulk-download, just zipping the whole folder.
+- [x] Bulk-download of the selection — landed as `6b03401`: a hand-rolled
+      streaming zip writer (per-file data descriptors so local headers go out
+      before CRC/size are known; only the central directory buffered, file data
+      deflated and yielded in 64 KiB pieces — **no temp archive**, since `/tmp`
+      is a RAM tmpfs and `public/` is 6.9 GiB). The selection rides in the POST
+      body (one name per form field), so there is no URL length ceiling; the
+      gate classifies the POST as a **read** via `is_read_request` (wired into
+      all four READ_VERBS decision points), so a download is never audited and
+      needs no write privilege. Every entry is re-checked with
+      `resolve_permission` because the zip reads the filesystem directly and
+      would otherwise leak gate-403 entries; symlinks (provider doesn't follow
+      them) and `.folder_metadata/` are skipped. The button is a read
+      affordance, so it renders in **every** folder, not just writable ones.
+- [x] Folder-as-zip download (streaming, no temp file) — landed as `6b03401`
+      with the same mechanism: an empty selection (nothing ticked) zips the
+      whole folder, so this is just the bulk-download's no-selection fallback.
 - [x] In-view sort controls — landed as `3092c0d`: the compact name/size/date
       sortbar (extracted into shared `_sortbar_nav`/`_sortbar_link` helpers) now
       also sits in the rich toolbar, keeping `ui=rich` and the sort direction in
