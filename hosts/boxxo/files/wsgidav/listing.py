@@ -315,7 +315,9 @@ RICH_CSS = """
 .card.dir .cname{color:var(--dir)}
 .cmeta{color:var(--muted); font-size:.75rem; margin-top:.3rem;
   font-variant-numeric:tabular-nums}
-.card .sel{position:absolute; top:.5rem; left:.5rem; z-index:2;
+.selhit{position:absolute; top:0; left:0; z-index:2; width:2.5rem;
+  height:2.5rem; cursor:pointer}
+.card .sel{position:absolute; top:.5rem; left:.5rem;
   width:1.05rem; height:1.05rem; cursor:pointer; accent-color:var(--accent)}
 .toolbar{display:flex; align-items:center; gap:.75rem; flex-wrap:wrap;
   padding:.65rem 0; border-bottom:1px solid var(--border); font-size:.85rem}
@@ -1805,8 +1807,8 @@ class Listing:
                 f'<div class="card {"dir" if is_dir else "file"}"'
                 f' data-href="{url}" data-name="{escape(name, quote=True)}"'
                 f' data-isdir="{"1" if is_dir else "0"}">'
-                f'<input type="checkbox" class="sel"'
-                f' aria-label="select {escape(name)}">'
+                f'<label class="selhit"><input type="checkbox" class="sel"'
+                f' aria-label="select {escape(name)}"></label>'
                 f'<a class="cardlink" href="{url}"{link_title}>'
                 f'<span class="thumb">{thumb}</span>'
                 f'<span class="cname">{disp}</span>'
