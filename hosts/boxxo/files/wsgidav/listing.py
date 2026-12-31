@@ -1769,9 +1769,10 @@ class Listing:
             )
             return [b""]
 
-        # Trigger 2: if this folder has no precomputed metadata yet, queue a
-        # targeted refresh so the *next* view shows real sizes/thumbnails.
-        # The current render is unaffected (fire-and-forget); see the helper.
+        # Trigger 2: queue a targeted metadata refresh for this folder every
+        # time it is opened — a safety net for mutation triggers that raced or
+        # lagged behind a burst of writes. Fire-and-forget; the current render
+        # is unaffected and degrades gracefully. See the helper.
         self._maybe_refresh_browsed(provider, path)
 
         qs = environ.get("QUERY_STRING") or ""
@@ -1855,17 +1856,21 @@ class Listing:
 
     def _maybe_refresh_browsed(self, provider, path):
         """Trigger 2: queue a targeted metadata refresh for the folder being
-        browsed when it has no precomputed metadata yet.
+        browsed — every time it is opened, not only when metadata is missing.
 
-        A folder that has never been reconciled — just created, or one whose
-        ``.folder_metadata/`` is absent — would otherwise show ``–`` sizes and
-        type icons instead of thumbnails until the 15-min timer runs. Firing
-        here, server-side at render, means the *next* view of the folder is
-        complete while the current one degrades gracefully (the placeholder,
-        never a wrong number). Fire-and-forget: the render is not waited on,
-        and metadata_trigger dedupes so repeated views of a folder that is
-        still pending do not pile up. The share root is folders-only and is
-        never queued.
+        The gate's per-mutation triggers are fire-and-forget: a change landing
+        while the worker is mid-walk is re-queued, but a burst of uploads can
+        still leave the last write racing the final refresh, and one slow folder
+        delays everything queued behind it. The 15-min timer is the backstop but
+        far too slow to rely on. So opening a folder — the moment its sizes and
+        thumbnails are looked at — queues its own refresh as a safety net. It is
+        cheap and bounded: metadata_trigger dedupes (repeated views of a folder
+        already pending or refreshing collapse to one), and the targeted refresh
+        recomputes from direct files plus children's stored sizes and skips
+        unchanged writes, so an up-to-date folder costs a directory listing,
+        not a subtree walk. The current render is never waited on: it degrades
+        to placeholders, and the next view is complete. The share root is
+        folders-only and is never queued.
         """
         fs_root = getattr(provider, "root_folder_path", "") or ""
         if not fs_root:
@@ -1873,8 +1878,6 @@ class Listing:
         segments = [seg for seg in path.split("/") if seg and seg != "."]
         if not segments:
             return
-        if os.path.isdir(os.path.join(fs_root, *segments, ".folder_metadata")):
-            return  # already reconciled
         metadata_trigger.maybe_recalc(os.path.join(fs_root, *segments))
 
     # -- PROPFIND filtering -------------------------------------------------
