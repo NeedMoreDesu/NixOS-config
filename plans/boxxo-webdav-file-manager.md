@@ -1,6 +1,7 @@
 # boxxo: /data WebDAV — file-manager UI (listing polish, folder sizes, rich view)
 
-**Status:** in progress — 2026-12-31 (track 1 + full rich view landed; final landing pending)
+**Status:** in progress — 2026-12-31 (track 1 + rich/grid view landed; UI-polish
+round underway; final landing pending)
 
 > Transient work state. When the design lands, fold the durable behaviour into
 > `docs/boxxo/storage.md` (the "Web interface" section) and delete this file.
@@ -302,6 +303,37 @@ metadata / upload machinery:
       clashes get a structural row (backup by `MOVE`, then `MKCOL`). Dot-files
       inside a dropped folder upload too — unlike move/copy, which skip
       dot-paths, the local folder is fully visible to the browser.
+
+## UI-polish round — unify the views (2026-12-31)
+
+A five-item UI pass the owner specified after the folder-upload slice, worked as
+small verified commits, smallest first. The table and grid had drifted into
+near-duplicate renderers sharing the same data / permission / sort path; this
+round unifies them and renames the view flag `ui=rich` → `ui=grid` (the old name
+is kept as a back-compat alias so bookmarked links keep working).
+
+- [x] **Grid card date and size on separate lines** (item 5, landed first as the
+      smallest independent change) — `48c125d`: the card's `.cmeta` stacks the
+      date and size as two `display:block` lines (`.cdate` / `.csize`) instead of
+      a middot-joined line that wrapped raggedly.
+- [x] **Unify the two views; rename `ui=rich` → `ui=grid`** (item 1) — `7a4cfd8`:
+      the table and grid renderers collapse into one `_render_page(..., view)`
+      that branches only on entry markup, and the table view gains full parity
+      with the grid — the same toolbar (select-all, selection count, upload,
+      upload-folder, new folder, move, copy, delete, download, sort bar, hidden
+      toggle, theme toggle) plus a leading checkbox column, so selection and
+      every operation work in the table too. The table is the default view;
+      `?ui=grid` opts into the grid. `JS_RICH` → `JS_LISTING` and is now
+      view-aware (entries found via `[data-name]` inside `#grid` or `<tbody>`);
+      `JS_ROW` skips `input`/`label`/`.selcell` so ticking a box selects instead
+      of navigating; move/copy and download select via `[data-name]`.
+- [ ] **Edit mode** (item 2) — checkboxes + move/copy/delete/select-all hidden
+      behind an **Edit** button on a second toolbar row; in edit mode clicks
+      select instead of open, and the Edit button glows blue while active.
+- [ ] **Header** (item 3) — view-toggle + hidden-toggle + theme toggle become
+      compact icons, placed left of "as mika" in the same row.
+- [ ] **Breadcrumb** (item 4) → sticky bottom bar (most reachable on mobile),
+      with a hide/show icon at its right end.
 
 ## Testing / procedure
 

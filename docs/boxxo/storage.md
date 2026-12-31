@@ -300,16 +300,20 @@ protocol were kept.
 - **No version, realm, generator or trailer** in the page, and the `Server`
   response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
 
-The page is rendered in Python with its CSS and four tiny JS snippets
+The page is rendered in Python with its CSS and a handful of tiny JS snippets
 **inlined** — no template engine, no separate asset server, one response per
 page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
 
-**Opt-in rich view.** A *grid view* footer link (or `?ui=rich`) renders the
-same permission-filtered entries as a **card grid**, layering the interactive
-parts on as progressive enhancement: with JS off — or in a read-only folder —
-the cards are still plain links, so the grid stays browsable. The view adds
-multi-select, and the operations below all act on that selection:
+**Two views, one toolbar.** The listing is a **table** by default; a view
+toggle in the toolbar — or `?ui=grid`, the old `?ui=rich` still accepted —
+switches it to a **card grid**. Both views render the same permission-filtered
+entries and share the same toolbar and operations; the view only changes how an
+entry is drawn (a table row with a type icon and size/date columns, or a card
+with a thumbnail). Everything below is progressive enhancement: with JS off —
+or in a read-only folder — entries are still plain links, so either view stays
+browsable. The toolbar adds multi-select, and the operations below all act on
+that selection:
 
 - **Delete and new folder.** Delete sits behind a confirm dialog (WebDAV has no
   undo, so a deleted item is gone for real). **New folder** asks for a name in
@@ -378,9 +382,11 @@ multi-select, and the operations below all act on that selection:
   gate classifies the `POST` as a read through a predicate the listing shares:
   it needs no write privilege and is **never audited**, so — unlike the write
   operations above — the download button appears in **every** folder.
-- **Image thumbnails** from the reconciler's `thumbs/` (falling back to the
-  type icon until one is generated), and a **sort bar** (name / size / date) in
-  the toolbar — the same server-side, URL-driven control as the table view's.
+- **Image thumbnails** in the grid view, from the reconciler's `thumbs/`
+  (falling back to the type icon until one is generated); the table view uses
+  type icons. Both views sort through the same server-side, URL-driven control:
+  a **sort bar** (name / size / date) in the toolbar, plus the table's
+  clickable column headers on wide screens.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer tray — and the "Uploaded N

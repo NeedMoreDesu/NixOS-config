@@ -321,7 +321,7 @@ in
   # out of band and writes each directory's recursive size to
   # <dir>/.folder_metadata/size.json (a tiny JSON document the listing then
   # reads with one small file read). It also generates the image thumbnails the
-  # rich view (?ui=rich) shows, into <dir>/.folder_metadata/thumbs/, and prunes
+  # grid view (?ui=grid) shows, into <dir>/.folder_metadata/thumbs/, and prunes
   # any thumbnail whose source file has been deleted.
   #
   # Runs as boxxo — WebDAV and the activation scripts create every directory
