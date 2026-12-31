@@ -329,7 +329,7 @@ multi-select, and the operations below all act on that selection:
   name. Editing either field is that row's resolution (a row counts as resolved
   once its two fields differ), and **New as duplicate** / **Backup existing**
   are global buttons that fill every row at once — the incoming becomes a
-  deterministic `<stem>_copy<ext>`, or the existing a `<stem>_dup<ext>`.
+  deterministic `<stem>_copy<ext>`, or the existing a `<stem>_bkp<ext>`.
   **Overwrite** and **Skip** apply only to rows you have not touched and sit on
   the bottom row, which gives way to **Proceed** the moment every row is
   resolved; **Undo** resets every field back to the original name. Nothing
