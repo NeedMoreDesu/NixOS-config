@@ -380,22 +380,24 @@ button.danger{color:#f85149}
   font-size:.85rem}
 .resolvelist{max-height:16rem; overflow-y:auto; margin:.4rem 0;
   border:1px solid var(--border); border-radius:.375rem}
-.resolverow{padding:.5rem .6rem; border-bottom:1px solid var(--border)}
-.resolverow:last-child{border-bottom:0}
-.resolverow.done{background:var(--surface)}
-.resolveinfo{display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
-  margin-bottom:.35rem}
-.resolveexist{font-size:.85rem; word-break:break-all}
-.resolvename{flex:1; min-width:8rem}
-.resolvebtns{display:flex; gap:.4rem; flex-wrap:wrap}
-.resolvebtn{font:inherit; font-size:.8rem; cursor:pointer;
+.resolvebulk{display:flex; gap:.5rem; flex-wrap:wrap; margin:.5rem 0}
+.resolvebulk button{font:inherit; font-size:.85rem; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
-  color:var(--fg); padding:.25rem .6rem}
-.resolvebtn:hover{border-color:var(--accent)}
-.resolvebtn:disabled{opacity:.45; cursor:default}
-.resolvebtn:disabled:hover{border-color:var(--border)}
-.resolveresolved{font-size:.78rem; color:var(--muted); font-style:italic;
-  margin-top:.3rem}
+  color:var(--fg); padding:.3rem .8rem}
+.resolvebulk button:hover{border-color:var(--accent)}
+.resolverow{display:flex; align-items:center; gap:.4rem .6rem; flex-wrap:wrap;
+  padding:.5rem .6rem; border-bottom:1px solid var(--border)}
+.resolverow:last-child{border-bottom:0}
+.resolverow.resolved{background:var(--surface)}
+.resolvefield-group{display:flex; align-items:center; gap:.35rem; flex:1;
+  min-width:9rem}
+.resolvelabel{font-size:.72rem; text-transform:uppercase; letter-spacing:.04em;
+  color:var(--muted)}
+.modalbox input.resolvefield{flex:1; min-width:5rem; width:auto; margin:0;
+  font:inherit; font-size:.85rem; padding:.3rem .5rem;
+  border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
+  color:var(--fg)}
+.modalbox input.resolvefield:focus{outline:none; border-color:var(--accent)}
 .dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; pointer-events:none}
 .dropzone[hidden]{display:none}
@@ -685,8 +687,12 @@ var traylist=document.getElementById('traylist');
 var rmodal=document.getElementById('modal-resolve');
 var rtitle=document.getElementById('resolve-title');
 var rlist=document.getElementById('resolve-list');
-var rok=document.getElementById('resolve-ok');
+var rovw=document.getElementById('resolve-overwrite');
+var rskip=document.getElementById('resolve-skip');
+var rproceed=document.getElementById('resolve-proceed');
 var rcancel=document.getElementById('resolve-cancel');
+var rdup=document.getElementById('resolve-dup');
+var rbackup=document.getElementById('resolve-backup');
 var pendingPlan=null;
 if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
@@ -822,12 +828,12 @@ function suggestNames(name){
   var dot=name.lastIndexOf('.');
   var stem=dot>0?name.slice(0,dot):name;
   var ext=dot>0?name.slice(dot):'';
-  return{neu:stem+' (2)'+ext,backup:stem+' (1)'+ext};
+  return{dup:stem+'_dup'+ext,backup:stem+'_copy'+ext};
 }
 function makeConflict(kind,dest,name,existingIsDir){
   var s=suggestNames(name);
   return{kind:kind,dest:dest,name:name,existingIsDir:existingIsDir,
-    newname:s.neu,backupname:s.backup,resolution:null,row:null};
+    dupname:s.dup,backupname:s.backup,row:null};
 }
 function openModal(m){
   if(busy)return;
@@ -918,58 +924,71 @@ function showResolve(plan){
     +(plan.conflicts.length===1?'':'s');
   rlist.textContent='';
   plan.conflicts.forEach(function(cf){cf.row=buildResolveRow(cf);rlist.appendChild(cf.row.el);});
-  updateProceed();
+  refreshResolveButtons();
   rmodal.hidden=false;
 }
 function buildResolveRow(cf){
   var el=document.createElement('div');el.className='resolverow';
-  var info=document.createElement('div');info.className='resolveinfo';
-  var ex=document.createElement('span');ex.className='resolveexist';
-  ex.textContent=(cf.kind==='folderstruct'?'folder ':'')+'exists: '+cf.name;
-  info.appendChild(ex);
-  var inp=document.createElement('input');inp.type='text';inp.className='resolvename';
-  inp.value=cf.newname;inp.setAttribute('aria-label','new name for '+cf.name);
-  info.appendChild(inp);
-  el.appendChild(info);
-  var btns=document.createElement('div');btns.className='resolvebtns';
-  [['overwrite','Overwrite'],['skip','Skip'],['new','New as duplicate'],
-   ['backup','Existing as backup']].forEach(function(a){
-    var b=document.createElement('button');b.type='button';b.className='resolvebtn';
-    b.textContent=a[1];
-    b.addEventListener('click',function(){setResolution(cf,a[0],inp.value);});
-    btns.appendChild(b);
-  });
-  el.appendChild(btns);
-  var st=document.createElement('div');st.className='resolveresolved';
-  el.appendChild(st);
-  return{el:el,inp:inp,st:st,btns:btns};
+  var eg=document.createElement('label');eg.className='resolvefield-group';
+  var el1=document.createElement('span');el1.className='resolvelabel';
+  el1.textContent='existing';
+  var einp=document.createElement('input');einp.type='text';
+  einp.className='resolvefield';einp.value=cf.name;
+  einp.setAttribute('aria-label','name for the existing '+cf.name);
+  eg.appendChild(el1);eg.appendChild(einp);
+  var ig=document.createElement('label');ig.className='resolvefield-group';
+  var il1=document.createElement('span');il1.className='resolvelabel';
+  il1.textContent='incoming';
+  var iinp=document.createElement('input');iinp.type='text';
+  iinp.className='resolvefield';iinp.value=cf.name;
+  iinp.setAttribute('aria-label','name for the incoming '+cf.name);
+  ig.appendChild(il1);ig.appendChild(iinp);
+  el.appendChild(eg);el.appendChild(ig);
+  einp.addEventListener('input',refreshResolveButtons);
+  iinp.addEventListener('input',refreshResolveButtons);
+  return{el:el,existing:einp,incoming:iinp};
 }
-function setResolution(cf,action,newname){
-  cf.resolution={action:action,newname:newname,backupname:cf.backupname};
-  cf.row.el.className='resolverow done';
-  cf.row.st.textContent=action==='overwrite'?'will overwrite'
-    :action==='skip'?'will skip'
-    :action==='new'?'kept as "'+newname+'"':'existing backed up, then overwritten';
-  var bs=cf.row.btns.children;
-  for(var i=0;i<bs.length;i++)bs[i].disabled=true;
-  cf.row.inp.disabled=true;
-  updateProceed();
+function isRowResolved(cf){
+  var a=cf.row.existing.value.trim(),b=cf.row.incoming.value.trim();
+  return a!==''&&a!==b;
 }
-function updateProceed(){
+function refreshResolveButtons(){
   if(!pendingPlan)return;
-  var all=pendingPlan.conflicts.length>0&&
-    pendingPlan.conflicts.every(function(cf){return cf.resolution;});
-  rok.disabled=!all;
+  var all=pendingPlan.conflicts.length>0;
+  pendingPlan.conflicts.forEach(function(cf){
+    var done=isRowResolved(cf);
+    cf.row.el.className=done?'resolverow resolved':'resolverow';
+    if(!done)all=false;
+  });
+  rovw.hidden=all;rskip.hidden=all;rproceed.hidden=!all;
+}
+function applyBulk(action){
+  if(!pendingPlan)return;
+  var plan=pendingPlan;pendingPlan=null;
+  plan.bulk=action;
+  rmodal.hidden=true;
+  executePlan(plan);
 }
 function closeResolve(){rmodal.hidden=true;pendingPlan=null;setBusy(false);}
 rcancel.addEventListener('click',closeResolve);
 rmodal.addEventListener('click',function(e){if(e.target===rmodal)closeResolve();});
-rok.addEventListener('click',function(){
+rdup.addEventListener('click',function(){
   if(!pendingPlan)return;
-  var plan=pendingPlan;pendingPlan=null;
-  rmodal.hidden=true;
-  executePlan(plan);
+  pendingPlan.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.name;cf.row.incoming.value=cf.dupname;
+  });
+  refreshResolveButtons();
 });
+rbackup.addEventListener('click',function(){
+  if(!pendingPlan)return;
+  pendingPlan.conflicts.forEach(function(cf){
+    cf.row.existing.value=cf.backupname;cf.row.incoming.value=cf.name;
+  });
+  refreshResolveButtons();
+});
+rovw.addEventListener('click',function(){applyBulk('overwrite');});
+rskip.addEventListener('click',function(){applyBulk('skip');});
+rproceed.addEventListener('click',function(){applyBulk(null);});
 function executePlan(plan){
   setBusy(true);
   tray.hidden=false;
@@ -998,48 +1017,56 @@ function executePlan(plan){
   });
 }
 function executeGroup(g,plan){
-  if(g.kind==='file')
-    return applyResolution({src:g.src,dest:g.conflict.dest,name:g.conflict.name},
-      g.conflict.resolution,plan.verb);
+  if(g.kind==='file')return applyConflict(g.conflict,g.src,plan);
   if(g.kind==='folderstruct')return executeStruct(g,plan);
   return executeFolderGroup(g,plan);
 }
-function applyResolution(item,res,verb){
-  if(!res||res.action==='skip')return Promise.resolve({ok:0,fail:0});
-  var i=item.dest.lastIndexOf('/');
-  if(res.action==='overwrite'){
-    var r=makeRow(item.name);
-    return fetch(item.src,{method:verb,headers:{'Destination':item.dest,'Overwrite':'T','Depth':'infinity'}})
-      .then(function(resp){
-        if(resp.ok){r.st.textContent='done';r.el.className='uprow ok';return{ok:1,fail:0};}
-        r.st.textContent=failMsg(resp.status);r.el.className='uprow bad';return{ok:0,fail:1};
-      },function(){r.st.textContent='network error';r.el.className='uprow bad';return{ok:0,fail:1};});
-  }
-  if(res.action==='new'){
-    var ndest=item.dest.slice(0,i+1)+encodeURIComponent(res.newname||item.name);
-    var r2=makeRow(res.newname||item.name);
-    return fetch(item.src,{method:verb,headers:{'Destination':ndest,'Overwrite':'F','Depth':'infinity'}})
-      .then(function(resp){
-        if(resp.ok){r2.st.textContent='done';r2.el.className='uprow ok';return{ok:1,fail:0};}
-        r2.st.textContent=failMsg(resp.status);r2.el.className='uprow bad';return{ok:0,fail:1};
-      },function(){r2.st.textContent='network error';r2.el.className='uprow bad';return{ok:0,fail:1};});
-  }
-  if(res.action==='backup'){
-    var bdest=item.dest.slice(0,i+1)+encodeURIComponent(res.backupname||'backup');
-    var rb=makeRow(item.name+' (backup)');
-    return fetch(item.dest,{method:'MOVE',headers:{'Destination':bdest,'Overwrite':'F','Depth':'infinity'}})
-      .then(function(resp){
-        if(!resp.ok){rb.st.textContent=failMsg(resp.status);rb.el.className='uprow bad';return{ok:0,fail:1};}
-        rb.st.textContent='backed up';rb.el.className='uprow ok';
-        var r=makeRow(item.name);
-        return fetch(item.src,{method:verb,headers:{'Destination':item.dest,'Overwrite':'F','Depth':'infinity'}})
-          .then(function(resp2){
-            if(resp2.ok){r.st.textContent='done';r.el.className='uprow ok';return{ok:1,fail:0};}
-            r.st.textContent=failMsg(resp2.status);r.el.className='uprow bad';return{ok:0,fail:1};
-          },function(){r.st.textContent='network error';r.el.className='uprow bad';return{ok:0,fail:1};});
-      },function(){rb.st.textContent='network error';rb.el.className='uprow bad';return{ok:0,fail:1};});
-  }
+function applyConflict(cf,src,plan){
+  var ex=cf.row.existing.value.trim(),inc=cf.row.incoming.value.trim();
+  if(ex!==''&&ex!==inc)return applyFieldResolution(cf,src,ex,inc,plan.verb);
+  if(plan.bulk==='overwrite')return applyOverwrite(cf,src,plan.verb);
   return Promise.resolve({ok:0,fail:0});
+}
+function applyFieldResolution(cf,src,ex,inc,verb){
+  var parent=cf.dest.slice(0,cf.dest.lastIndexOf('/')+1);
+  var ok=0,fail=0;
+  var chain=Promise.resolve();
+  if(ex!==cf.name){
+    chain=chain.then(function(){
+      var rb=makeRow(ex);
+      return fetch(cf.dest,{method:'MOVE',headers:{'Destination':parent+encodeURIComponent(ex),'Overwrite':'F','Depth':'infinity'}})
+        .then(function(resp){
+          if(resp.ok){rb.st.textContent='backed up';rb.el.className='uprow ok';return true;}
+          rb.st.textContent=failMsg(resp.status);rb.el.className='uprow bad';return false;
+        },function(){rb.st.textContent='network error';rb.el.className='uprow bad';return false;});
+    }).then(function(renamed){
+      if(!renamed){fail++;return;}
+      var r=makeRow(inc);
+      return fetch(src,{method:verb,headers:{'Destination':parent+encodeURIComponent(inc),'Overwrite':'F','Depth':'infinity'}})
+        .then(function(resp){
+          if(resp.ok){r.st.textContent='done';r.el.className='uprow ok';ok++;}
+          else{r.st.textContent=failMsg(resp.status);r.el.className='uprow bad';fail++;}
+        },function(){r.st.textContent='network error';r.el.className='uprow bad';fail++;});
+    });
+  }else{
+    chain=chain.then(function(){
+      var r=makeRow(inc);
+      return fetch(src,{method:verb,headers:{'Destination':parent+encodeURIComponent(inc),'Overwrite':'F','Depth':'infinity'}})
+        .then(function(resp){
+          if(resp.ok){r.st.textContent='done';r.el.className='uprow ok';ok++;}
+          else{r.st.textContent=failMsg(resp.status);r.el.className='uprow bad';fail++;}
+        },function(){r.st.textContent='network error';r.el.className='uprow bad';fail++;});
+    });
+  }
+  return chain.then(function(){return{ok:ok,fail:fail};});
+}
+function applyOverwrite(cf,src,verb){
+  var r=makeRow(cf.name);
+  return fetch(src,{method:verb,headers:{'Destination':cf.dest,'Overwrite':'T','Depth':'infinity'}})
+    .then(function(resp){
+      if(resp.ok){r.st.textContent='done';r.el.className='uprow ok';return{ok:1,fail:0};}
+      r.st.textContent=failMsg(resp.status);r.el.className='uprow bad';return{ok:0,fail:1};
+    },function(){r.st.textContent='network error';r.el.className='uprow bad';return{ok:0,fail:1};});
 }
 function executeFolderGroup(g,plan){
   var verb=plan.verb;
@@ -1061,8 +1088,7 @@ function executeFolderGroup(g,plan){
   g.files.forEach(function(f){
     chain=chain.then(function(){
       if(f.conflict){
-        return applyResolution({src:srcBase+'/'+encPath(f.rel),dest:f.dest,name:nameFromRel(f.rel)},
-          f.conflict.resolution,verb).then(function(r){ok+=r.ok;fail+=r.fail;});
+        return applyConflict(f.conflict,srcBase+'/'+encPath(f.rel),plan).then(function(r){ok+=r.ok;fail+=r.fail;});
       }
       var r=makeRow(nameFromRel(f.rel));
       return doOne(srcBase+'/'+encPath(f.rel),f.dest,verb,r)
@@ -1074,22 +1100,26 @@ function executeFolderGroup(g,plan){
 }
 function executeStruct(g,plan){
   var verb=plan.verb;
-  var cf=g.conflict,res=cf.resolution;
-  if(!res||res.action==='skip')return Promise.resolve({ok:0,fail:0});
-  var parent=g.dest.slice(0,g.dest.lastIndexOf('/')+1);
-  var target=g.dest;
-  var chain=Promise.resolve();
-  if(res.action==='backup'){
+  var cf=g.conflict;
+  var ex=cf.row.existing.value.trim(),inc=cf.row.incoming.value.trim();
+  var parent=cf.dest.slice(0,cf.dest.lastIndexOf('/')+1);
+  var resolved=(ex!==''&&ex!==inc);
+  var target,chain=Promise.resolve();
+  if(!resolved){
+    if(plan.bulk!=='overwrite')return Promise.resolve({ok:0,fail:0});
+    target=cf.dest;
     chain=chain.then(function(){
-      return fetch(g.dest,{method:'MOVE',headers:{'Destination':parent+encodeURIComponent(cf.backupname),'Overwrite':'F','Depth':'0'}})
-        .then(function(r){return r.ok;},function(){return false;});
+      return fetch(cf.dest,{method:'DELETE'}).then(function(){},function(){});
     });
-  }else if(res.action==='overwrite'){
-    chain=chain.then(function(){
-      return fetch(g.dest,{method:'DELETE'}).then(function(){},function(){});
-    });
+  }else{
+    target=parent+encodeURIComponent(inc);
+    if(ex!==cf.name){
+      chain=chain.then(function(){
+        return fetch(cf.dest,{method:'MOVE',headers:{'Destination':parent+encodeURIComponent(ex),'Overwrite':'F','Depth':'0'}})
+          .then(function(r){return r.ok;},function(){return false;});
+      });
+    }
   }
-  if(res.action==='new')target=parent+encodeURIComponent(res.newname||cf.name);
   return chain.then(function(){return mkcol(target);}).then(function(){
     return propfindAll(g.src);
   }).then(function(srcMap){
@@ -2221,10 +2251,16 @@ class Listing:
                 '<div class="modalbox" role="dialog" aria-modal="true"'
                 ' aria-labelledby="resolve-title">\n'
                 '<p id="resolve-title">Resolve conflicts</p>\n'
+                '<div class="resolvebulk">\n'
+                '<button type="button" id="resolve-dup">New as duplicate</button>\n'
+                '<button type="button" id="resolve-backup">Backup existing</button>\n'
+                "</div>\n"
                 '<div class="resolvelist" id="resolve-list"></div>\n'
                 '<div class="modalbtns">\n'
-                '<button type="button" id="resolve-cancel">cancel</button>\n'
-                '<button type="button" id="resolve-ok" disabled>proceed</button>\n'
+                '<button type="button" id="resolve-overwrite">Overwrite</button>\n'
+                '<button type="button" id="resolve-skip">Skip</button>\n'
+                '<button type="button" id="resolve-proceed" hidden>Proceed</button>\n'
+                '<button type="button" id="resolve-cancel">Cancel</button>\n'
                 "</div>\n</div>\n</div>\n"
                 '<div class="modal" id="modal-mkdir" hidden>\n'
                 '<div class="modalbox" role="dialog" aria-modal="true"'
