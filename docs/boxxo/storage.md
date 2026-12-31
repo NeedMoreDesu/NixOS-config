@@ -312,8 +312,12 @@ entries and share the same toolbar and operations; the view only changes how an
 entry is drawn (a table row with a type icon and size/date columns, or a card
 with a thumbnail). Everything below is progressive enhancement: with JS off —
 or in a read-only folder — entries are still plain links, so either view stays
-browsable. The toolbar adds multi-select, and the operations below all act on
-that selection:
+browsable. The toolbar is split into two rows: a browse row (sort, download,
+upload, new folder, view toggle) and a selection row that holds no controls
+until you press **Edit** — which reveals the per-entry checkboxes,
+select-all, the selection count, move, copy and delete, and glows blue while
+active. In edit mode a click selects an entry instead of opening it; turning
+Edit off clears the selection. The operations below all act on that selection:
 
 - **Delete and new folder.** Delete sits behind a confirm dialog (WebDAV has no
   undo, so a deleted item is gone for real). **New folder** asks for a name in

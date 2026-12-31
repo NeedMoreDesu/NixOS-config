@@ -325,11 +325,18 @@ is kept as a back-compat alias so bookmarked links keep working).
       every operation work in the table too. The table is the default view;
       `?ui=grid` opts into the grid. `JS_RICH` → `JS_LISTING` and is now
       view-aware (entries found via `[data-name]` inside `#grid` or `<tbody>`);
-      `JS_ROW` skips `input`/`label`/`.selcell` so ticking a box selects instead
-      of navigating; move/copy and download select via `[data-name]`.
-- [ ] **Edit mode** (item 2) — checkboxes + move/copy/delete/select-all hidden
-      behind an **Edit** button on a second toolbar row; in edit mode clicks
-      select instead of open, and the Edit button glows blue while active.
+      whole-row table clicks were handled by `JS_ROW` (later folded into
+      `JS_LISTING`, see item 2); move/copy and download select via
+      `[data-name]`.
+- [x] **Edit mode** (item 2) — `b5b4c0f`: the selection controls (select-all,
+      count, move, copy, delete) and the per-entry checkboxes are hidden behind
+      an **Edit** button on a second toolbar row (`body:not(.editing)` CSS), so
+      the default toolbar is a browse toolbar; in edit mode a click selects
+      instead of open (the `..` row stays unselectable), the Edit button glows
+      blue while active and flips to "Done", and turning it off clears the
+      selection. `JS_ROW` is retired — its per-row handlers were dropped by the
+      in-place refresh's innerHTML swap, so row navigation and the rowlink
+      cursor moved into `JS_LISTING`'s delegated click listener.
 - [ ] **Header** (item 3) — view-toggle + hidden-toggle + theme toggle become
       compact icons, placed left of "as mika" in the same row.
 - [ ] **Breadcrumb** (item 4) → sticky bottom bar (most reachable on mobile),
