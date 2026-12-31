@@ -259,10 +259,12 @@ protocol were kept.
   a size sort orders them by that same number. They still sort first, are
   colour-highlighted and carry a trailing `/` — the old `Type` column is gone. A
   `..` link and a clickable breadcrumb give context — the breadcrumb, together
-  with the view / hidden / theme toggles and the identity, lives in a **sticky
-  bottom bar** (the most reachable spot on a phone); its hide/show control
-  collapses the whole bar out of the way, leaving just that control ringed in a
-  thick outline — and the whole row is a click target (not just the name).
+  with the view / hidden / theme toggles and the identity, lives in a **bottom
+  bar pinned to the viewport** (the most reachable spot on a phone; it holds the
+  same spot at the bottom of the screen at any scroll position or page length);
+  its hide/show control collapses the whole bar out of the way, leaving just
+  that control ringed in a thick outline — and the whole row is a click target
+  (not just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
   server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
   first in either direction, and the sort survives the `?hidden=1` toggle. Zero
@@ -300,7 +302,7 @@ protocol were kept.
   bottom bar (a `?hidden=1` link, server-rendered, zero JS); entries you have no
   right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
-  "Authenticated user …" sentence. It rides in the same sticky bottom bar as the
+  "Authenticated user …" sentence. It rides in the same pinned bottom bar as the
   breadcrumb, next to the three page toggles as compact icons — **view**
   (grid/list), **show/hide hidden** (eye) and **theme** (sun/moon) — so
   everything the thumb reaches sits on one row at the bottom of the screen.

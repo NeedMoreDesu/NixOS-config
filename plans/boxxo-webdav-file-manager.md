@@ -356,6 +356,16 @@ is kept as a back-compat alias so bookmarked links keep working).
       collapsing now clears the whole bar — background, border and contents —
       leaving just that control ringed in a thick accent outline: no empty
       strip is left behind and the way back is never lost.
+- [x] **Bottom bar pinned to the viewport** (follow-up to items 3–4 and the
+      control move) — `693f696`: the bar switches from `position:sticky` (which
+      is in flow, so on a short page it rode up after the footer and at the very
+      end perched above the wrap's bottom padding — its position *alternated*
+      with the end of the list) to `position:fixed`, anchored to the bottom of
+      the viewport so it holds the exact same spot at any scroll position or
+      page length. The listing reserves clearance through `.wrap`'s bottom
+      padding (`2rem` → `3.5rem`, phone breakpoint likewise), and the bar keeps
+      `max-width:60rem; margin:0 auto` so its edges still line up with the
+      content column.
 
 ## Testing / procedure
 
