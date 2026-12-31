@@ -305,6 +305,23 @@ The page is rendered in Python with its CSS and three tiny JS snippets
 page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
 
+**Opt-in rich view.** A *grid view* footer link (or `?ui=rich`) renders the
+same permission-filtered entries as a **card grid**, layering the interactive
+parts on as progressive enhancement: with JS off — or in a read-only folder —
+the cards are still plain links, so the grid stays browsable. It adds
+multi-select and **delete** (behind a confirm dialog; WebDAV has no undo, so a
+deleted item is gone for real), **image thumbnails** from the reconciler's
+`thumbs/` (falling back to the type icon until one is generated), and
+**drag-and-drop upload with a per-file progress tray**. Upload is purely
+client-side: each file is a plain WebDAV `PUT` to the folder being viewed, so
+the gate permission-checks and audits it exactly like any other WebDAV client —
+the 403 boundary and the audit log cover it with no new server-side surface.
+The upload affordance is rendered only in a folder that resolves read-write (the
+same `resolve_permission` the gate uses for its 403), so it never appears where
+a `PUT` would be refused; directory drops are ignored (there is no folder
+upload). Browsing, the `?hidden=1` toggle and the current sort are all carried
+in the URL, so any view is linkable and refresh-stable.
+
 ### Clients
 
 - **Dolphin / KDE**: add a placement →
