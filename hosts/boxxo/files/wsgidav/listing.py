@@ -609,14 +609,14 @@ body:not(.editing) .selhit{display:none}
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg)}
 .modalbox input.resolvefield:focus{outline:none; border-color:var(--accent)}
-/* Bulk-rename dialog: an affix toolbar over a scrollable list of
-   old-name -> new-name rows. Nothing is applied until Proceed. */
-.renameaffix{display:flex; gap:.5rem; flex-wrap:wrap; align-items:center;
-  margin:.5rem 0}
-.renameaffix input[type="text"]{flex:1; min-width:5rem; width:auto; margin:0}
+/* Bulk-rename dialog: stacked affix/replace controls over a scrollable list
+   of old-name -> new-name rows. Nothing is applied until Proceed. */
+.renameaffix{display:flex; flex-direction:column; gap:.5rem; margin:.5rem 0}
+.renameaffixrow{display:flex; gap:.5rem; align-items:center}
+.renameaffix input[type="text"]{flex:1; min-width:4rem; width:auto; margin:0}
 .renameaffix button{font:inherit; font-size:.85rem; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
-  color:var(--fg); padding:.3rem .8rem}
+  color:var(--fg); padding:.3rem .8rem; white-space:nowrap}
 .renameaffix button:hover{border-color:var(--accent)}
 .renamelist{max-height:16rem; overflow-y:auto; margin:.4rem 0;
   border:1px solid var(--border); border-radius:.375rem}
@@ -2261,8 +2261,11 @@ var okBtn=document.getElementById('rename-ok');
 var cancelBtn=document.getElementById('rename-cancel');
 var prefixIn=document.getElementById('rename-prefix');
 var suffixIn=document.getElementById('rename-suffix');
+var fromIn=document.getElementById('rename-from');
+var toIn=document.getElementById('rename-to');
 var addPre=document.getElementById('rename-addprefix');
 var addSuf=document.getElementById('rename-addsuffix');
+var replaceBtn=document.getElementById('rename-replace');
 var undoBtn=document.getElementById('rename-undo');
 var statusEl=document.getElementById('rename-status');
 var busy=false;
@@ -2276,7 +2279,7 @@ function open(){
   if(!picked.length)return;
   undoStack=[];
   if(statusEl)statusEl.textContent='';
-  prefixIn.value='';suffixIn.value='';
+  prefixIn.value='';suffixIn.value='';fromIn.value='';toIn.value='';
   listEl.textContent='';
   picked.forEach(function(c){
     var name=c.getAttribute('data-name');
@@ -2307,6 +2310,14 @@ function applyAffix(isPrefix){
   if(!rows.length)return;
   undoStack.push(rows.map(function(i){return i.value;}));
   rows.forEach(function(i){i.value=isPrefix?txt+i.value:i.value+txt;});
+}
+function applyReplace(){
+  var from=fromIn.value,to=toIn.value;
+  if(!from)return;
+  var rows=inputs();
+  if(!rows.length)return;
+  undoStack.push(rows.map(function(i){return i.value;}));
+  rows.forEach(function(i){i.value=i.value.split(from).join(to);});
 }
 function undo(){
   if(!undoStack.length)return;
@@ -2348,6 +2359,7 @@ cancelBtn.addEventListener('click',function(){if(!busy)close();});
 modal.addEventListener('click',function(e){if(e.target===modal&&!busy)close();});
 addPre.addEventListener('click',function(){applyAffix(true);});
 addSuf.addEventListener('click',function(){applyAffix(false);});
+replaceBtn.addEventListener('click',applyReplace);
 undoBtn.addEventListener('click',undo);
 okBtn.addEventListener('click',proceed);
 if(!window.__escRename){window.__escRename=1;
@@ -3342,13 +3354,27 @@ class Listing:
                 ' aria-labelledby="rename-title">\n'
                 '<p id="rename-title">Rename items</p>\n'
                 '<div class="renameaffix">\n'
+                '<div class="renameaffixrow">\n'
                 '<input type="text" id="rename-prefix" placeholder="prefix"'
                 ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
                 '<button type="button" id="rename-addprefix">add prefix</button>\n'
+                "</div>\n"
+                '<div class="renameaffixrow">\n'
                 '<input type="text" id="rename-suffix" placeholder="suffix"'
                 ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
                 '<button type="button" id="rename-addsuffix">add suffix</button>\n'
+                "</div>\n"
+                '<div class="renameaffixrow">\n'
+                '<input type="text" id="rename-from" placeholder="from"'
+                ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+                '<span class="renamearrow">\u2192</span>\n'
+                '<input type="text" id="rename-to" placeholder="to"'
+                ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+                '<button type="button" id="rename-replace">replace</button>\n'
+                "</div>\n"
+                '<div class="renameaffixrow">\n'
                 '<button type="button" id="rename-undo">undo</button>\n'
+                "</div>\n"
                 "</div>\n"
                 '<div class="renamelist" id="rename-list"></div>\n'
                 '<p class="renamestatus" id="rename-status"></p>\n'
