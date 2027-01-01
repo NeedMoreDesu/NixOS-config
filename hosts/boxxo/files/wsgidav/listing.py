@@ -927,9 +927,10 @@ function refresh(){
   else barEl.removeAttribute('data-notify');
 }
 // Keep the row being worked on inside the (capped) row area's viewport.
+// r is the row's div itself, so its geometry is read directly off it.
 function showRow(rows,r){
-  if(!rows||!rows.clientHeight)return;
-  var top=r.el.offsetTop,bot=top+r.el.offsetHeight;
+  if(!rows||!rows.clientHeight||!r)return;
+  var top=r.offsetTop,bot=top+r.offsetHeight;
   var viewTop=rows.scrollTop,viewBot=viewTop+rows.clientHeight;
   if(top<viewTop)rows.scrollTop=top;
   else if(bot>viewBot)rows.scrollTop=bot-rows.clientHeight;
