@@ -318,17 +318,18 @@ body{
 .crumbbar .crumbs{flex:1; min-width:0}
 .bar-actions{display:flex; align-items:center; gap:.35rem; margin-left:auto}
 .crumbbar #crumb-toggle{margin-left:auto; font-size:2em}
-/* Collapsed: the bar steps aside entirely — no strip, no border — and only the
-   restore control remains. The toggle is drawn about twice the size of its
-   neighbours and doubles as the notification status light: a grey ring while
+/* Collapsed: the bar steps aside — no strip, no border — and only the
+   restore control remains. It keeps the expanded bar's padding so the
+   button sits in exactly the same spot it occupied as ">", and gets a
+   surface chip of its own so it never reads as a bare floating glyph.
+   It also doubles as the notification status light: a grey ring while
    idle, amber while a transfer is live, red once something has failed. The
    manager sets data-notify on the bar to drive the ring colour. Expanded,
    the toggle carries no ring — the notices are right there to read. */
-.crumbbar.collapsed{background:transparent; border-top-color:transparent;
-  padding-top:.25rem; padding-bottom:.25rem}
+.crumbbar.collapsed{background:transparent; border-top-color:transparent}
 .crumbbar.collapsed .crumbs{display:none}
-.crumbbar.collapsed #crumb-toggle{outline:2px solid var(--muted);
-  outline-offset:2px}
+.crumbbar.collapsed #crumb-toggle{background:var(--surface);
+  outline:2px solid var(--muted); outline-offset:2px}
 .crumbbar.collapsed[data-notify="live"] #crumb-toggle{outline-color:#d29922}
 .crumbbar.collapsed[data-notify="error"] #crumb-toggle{outline-color:#f85149}
 #crumb-toggle .ic{display:none}
