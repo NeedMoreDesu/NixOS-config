@@ -774,7 +774,11 @@ selall.addEventListener('change',function(){
 // opening; browsing the grid opens through the card links, while browsing the
 // table opens the whole row (clicks on its links act natively).
 listing.addEventListener('click',function(ev){
-  if(lpFired){lpFired=false;return;} // swallow the click that follows a hold
+  if(lpFired){lpFired=false;ev.preventDefault();ev.stopPropagation();return;}
+  // ^ swallow the click that follows a fired hold: the entry is a link (the
+  //   card link / the row's name link), so without preventDefault +
+  //   stopPropagation the browser -- or the SPA router's document-level click
+  //   handler -- would open the very entry the hold just selected.
   if(ev.target.closest('input'))return; // the checkbox toggles itself
   var editing=document.body.classList.contains('editing');
   if(isGrid){
