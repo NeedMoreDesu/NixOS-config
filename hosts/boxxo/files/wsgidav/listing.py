@@ -3610,9 +3610,11 @@ class Listing:
                 parent_rel = "/" + "/".join(parent_segs) + "/" if parent_segs else "/"
                 parent_url = nav(parent_rel)
                 rows.append(
-                    f'<tr class="parent" data-href="{parent_url}"><td colspan="4">'
-                    f'<a class="up" href="{parent_url}" aria-label="up">{ICON_UP}</a>'
-                    f"</td></tr>"
+                    f'<tr class="parent" data-href="{parent_url}">'
+                    f'<td class="selcell"></td>'
+                    f'<td class="name"><a class="up" href="{parent_url}" aria-label="up">'
+                    f'<span class="ticon">{ICON_UP}</span></a></td>'
+                    f"</tr>"
                 )
             for e in entries:
                 name = e["name"]
