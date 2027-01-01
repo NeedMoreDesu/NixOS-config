@@ -764,17 +764,25 @@ listing.addEventListener('click',function(ev){
 // Edit mode: reveal the selection controls (CSS keys off body.editing) and let
 // a click pick entries rather than open them. Toggling off clears the
 // selection so a stale count never lingers.
-if(editbtn)editbtn.addEventListener('click',function(){
-  var on=document.body.classList.toggle('editing');
-  editbtn.classList.toggle('active',on);
-  editbtn.setAttribute('aria-pressed',on?'true':'false');
-  editbtn.textContent=on?'Done':'Edit';
+function setEditing(on){
+  document.body.classList.toggle('editing',on);
+  if(editbtn){
+    editbtn.classList.toggle('active',on);
+    editbtn.setAttribute('aria-pressed',on?'true':'false');
+    editbtn.textContent=on?'Done':'Edit';
+  }
   if(!on){
     items.forEach(function(c){var cb=c.querySelector('.sel');
       if(cb)cb.checked=false;});
     selall.checked=false;
     refresh();
   }
+}
+// Exposed so the rename / move / copy modules can leave edit mode once a
+// batch has fully succeeded; a cancel or a partial failure keeps it on.
+window.__setEditing=setEditing;
+if(editbtn)editbtn.addEventListener('click',function(){
+  setEditing(!document.body.classList.contains('editing'));
 });
 function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
@@ -807,6 +815,7 @@ delok.addEventListener('click',function(){
     if(fail){setStatus(fail+' of '+res.length+' could not be deleted');
       delok.disabled=false;delcancel.disabled=false;
       setTimeout(function(){setStatus('');},4000);return;}
+    setEditing(false); // the batch fully succeeded — leave edit mode
     refreshListing();
     closeModal(); // the deletes are done — close the confirm dialog
   });});
@@ -1949,6 +1958,9 @@ function executePlan(plan){
       sumRow(ok+' '+(mode==='move'?'moved':'copied')+', '+fail+' failed');
     }else{
       sumRow((mode==='move'?'Moved ':'Copied ')+ok+' item'+(ok===1?'':'s'));
+      // The batch fully succeeded — leave edit mode. A failure keeps it on so
+      // the selection survives for a retry.
+      if(window.__setEditing)window.__setEditing(false);
       // The post-batch settle: the per-op metadata triggers are
       // fire-and-forget, so give the single refresh worker a second to drain
       // before the re-fetch (which itself re-queues as a safety net), and the
@@ -2264,6 +2276,7 @@ function proceed(){
       return;
     }
     close();
+    if(window.__setEditing)window.__setEditing(false);
     if(window.refreshListing)window.refreshListing();
   });
 }
