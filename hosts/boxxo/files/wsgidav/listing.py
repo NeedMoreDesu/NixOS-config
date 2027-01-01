@@ -459,7 +459,11 @@ td.name{word-break:break-word}
   border-radius:.25rem}
 .ttext{display:flex; flex-direction:column; min-width:0}
 a.file,a.dir{text-decoration:none; display:flex; align-items:center; gap:.6rem}
-a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
+/* Block-level, not inline-flex: as an inline box the 40px icon sits on the
+   text baseline and the line's descender space lands only *below* it, making
+   the gap under the arrow ~1.5-2x the gap above. As a block the td's padding
+   is the only space, symmetric top and bottom. */
+a.up{text-decoration:none; display:flex; align-items:center; gap:.45rem}
 a.file{color:var(--fg)}
 a.file:hover{color:var(--accent); text-decoration:underline}
 a.dir{color:var(--dir); font-weight:600}
