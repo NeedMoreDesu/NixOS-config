@@ -753,6 +753,9 @@ function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
   var n=sels().length;if(!n)return;
   deltitle.textContent='Delete '+n+' item'+(n===1?'':'s')+'?';
+  // Reset any state left by a previous run (the delete/disable happens in the
+  // ok handler below) so the buttons are always live when the dialog opens.
+  delok.disabled=false;delcancel.disabled=false;setStatus('');
   modal.hidden=false;delok.focus();});
 function closeModal(){modal.hidden=true;}
 delcancel.addEventListener('click',closeModal);
@@ -778,6 +781,7 @@ delok.addEventListener('click',function(){
       delok.disabled=false;delcancel.disabled=false;
       setTimeout(function(){setStatus('');},4000);return;}
     refreshListing();
+    closeModal(); // the deletes are done — close the confirm dialog
   });});
 refresh();
 window.__selRefresh=refresh;
