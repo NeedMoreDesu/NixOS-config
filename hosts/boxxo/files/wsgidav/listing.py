@@ -437,14 +437,18 @@ td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
 td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
 td.name{word-break:break-word}
 .meta{display:none}
-/* List-view experiment: a 40x40 type icon pinned to the left of the name,
-   with the date · size metadata preview stacked beside it. The name link is a
-   flex row, so on phones — where .meta becomes visible and the text runs to
-   two lines — the icon centres against the whole two-line block and reads as
-   sitting to the left of both lines. */
+/* List-view row: a 40x40 preview pinned to the left of the name — the real
+   image thumbnail when the reconciler has written one
+   (.folder_metadata/thumbs/), otherwise the type icon — with the date · size
+   line stacked beside it. The name link is a flex row, so on phones — where
+   .meta becomes visible and the text runs to two lines — the preview centres
+   against the whole two-line block and reads as sitting to the left of both
+   lines. */
 .ticon{flex:0 0 auto; display:inline-flex; align-items:center;
   justify-content:center}
 .ticon .ic{width:2.5rem; height:2.5rem}
+.ticon .timg{width:2.5rem; height:2.5rem; object-fit:cover;
+  border-radius:.25rem}
 .ttext{display:flex; flex-direction:column; min-width:0}
 a.file,a.dir{text-decoration:none; display:flex; align-items:center; gap:.6rem}
 a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
@@ -3625,7 +3629,18 @@ class Listing:
                     disp = escape(name) + "/"
                 else:
                     url = nav(path + name)
-                    icon = _icon_for(name)
+                    # Same thumbnail logic as the grid cards: when the
+                    # reconciler has written .folder_metadata/thumbs/<name>,
+                    # show the real image (40x40) in place of the type icon.
+                    if _has_thumb(fs_root, segments, name):
+                        turl = _abs(
+                            environ, path + ".folder_metadata/thumbs/" + name
+                        )
+                        icon = (
+                            f'<img class="timg" src="{turl}" alt="" loading="lazy">'
+                        )
+                    else:
+                        icon = _icon_for(name)
                     link_cls, size_txt = "file", human_size(e["size"])
                     disp = escape(name)
                 iso, fb = _time_attrs(e["last_modified"])
