@@ -1474,16 +1474,6 @@ picker.addEventListener('change',function(){
   picker.value='';});
 dbtn.addEventListener('click',function(){dinput.click();});
 dinput.addEventListener('change',function(){
-  // TODO: remove after test - FINAL isolation: obtain the directory
-  // handle (the FileList) from the picker and do nothing with it.  No
-  // .length, no iteration, no webkitRelativePath, no handleEntries.
-  // If this still crashes, the trigger is Gecko building/handing over
-  // the folder FileList itself, before any of our code runs on it.
-  return;
-  var handle=dinput.files;
-  var s=document.getElementById('status');
-  if(s)s.textContent='directory handle obtained';
-  return;
   if(dinput.files&&dinput.files.length)
     handleEntries([].slice.call(dinput.files).map(function(f){
       return{f:f,rel:f.webkitRelativePath||f.name};}));
@@ -2852,7 +2842,7 @@ class Listing:
                 '<button type="button" id="btn-upload">upload</button>\n'
                 '<input type="file" id="file-input" multiple hidden>\n'
                 '<button type="button" id="btn-uploaddir">upload folder</button>\n'
-                '<input type="file" id="dir-input" webkitdirectory>\n'
+                '<input type="file" id="dir-input" webkitdirectory hidden>\n'
             )
             movecopy_html = (
                 '<button type="button" id="btn-move" disabled>move</button>\n'
