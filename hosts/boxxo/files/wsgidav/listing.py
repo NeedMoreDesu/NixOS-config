@@ -501,6 +501,11 @@ GRID_CSS = """
 .toolbar label{display:flex; align-items:center; gap:.4rem; cursor:pointer;
   color:var(--muted)}
 .selcount{color:var(--muted)}
+/* Edit row: the select-all box and the running count sit at the left; the
+   action buttons are pushed to the right as one group. */
+#selall{width:1.05rem; height:1.05rem; cursor:pointer; flex:none;
+  accent-color:var(--accent)}
+.editbtns{display:flex; gap:.5rem; margin-left:auto}
 .status{color:var(--accent)}
 .toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
@@ -586,6 +591,26 @@ body:not(.editing) .selhit{display:none}
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg)}
 .modalbox input.resolvefield:focus{outline:none; border-color:var(--accent)}
+/* Bulk-rename dialog: an affix toolbar over a scrollable list of
+   old-name -> new-name rows. Nothing is applied until Proceed. */
+.renameaffix{display:flex; gap:.5rem; flex-wrap:wrap; align-items:center;
+  margin:.5rem 0}
+.renameaffix input[type="text"]{flex:1; min-width:5rem; width:auto; margin:0}
+.renameaffix button{font:inherit; font-size:.85rem; cursor:pointer;
+  border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
+  color:var(--fg); padding:.3rem .8rem}
+.renameaffix button:hover{border-color:var(--accent)}
+.renamelist{max-height:16rem; overflow-y:auto; margin:.4rem 0;
+  border:1px solid var(--border); border-radius:.375rem}
+.renamerow{display:flex; align-items:center; gap:.5rem;
+  padding:.4rem .6rem; border-bottom:1px solid var(--border)}
+.renamerow:last-child{border-bottom:0}
+.renameold{flex:0 1 auto; max-width:45%; color:var(--muted); font-size:.85rem;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.renamearrow{flex:none; color:var(--muted)}
+.modalbox input.renamenew{flex:1; min-width:0; width:auto; margin:0}
+.renamestatus{color:var(--accent); font-size:.85rem; min-height:1.2em;
+  margin:.3rem 0 0}
 .dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; pointer-events:none}
 .dropzone[hidden]{display:none}
@@ -659,6 +684,7 @@ var count=document.getElementById('selcount');
 var delbtn=document.getElementById('btn-delete');
 var movebtn=document.getElementById('btn-move');
 var copybtn=document.getElementById('btn-copy');
+var renamebtn=document.getElementById('btn-rename');
 var dlbtn=document.getElementById('btn-download');
 var modal=document.getElementById('modal-delete');
 var deltitle=document.getElementById('del-title');
@@ -670,8 +696,9 @@ function sels(){return items.filter(function(c){return c.querySelector('.sel').c
 function refresh(){
   var n=sels().length;
   items.forEach(function(c){c.classList.toggle('selected',c.querySelector('.sel').checked);});
-  count.textContent=n?(n+' selected'):'';
+  count.textContent=n?String(n):'';
   delbtn.disabled=!n;
+  if(renamebtn)renamebtn.disabled=!n;
   if(movebtn)movebtn.disabled=!n;
   if(copybtn)copybtn.disabled=!n;
   if(dlbtn)dlbtn.textContent=n?('download ('+n+')'):'download';
@@ -2141,6 +2168,121 @@ function create(){
 """
 
 
+# Bulk rename: with one or more items selected, the rename button opens a
+# dialog listing every selected entry as an editable old-name -> new-name row.
+# A prefix / suffix can be stamped onto all rows at once (each with its own
+# text field), and Undo steps those stampings back. Nothing touches the server
+# until Proceed: every row whose name actually changed is renamed with a
+# WebDAV MOVE to the new name in the same folder (Overwrite:F, so an existing
+# target is reported instead of clobbered). On any failure the dialog stays
+# open so the names can be corrected and retried.
+JS_RENAME = """
+(function(){
+var btn=document.getElementById('btn-rename');
+var modal=document.getElementById('modal-rename');
+if(!btn||!modal)return;
+var listEl=document.getElementById('rename-list');
+var okBtn=document.getElementById('rename-ok');
+var cancelBtn=document.getElementById('rename-cancel');
+var prefixIn=document.getElementById('rename-prefix');
+var suffixIn=document.getElementById('rename-suffix');
+var addPre=document.getElementById('rename-addprefix');
+var addSuf=document.getElementById('rename-addsuffix');
+var undoBtn=document.getElementById('rename-undo');
+var statusEl=document.getElementById('rename-status');
+var busy=false;
+var undoStack=[];
+function sels(){return [].slice.call(document.querySelectorAll('[data-name]'))
+  .filter(function(c){return c.querySelector('.sel').checked;});}
+function inputs(){return [].slice.call(listEl.querySelectorAll('.renamenew'));}
+function open(){
+  if(busy)return;
+  var picked=sels();
+  if(!picked.length)return;
+  undoStack=[];
+  if(statusEl)statusEl.textContent='';
+  prefixIn.value='';suffixIn.value='';
+  listEl.textContent='';
+  picked.forEach(function(c){
+    var name=c.getAttribute('data-name');
+    var href=(c.getAttribute('data-href')||'').split('?')[0];
+    var isdir=c.getAttribute('data-isdir')==='1';
+    var row=document.createElement('div');row.className='renamerow';
+    var old=document.createElement('span');old.className='renameold';
+    old.textContent=name+(isdir?'/':'');old.title=name;
+    var arrow=document.createElement('span');arrow.className='renamearrow';
+    arrow.textContent='\u2192';
+    var inp=document.createElement('input');inp.type='text';
+    inp.className='renamenew';inp.value=name;
+    inp.setAttribute('data-orig',name);
+    inp.setAttribute('data-href',href);
+    inp.setAttribute('data-isdir',isdir?'1':'0');
+    inp.addEventListener('keydown',function(e){
+      if(e.key==='Enter'){e.preventDefault();proceed();}});
+    row.appendChild(old);row.appendChild(arrow);row.appendChild(inp);
+    listEl.appendChild(row);
+  });
+  modal.hidden=false;
+  var first=listEl.querySelector('.renamenew');if(first)first.focus();
+}
+function close(){modal.hidden=true;}
+function applyAffix(isPrefix){
+  var txt=isPrefix?prefixIn.value:suffixIn.value;
+  var rows=inputs();
+  if(!rows.length)return;
+  undoStack.push(rows.map(function(i){return i.value;}));
+  rows.forEach(function(i){i.value=isPrefix?txt+i.value:i.value+txt;});
+}
+function undo(){
+  if(!undoStack.length)return;
+  var prev=undoStack.pop();
+  inputs().forEach(function(i,idx){if(idx<prev.length)i.value=prev[idx];});
+}
+function proceed(){
+  if(busy)return;
+  var jobs=inputs().filter(function(i){
+    var v=i.value.trim();
+    return v&&v!==i.getAttribute('data-orig');});
+  if(!jobs.length){close();return;}
+  busy=true;okBtn.disabled=true;cancelBtn.disabled=true;
+  if(statusEl)statusEl.textContent='Renaming\u2026';
+  Promise.all(jobs.map(function(i){
+    var src=i.getAttribute('data-href');
+    var isdir=i.getAttribute('data-isdir')==='1';
+    var bare=src.replace(/\\/+$/,'');
+    var parent=bare.slice(0,bare.lastIndexOf('/')+1);
+    var dest=parent+encodeURIComponent(i.value.trim())+(isdir?'/':'');
+    return fetch(src,{method:'MOVE',headers:{'Destination':dest,
+      'Overwrite':'F','Depth':'infinity'}})
+      .then(function(r){return r.ok;},function(){return false;});
+  })).then(function(res){
+    busy=false;okBtn.disabled=false;cancelBtn.disabled=false;
+    var fail=res.filter(function(x){return !x;}).length;
+    if(fail){
+      if(statusEl)statusEl.textContent=fail+' of '+res.length+
+        ' could not be renamed (a name may already exist)';
+      return;
+    }
+    close();
+    if(window.refreshListing)window.refreshListing();
+  });
+}
+btn.addEventListener('click',open);
+cancelBtn.addEventListener('click',function(){if(!busy)close();});
+modal.addEventListener('click',function(e){if(e.target===modal&&!busy)close();});
+addPre.addEventListener('click',function(){applyAffix(true);});
+addSuf.addEventListener('click',function(){applyAffix(false);});
+undoBtn.addEventListener('click',undo);
+okBtn.addEventListener('click',proceed);
+if(!window.__escRename){window.__escRename=1;
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape')return;
+  var m=document.getElementById('modal-rename');
+  if(m&&!m.hidden)m.hidden=true;});}
+})();
+"""
+
+
 # Bulk ZIP download: the button POSTs the current selection (one filename per
 # form field) to the folder being viewed with a `download` marker, and lets the
 # browser stream the archive straight to disk — no JS buffering, so even a
@@ -3018,10 +3160,11 @@ class Listing:
                 '<button type="button" id="btn-uploaddir">upload folder</button>\n'
                 '<input type="file" id="dir-input" webkitdirectory hidden>\n'
             )
-            movecopy_html = (
-                '<button type="button" id="btn-move" disabled>move</button>\n'
-                '<button type="button" id="btn-copy" disabled>copy</button>\n'
+            rename_html = (
+                '<button type="button" id="btn-rename" disabled>rename</button>\n'
             )
+            move_html = '<button type="button" id="btn-move" disabled>move</button>\n'
+            copy_html = '<button type="button" id="btn-copy" disabled>copy</button>\n'
             mkdir_html = '<button type="button" id="btn-mkdir">new folder</button>\n'
             upload_ui = (
                 '<div class="dropzone" id="dropzone" hidden>'
@@ -3065,6 +3208,25 @@ class Listing:
                 '<button type="button" id="mkdir-cancel">cancel</button>\n'
                 '<button type="button" id="mkdir-ok">create</button>\n'
                 "</div>\n</div>\n</div>\n"
+                '<div class="modal" id="modal-rename" hidden>\n'
+                '<div class="modalbox" role="dialog" aria-modal="true"'
+                ' aria-labelledby="rename-title">\n'
+                '<p id="rename-title">Rename items</p>\n'
+                '<div class="renameaffix">\n'
+                '<input type="text" id="rename-prefix" placeholder="prefix"'
+                ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+                '<button type="button" id="rename-addprefix">add prefix</button>\n'
+                '<input type="text" id="rename-suffix" placeholder="suffix"'
+                ' autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+                '<button type="button" id="rename-addsuffix">add suffix</button>\n'
+                '<button type="button" id="rename-undo">undo</button>\n'
+                "</div>\n"
+                '<div class="renamelist" id="rename-list"></div>\n'
+                '<p class="renamestatus" id="rename-status"></p>\n'
+                '<div class="modalbtns">\n'
+                '<button type="button" id="rename-cancel">cancel</button>\n'
+                '<button type="button" id="rename-ok">rename</button>\n'
+                "</div>\n</div>\n</div>\n"
             )
             upload_js = (
                 f"<script data-once>{JS_NOTIFY}</script>\n"
@@ -3072,11 +3234,14 @@ class Listing:
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
                 f"<script>{JS_MKDIR}</script>\n"
+                f"<script>{JS_RENAME}</script>\n"
             )
         else:
             body_attrs = ""
             upload_html = ""
-            movecopy_html = ""
+            rename_html = ""
+            move_html = ""
+            copy_html = ""
             mkdir_html = ""
             upload_ui = ""
             upload_js = ""
@@ -3283,11 +3448,15 @@ class Listing:
             '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
             "</div>\n"
             '<div class="toolbar toolbar-edit">\n'
-            '<label class="selall-label"><input type="checkbox" id="selall"> all</label>\n'
+            '<input type="checkbox" id="selall" aria-label="select all">\n'
             '<span class="selcount" id="selcount"></span>\n'
-            f"{movecopy_html}"
+            '<span class="editbtns">\n'
+            f"{rename_html}"
+            f"{move_html}"
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
+            f"{copy_html}"
+            "</span>\n"
             "</div>\n"
             + entries_html
             + "<footer>\n"
