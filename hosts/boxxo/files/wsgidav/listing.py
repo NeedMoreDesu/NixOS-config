@@ -2481,7 +2481,17 @@ JS_DOWNLOAD = """
 function post(names){
   var form=document.createElement('form');
   form.method='POST';
-  form.action=window.location.pathname+'?download=1';
+  /* A selection downloads from a URL distinct from the bare folder ZIP, so a
+     browser that remembers "I already downloaded this URL" -- Firefox for
+     Android raises a "download <name> again?" prompt keyed on the URL -- never
+     conflates the two. The selection still rides in the POST body (the server
+     reads the body, never the query), so the query is only a URL uniquifier:
+     the single item's name when there is exactly one (the common case, short
+     enough to be safe), a generic marker otherwise. */
+  var q='?download=1';
+  if(names.length===1)q+='&item='+encodeURIComponent(names[0]);
+  else if(names.length>1)q+='&sel=1';
+  form.action=window.location.pathname+q;
   names.forEach(function(n){
     var inp=document.createElement('input');
     inp.type='hidden';inp.name='items';inp.value=n;
