@@ -258,10 +258,11 @@ protocol were kept.
   (below), falling back to `–` only until the reconciler first reaches them, and
   a size sort orders them by that same number. They still sort first, are
   colour-highlighted and carry a trailing `/` — the old `Type` column is gone. An
-  up-arrow link and a clickable breadcrumb give context — they, stacked above a
-  column of **transfer notifications**, live in a **bottom bar pinned to the
-  viewport** (the most reachable spot on a phone; it holds the same spot at the
-  bottom of the screen at any scroll position or page length). Its hide/show
+  up-arrow link and a clickable breadcrumb give context — the path row sits
+  along the bottom of a **bar pinned to the viewport**, with the **transfer
+  notifications** (and, while Edit is on, the selection controls) stacked above
+  it (the most reachable spot on a phone; it holds the same spot at the bottom
+  of the screen at any scroll position or page length). Its hide/show
   control — about twice the size of the other icon buttons — collapses the whole
   bar out of the way; the control keeps its place (the same spot the ">"
   occupied) and is drawn as a small surface chip, so it never reads as a bare
@@ -327,18 +328,34 @@ entries and share the same toolbar and operations; the view only changes how an
 entry is drawn (a table row with a type icon and size/date columns, or a card
 with a thumbnail). Everything below is progressive enhancement: with JS off —
 or in a read-only folder — entries are still plain links, so either view stays
-browsable. The toolbar is split into three rows: a top row (sort, and the view /
-hidden / theme toggles with the identity), an action row (download, upload, new
-folder) and **Edit**, and a selection row that holds no controls until you
-press **Edit** — which reveals the per-entry checkboxes, select-all, the
-selection count, move, copy and delete, and glows blue while active. In edit
-mode a click selects an entry instead of opening it; turning Edit off clears
-the selection. The operations below all act on that selection:
+browsable. The toolbar is split into two rows: a top row (sort, and the view /
+hidden / theme toggles with the identity) and an action row (download, upload,
+new folder) and **Edit**. The selection controls are deliberately *not* in the
+toolbar: they ride in the pinned bottom bar — above the path row, below the
+transfer notices — so they stay one tap away at any scroll position. They hold
+nothing until you press **Edit**, which reveals the per-entry checkboxes and a
+bottom-bar row of select-all, the selection count and the **rename** / move /
+delete / copy buttons, and glows blue while active; on a touch screen a
+**long-press** on an entry does the same and leaves that entry selected. In
+edit mode a click selects an entry instead of opening it; turning Edit off
+clears the selection, and a selection action drops out of edit mode only once
+its whole batch has succeeded — a cancelled or partly-failed batch keeps it on
+so the rest can be corrected and retried. The operations below all act on that
+selection:
 
 - **Delete and new folder.** Delete sits behind a confirm dialog (WebDAV has no
   undo, so a deleted item is gone for real). **New folder** asks for a name in
   a modal and issues an `MKCOL` into the folder being viewed; a name that is
   already taken is reported as such, and so is a missing parent.
+- **Bulk rename.** With one or more items selected, **Rename** opens a dialog
+  listing every selection as an editable old-name → new-name row, plus a
+  **prefix** and a **suffix** field that stamp onto all rows at once (each
+  stamping undoable). Nothing is sent until **Proceed**: every row whose name
+  actually changed is renamed with a WebDAV `MOVE` within the same folder
+  (`Overwrite: F`, so an existing target is reported — "N of M could not be
+  renamed (a name may already exist)" — instead of clobbered), and the dialog
+  stays open on any failure so the names can be fixed and retried. Like
+  move/copy it rides the same permission-checked, audited `MOVE`.
 - **Move and copy: a destination picker plus pre-flight conflict
   resolution.** Move and copy first ask where, through an **interactive
   directory picker** — a modal that browses the share with on-demand
@@ -392,8 +409,11 @@ the selection. The operations below all act on that selection:
   folder — both work, so a warning, shown only to a Firefox-on-Android user
   agent, points at Chrome or the plain picker instead of letting the tab die.
 - **Bulk download as a ZIP** — the selection, or the whole folder when nothing
-  is selected. wsgidav has no archive support, and the service's `/tmp` is a
-  RAM-backed tmpfs, so a temp archive would buffer the whole selection in
+  is selected; a single selected *file* is the exception and downloads on its
+  own — a `download` link pointed at the file's own URL, which the DAV layer
+  serves — rather than being zipped. wsgidav has no archive support, and the
+  service's `/tmp` is a RAM-backed tmpfs, so a temp archive would buffer the
+  whole selection in
   memory (`public/` alone is 6.9 GiB); the ZIP is instead assembled **on the
   fly in the response stream** — a hand-rolled streaming writer that holds only
   the central directory in memory and deflates file data in 64 KiB pieces. The
