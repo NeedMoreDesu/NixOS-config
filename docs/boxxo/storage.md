@@ -266,10 +266,11 @@ protocol were kept.
   control — about twice the size of the other icon buttons — collapses the whole
   bar out of the way; the control keeps its place (the same spot the ">"
   occupied) and is drawn as a small surface chip, so it never reads as a bare
-  floating glyph. Only while collapsed does it carry a ring tracking the
-  transfer state — muted at idle, amber while a batch runs, red if the last
-  batch had failures; expanded, the notices are right there to read, so no
-  ring. The view / hidden / theme toggles and the identity sit in the toolbar
+  floating glyph. Only while collapsed does it carry a ring, seated flush
+  against the chip rather than floating clear of it, tracking the transfer
+  state — muted at idle, amber while a batch runs, red if the last batch had
+  failures; expanded, the notices are right there to read, so no ring.
+  The view / hidden / theme toggles and the identity sit in the toolbar
   above the listing instead — and the whole entry row is a click target (not
   just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
@@ -342,7 +343,9 @@ delete / copy buttons and a blue **×** that leaves edit mode, and glows blue
 while active; a **long-press** on an entry — a finger hold on a touch screen,
 a mouse hold on a desktop — does the same as Edit and leaves that entry
 selected; the click that follows on release is swallowed, so a hold never
-opens the entry.
+opens the entry. The download and × controls on that row are drawn as
+squares — every button shares one fixed height, so the glyph buttons stay
+square and the row uniform instead of stretching with its tallest member.
 In edit mode a click selects an entry instead of opening it; turning Edit off
 (or the ×) clears the selection, and a selection action drops out of edit mode
 only once its whole batch has succeeded — a cancelled or partly-failed batch
@@ -428,9 +431,13 @@ act on that selection:
   RFC 5987 `filename*` for non-ASCII names) so the browser **saves** it instead
   of opening it — a `download` attribute is ignored cross-origin and a synthetic
   click carries no user activation, so the attachment header is the only
-  authoritative save signal. Both entry points POST to the same
-  `?download=1` endpoint — the folder button sends an empty body — and the
-  server picks plain-file or ZIP. wsgidav has no
+  authoritative save signal. Both entry points POST to the `?download=1`
+  path — the folder button sends an empty body — and the server picks
+  plain-file or ZIP. A selection's URL carries one extra query the server
+  ignores (it reads the body): `&item=<name>` for a single file, `&sel=1`
+  for a bundle — only a URL uniquifier, because Firefox for Android tracks
+  downloads per URL and would otherwise conflate a selection with the folder
+  ZIP and re-prompt "download <name> again?". wsgidav has no
   archive support, and the
   service's `/tmp` is a RAM-backed tmpfs, so a temp archive would buffer the
   whole selection in
