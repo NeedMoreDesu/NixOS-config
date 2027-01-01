@@ -91,7 +91,9 @@ in
   #   /data/public        the shared WebDAV folder; 0775 boxxo:users — guests
   #                      read-only, enforced by the wsgidav identity gate (the
   #                      filesystem modes are a backstop, not the boundary)
-  #   /data/public/inbox  the one guest-writable subdir (capped below)
+  #   /data/public/inbox  the one guest-writable subdir (WebDAV drop box;
+  #                      guest-writable via the wsgidav world_writable rule,
+  #                      not a filesystem cap — see the note below)
   #   /data/mika          mika's private area — never shared over WebDAV
   # Owned by boxxo:users and group-writable (0775). /data itself is boxxo-owned
   # (data-ownership above), so these are simply boxxo's writable areas; the
@@ -115,60 +117,18 @@ in
     };
   };
 
-  # The inbox is a capped drop area: a 300 GiB ext4 image mounted at
-  # /data/public/inbox. The cap IS the image size. ext4 project quotas would be
-  # the cleaner tool but need the `quota` feature turned on for the live /data
-  # (plus a prjquota remount) — a mount-breaking risk not worth taking on the
-  # one drive that holds everything. A loopback image keeps the limit fully
-  # self-contained, and if it ever fails the blast radius is just the inbox.
-  #
-  # The image is sparse: it consumes real space only as the inbox fills, up to
-  # 300 GiB. mkfs runs once (marker-guarded) — re-running it would wipe the
-  # inbox. The mount is skipped if already present, so restarts are safe.
-  #
-  # 0777 on the mounted root is the filesystem-level backstop for the
-  # world-writable `public/inbox` drop box; over WebDAV the write is gated by
-  # the TailscaleIdentity middleware (world_writable), and the wsgidav service
-  # runs as boxxo, so dropped files are owned by boxxo. Attribution is by the
-  # WebDAV audit log + access log (IP / login / user per mutation), not by
-  # Unix ownership.
-  systemd.services.data-inbox = {
-    description = "Capped (300 GiB) loopback inbox at /data/public/inbox";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" "data-layout.service" ];
-    requires = [ "data-layout.service" ];
-    path = [ pkgs.coreutils pkgs.e2fsprogs pkgs.util-linux ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = pkgs.writeShellScript "data-inbox" ''
-        set -euo pipefail
-        img=/data/inbox.img
-        mnt=/data/public/inbox
-        # Sparse 300 GiB backing file, created once.
-        [ -e "$img" ] || truncate -s 300GiB "$img"
-        # Filesystem once; the marker stops a later boot from re-mkfs (a wipe).
-        if [ ! -e /var/lib/data-inbox.mkfs ]; then
-          mke2fs -q -t ext4 -L inbox "$img"
-          touch /var/lib/data-inbox.mkfs
-        fi
-        # Mount if not already mounted (idempotent across restarts/reboots).
-        mountpoint -q "$mnt" || mount -o loop "$img" "$mnt"
-        # World-writable drop box; over WebDAV the wsgidav service (boxxo)
-        # writes here, so dropped files land owned by boxxo.
-        chmod 0777 "$mnt"
-        # mke2fs seeds the filesystem root with a root-owned lost+found. In a
-        # world-writable drop box it is useless, and because it is 0700
-        # root:root the wsgidav service user (boxxo) cannot read it — yet it
-        # sits under the world-writable "public/inbox" prefix, so the gate and
-        # the listing both treat it as rw and it renders as a visible,
-        # clickable entry that 403s on open. Remove it; e2fsck only recreates
-        # it if a recovery ever needs somewhere to park orphaned inodes, and
-        # this runs on every boot so it stays gone.
-        rm -rf "$mnt/lost+found"
-      '';
-    };
-  };
+  # The inbox is a plain boxxo-owned directory (data-layout above, 0755) — no
+  # filesystem cap. It used to be limited to 300 GiB by a loopback ext4 image
+  # (/data/inbox.img, mounted at /data/public/inbox by a `data-inbox` oneshot);
+  # removed 2027-01-01 — the cap looked like a 300 GiB reservation and was
+  # unwanted (the image was sparse, so it only ever held what the inbox
+  # actually used). Guest-writability is unchanged: the wsgidav
+  # TailscaleIdentity gate's `world_writable` rule (wsgidav.yaml) makes
+  # public/inbox read-write for every tailnet peer by PATH, independently of
+  # any mount. The wsgidav service runs as boxxo — the directory's owner — so
+  # dropped files are owned by boxxo, and attribution stays in the WebDAV
+  # audit log, not Unix ownership. Locally only boxxo writes (0755); guests
+  # drop files through WebDAV.
 
   # --- WebDAV identity backbone ---------------------------------------
   # Seed the user-managed privileges file (below) and keep the

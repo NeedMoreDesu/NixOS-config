@@ -59,7 +59,8 @@ tailscale_identity:
     public: ro
   # Path prefixes that are read-write for *everyone* — identified users and
   # unknown devices alike — regardless of folder rights: the shared drop box
-  # (/data/public/inbox, the 300 GiB loopback mount, 0777 on the filesystem).
+  # (/data/public/inbox, a plain boxxo-owned dir; its old 300 GiB loopback
+  # cap was removed 2027-01-01).
   # Checked before the per-user folders, so it overrides `public: ro`.
   world_writable:
     - public/inbox

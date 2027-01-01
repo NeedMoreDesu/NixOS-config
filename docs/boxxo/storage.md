@@ -101,7 +101,7 @@ it.
 | Directory | Mode | Purpose |
 | --- | --- | --- |
 | `/data/public` | `0775` | the shared WebDAV folder — read-only for guests |
-| `/data/public/inbox` | `0777` | the one guest-writable corner (capped, below) |
+| `/data/public/inbox` | `0755` | the one guest-writable corner (via WebDAV, below) |
 | `/data/mika` | `0775` | mika's private area — never shared |
 
 The **modes are a backstop, not the boundary.** Who may read or write which
@@ -109,17 +109,19 @@ folder is decided by the wsgidav identity gate (below), not by these modes; the
 group bits only let members of group `users` list/traverse the directories over
 local/SSH access.
 
-`/data/public/inbox` is the mountpoint of a **capped 300 GiB** area: a sparse
-ext4 loopback image (`/data/inbox.img`) that a `data-inbox` oneshot mounts and
-then `chmod 0777`s. The cap *is* the image size; `mke2fs` runs once
-(marker-guarded) and an already-present mount is skipped, so restarts never wipe
-the inbox. Files dropped here land owned by `boxxo` (the WebDAV service runs as
-boxxo); attribution is by the audit log, not by Unix ownership. The loopback image (`/data/inbox.img`) sits at the `/data` root but matches no
-folder rule, so it is hidden from the listing and the gate 403s it. The
-`lost+found` that `mke2fs` seeds into the inbox filesystem is removed by the
-oneshot — under the world-writable `public/inbox` prefix it would otherwise
-render and count as read-write, yet be unreadable by the service user, so
-opening it 403s.
+`/data/public/inbox` is the guest drop box: a plain `boxxo:users` directory,
+guest-writable **through WebDAV only** — the gate's `world_writable` rule makes
+`public/inbox` read-write for every tailnet peer, overriding `public: ro` (see
+[Access control](#access-control--the-identity-gate)). Files dropped here land
+owned by `boxxo` (the WebDAV service runs as boxxo); attribution is by the
+audit log, not by Unix ownership. Locally, only boxxo writes (0755).
+
+It used to be **capped at 300 GiB** by a sparse ext4 loopback image
+(`/data/inbox.img`, mounted here by a `data-inbox` oneshot). The cap was
+removed 2027-01-01: it read as a 300 GiB reservation and was not wanted — and
+the image was sparse anyway, so it only ever held what the inbox actually
+used. Without the cap the inbox shares `/data`'s free space with everything
+else on the drive — a full inbox would fill the disk.
 
 ## How it's shared
 
@@ -241,7 +243,7 @@ protocol were kept.
   the gate uses for its 403, against the identity the gate stashed for the
   request. The listing therefore only shows folders you can actually enter and
   never leaks that a denied one exists: `goneweird/` is invisible to everyone
-  but goneweird, and `lost+found` / `inbox.img` are invisible to all. The same
+  but goneweird, and `lost+found` is invisible to all. The same
   filter is applied to `PROPFIND` responses, so WebDAV clients such as Dolphin
   get the same filtered set. The 403
   remains the boundary — this only stops *showing* what would be refused.

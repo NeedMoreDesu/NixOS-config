@@ -26,9 +26,9 @@ What this page does differently:
   *same* function the gate uses for its 403 decision — so the listing can
   never show a folder the gate would refuse, and never leaks that it exists.
   The 403 remains the security boundary; this only stops *showing* what would
-  be denied. Root-only entries (``lost+found``, ``inbox.img``) are not in
-  anyone's folder rules, so they are hidden for everyone. The same filter is
-  applied to ``PROPFIND`` responses -- how WebDAV clients such as Dolphin
+  be denied. Root-only entries (``lost+found``) are not in anyone's folder
+  rules, so they are hidden for everyone. The same filter is applied to
+  ``PROPFIND`` responses -- how WebDAV clients such as Dolphin
   enumerate a share -- so a mounted view never shows entries the HTML view
   hides either.
 - **Identity hand-off.** The gate stashes the resolved identity in
