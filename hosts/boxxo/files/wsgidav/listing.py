@@ -305,23 +305,32 @@ body{
 .crumbbar{position:fixed; bottom:0; left:0; right:0; z-index:10; display:flex;
   flex-direction:column; gap:.4rem; max-width:60rem; margin:0 auto;
   background:var(--bg); border-top:1px solid var(--border); padding:.5rem 1rem}
-.notiflist{display:flex; flex-direction:column; gap:.3rem}
+/* The stack is capped so a long run of batches cannot swallow the screen;
+   past the cap it scrolls, and start() keeps the newest notice in view. */
+.notiflist{display:flex; flex-direction:column; gap:.3rem; max-height:38vh;
+  overflow-y:auto}
 .notiflist:empty{display:none}
+/* A hairline between the stacked notices and the path row — but only
+   when there are notices; :empty hides the list and this rule alike. */
+.notiflist:not(:empty)+.crumbrow{border-top:1px solid var(--border);
+  padding-top:.4rem}
 .crumbrow{display:flex; align-items:center; gap:.5rem}
 .crumbbar .crumbs{flex:1; min-width:0}
-.bar-actions{display:flex; align-items:center; gap:.35rem}
+.bar-actions{display:flex; align-items:center; gap:.35rem; margin-left:auto}
 .crumbbar #crumb-toggle{margin-left:auto; font-size:2em}
 /* Collapsed: the bar steps aside entirely — no strip, no border — and only the
    restore control remains. The toggle is drawn about twice the size of its
    neighbours and doubles as the notification status light: a grey ring while
    idle, amber while a transfer is live, red once something has failed. The
-   manager sets data-notify on the bar to drive the ring colour. */
+   manager sets data-notify on the bar to drive the ring colour. Expanded,
+   the toggle carries no ring — the notices are right there to read. */
 .crumbbar.collapsed{background:transparent; border-top-color:transparent;
   padding-top:.25rem; padding-bottom:.25rem}
 .crumbbar.collapsed .crumbs{display:none}
-#crumb-toggle{outline:2px solid var(--muted); outline-offset:2px}
-.crumbbar[data-notify="live"] #crumb-toggle{outline-color:#d29922}
-.crumbbar[data-notify="error"] #crumb-toggle{outline-color:#f85149}
+.crumbbar.collapsed #crumb-toggle{outline:2px solid var(--muted);
+  outline-offset:2px}
+.crumbbar.collapsed[data-notify="live"] #crumb-toggle{outline-color:#d29922}
+.crumbbar.collapsed[data-notify="error"] #crumb-toggle{outline-color:#f85149}
 #crumb-toggle .ic{display:none}
 .crumbbar:not(.collapsed) #crumb-toggle .ic-open{display:block}
 .crumbbar.collapsed #crumb-toggle .ic-closed{display:block}
@@ -911,6 +920,7 @@ function start(title){
   bar.appendChild(fill);
   el.appendChild(top);el.appendChild(bar);
   listEl.appendChild(el);
+  listEl.scrollTop=listEl.scrollHeight;
   var it={el:el,state:'run'};
   items.push(it);
   refresh();
