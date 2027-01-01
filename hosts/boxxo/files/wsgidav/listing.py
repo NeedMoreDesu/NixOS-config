@@ -107,6 +107,15 @@ ICON_UP = (
     'stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/>'
     '<path d="M5 12l7-7 7 7"/></svg>'
 )
+# The edit-row download control: the same Feather-style download glyph (tray +
+# down-arrow) as the rest of the family; stroke = currentColor.
+ICON_DOWNLOAD = (
+    '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 '
+    '2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/>'
+    '<line x1="12" y1="15" x2="12" y2="3"/></svg>'
+)
 
 # UI chrome icons for the header toggles (view / hidden / theme). Same Feather
 # style as the file icons so they read as one family; stroke = currentColor so
@@ -523,7 +532,13 @@ GRID_CSS = """
   border-radius:.375rem; background:var(--bg); color:var(--accent);
   padding:.3rem .7rem; font-size:1rem; font-weight:700; line-height:1.2}
 #btn-exit-edit:hover{background:var(--accent); color:var(--bg)}
-/* The pinned edit row carries five controls (rename/move/delete/copy plus the
+/* The edit-row download control: a compact bordered button like its text
+   neighbours (the ID selector outranks .toolbar button:not(.iconbtn)), holding
+   just the download glyph. refresh() keeps it disabled until something is
+   selected, matching rename/move/delete/copy. */
+#btn-dl-sel{padding:.3rem .5rem; display:inline-flex; align-items:center;
+  line-height:1.2}
+/* The pinned edit row carries six controls (rename/move/delete/copy, download and the
    × exit) beside the select-all box and the running count. On a phone they
    stay on one line only with tightened padding and gaps; otherwise the ×
    pushes .editbtns onto a second line, the bar grows taller than the clearance
@@ -573,11 +588,15 @@ body:not(.editing) .toolbar-edit{display:none}
    below it separates it from the path row. */
 .crumbbar .toolbar-edit{padding:.4rem 0}
 /* Editing makes the bar taller (edit row + path row); reserve the extra
-   clearance so the last entries are not hidden behind it. Measured: the
-   editing bar is ~110px on desktop and at phone width (the five controls --
-   rename/move/delete/copy plus the × exit -- stay on one line down to ~360px
-   thanks to the tightened phone padding above), so 8rem leaves a cushion. */
+   clearance so the last entries are not hidden behind it. Measured: with the
+   six controls the edit row keeps its buttons on one line down to ~384px, so
+   the bar is ~111px and 8rem leaves a cushion. Narrower, the select-all box
+   and count drop to a line of their own and the bar grows to ~141px, so
+   reserve 10rem there to keep the last rows clear. */
 body.editing .wrap{padding-bottom:8rem}
+@media (max-width:24rem){
+  body.editing .wrap{padding-bottom:10rem}
+}
 body:not(.editing) .selcell,
 body:not(.editing) .selhit{display:none}
 #btn-edit.active{border-color:var(--accent); color:var(--accent);
@@ -725,7 +744,7 @@ var delbtn=document.getElementById('btn-delete');
 var movebtn=document.getElementById('btn-move');
 var copybtn=document.getElementById('btn-copy');
 var renamebtn=document.getElementById('btn-rename');
-var dlbtn=document.getElementById('btn-download');
+var dlselbtn=document.getElementById('btn-dl-sel');
 var modal=document.getElementById('modal-delete');
 var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
@@ -741,7 +760,7 @@ function refresh(){
   if(renamebtn)renamebtn.disabled=!n;
   if(movebtn)movebtn.disabled=!n;
   if(copybtn)copybtn.disabled=!n;
-  if(dlbtn)dlbtn.textContent=n?('download ('+n+')'):'download';
+  if(dlselbtn)dlselbtn.disabled=!n;
   var all=items.length>0&&n===items.length;
   selall.checked=all;selall.indeterminate=n>0&&!all;
 }
@@ -2446,23 +2465,20 @@ document.addEventListener('keydown',function(e){
 """
 
 
-# Bulk download: the button POSTs the current selection (one filename per form
-# field) to the folder being viewed with a `download` marker. With nothing
-# selected the body is empty and the server zips the whole folder; a selection
-# of several entries, or of folders, is zipped too. A single selected *file*
-# takes the same POST, but the server streams that one file back plain with an
-# attachment disposition -- the response header (not a client-side <a download>
-# link) is what makes the browser save the file instead of opening it: the
-# download attribute is ignored cross-origin, and a synthetic click can lack the
-# user activation a download needs. Streaming (no JS buffering) keeps even a
+# Bulk download, two entry points sharing one POST. The top "download folder"
+# button always zips the whole folder -- it deliberately ignores the selection,
+# so browsing or selecting never changes what it downloads. The edit-row icon
+# downloads just the selection: one filename per form field, posted to the
+# folder being viewed with a `download` marker. A selection of several entries,
+# or of folders, is zipped; a single selected *file* is streamed back plain with
+# an attachment disposition -- the response header (not a client-side <a
+# download> link) is what makes the browser save it, because the download
+# attribute is ignored cross-origin and a synthetic click can lack the user
+# activation a download needs. Streaming (no JS buffering) keeps even a
 # multi-gigabyte selection from eating memory.
 JS_DOWNLOAD = """
 (function(){
-var btn=document.getElementById('btn-download');if(!btn)return;
-btn.addEventListener('click',function(){
-  var sels=[].slice.call(document.querySelectorAll('[data-name]'))
-    .filter(function(c){return c.querySelector('.sel').checked;});
-  var names=sels.map(function(c){return c.getAttribute('data-name');});
+function post(names){
   var form=document.createElement('form');
   form.method='POST';
   form.action=window.location.pathname+'?download=1';
@@ -2474,6 +2490,18 @@ btn.addEventListener('click',function(){
   document.body.appendChild(form);
   form.submit();
   setTimeout(function(){form.remove();},1000);
+}
+// Top button: the whole folder, never reacting to the selection.
+var btn=document.getElementById('btn-download');
+if(btn)btn.addEventListener('click',function(){post([]);});
+// Edit-row icon: just the selection (disabled while it is empty, so the
+// guard here is belt-and-braces).
+var selbtn=document.getElementById('btn-dl-sel');
+if(selbtn)selbtn.addEventListener('click',function(){
+  var names=[].slice.call(document.querySelectorAll('[data-name]'))
+    .filter(function(c){return c.querySelector('.sel').checked;})
+    .map(function(c){return c.getAttribute('data-name');});
+  if(names.length)post(names);
 });
 })();
 """
@@ -3671,8 +3699,7 @@ class Listing:
             "</div>\n"
             '<div class="toolbar toolbar-actions">\n'
             '<button type="button" id="btn-download"'
-            ' title="download the selection, or the whole folder if nothing'
-            ' is selected">download</button>\n'
+            ' title="download this folder as a ZIP">download folder</button>\n'
             f"{upload_html}"
             f"{mkdir_html}"
             '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
@@ -3692,6 +3719,9 @@ class Listing:
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
             f"{copy_html}"
+            '<button type="button" id="btn-dl-sel" disabled'
+            ' title="download the selection" aria-label="download the selection"'
+            f'>{ICON_DOWNLOAD}</button>\n'
             '<button type="button" id="btn-exit-edit" title="exit edit mode"'
             ' aria-label="exit edit mode">&times;</button>\n'
             "</span>\n"
