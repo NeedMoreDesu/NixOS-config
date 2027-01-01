@@ -303,7 +303,9 @@ body{
   margin:0; background:var(--bg); color:var(--fg);
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
-.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 4rem}
+/* Top breathing room on desktop; the phone media query below resets it to 0
+   because there the toolbar reads as the page edge. */
+.wrap{max-width:60rem; margin:0 auto; padding:.75rem 1rem 4rem}
 .crumbs{font-size:1rem; word-break:break-word}
 .crumbs a{color:var(--accent); text-decoration:none}
 .crumbs a:hover{text-decoration:underline}
@@ -409,7 +411,12 @@ body{
 #theme-toggle .ic{display:none}
 [data-theme="dark"] #theme-toggle .ic-sun{display:block}
 [data-theme="light"] #theme-toggle .ic-moon{display:block}
-table{width:100%; border-collapse:collapse; margin-top:.25rem}
+/* table-layout:fixed so the column split is the same in every browser:
+   the name column absorbs the leftover width, size/date keep a content-sized
+   column. Auto layout hands the slack out differently per engine (Chromium
+   spreads it over all columns, some engines give it all to the first), which
+   made the desktop table look differently wrong depending on the browser. */
+table{width:100%; table-layout:fixed; border-collapse:collapse; margin-top:.25rem}
 th{
   text-align:left; color:var(--muted); font-weight:600; font-size:.72rem;
   text-transform:uppercase; letter-spacing:.05em; padding:.6rem .75rem;
@@ -429,12 +436,13 @@ tbody tr.rowlink{cursor:pointer}
 /* Leading selection column: hugs its checkbox so it costs no horizontal space.
    Hidden on phones together with nothing else — selection must stay reachable
    there, so only the size/date columns drop out (see the media query). */
-td.selcell{width:1%; padding-right:0}
+th.selcell,td.selcell{width:2rem; padding-right:0}
 .selcell .sel{cursor:pointer; accent-color:var(--accent); width:1.05rem;
   height:1.05rem; vertical-align:middle; margin:0}
 td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
-  font-variant-numeric:tabular-nums}
-td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
+  font-variant-numeric:tabular-nums; width:5.5rem}
+td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted);
+  width:8rem}
 td.name{word-break:break-word}
 .meta{display:none}
 /* List-view row: a 40x40 preview pinned to the left of the name — the real
@@ -3614,6 +3622,13 @@ class Listing:
                     f'<td class="selcell"></td>'
                     f'<td class="name"><a class="up" href="{parent_url}" aria-label="up">'
                     f'<span class="ticon">{ICON_UP}</span></a></td>'
+                    # Empty size/date cells, not a colspan: under table-layout:
+                    # fixed a colspan cell splits its width over the columns it
+                    # spans, which squeezed the name column on phones. Real
+                    # (empty) cells keep every column in the grid, so the row's
+                    # border-bottom — the divider under the up-arrow — runs the
+                    # full table width in every engine.
+                    f'<td class="size"></td><td class="date"></td>'
                     f"</tr>"
                 )
             for e in entries:
