@@ -2359,32 +2359,22 @@ document.addEventListener('keydown',function(e){
 """
 
 
-# Bulk ZIP download: the button POSTs the current selection (one filename per
-# form field) to the folder being viewed with a `download` marker, and lets the
-# browser stream the archive straight to disk — no JS buffering, so even a
-# multi-gigabyte selection downloads without eating memory. With nothing
-# selected the body is empty and the server zips the whole folder. A single
-# selected *file* is the exception: it downloads as a plain file, via a
-# download link pointed at the file's own URL (the DAV layer serves it) — no
-# zip.
+# Bulk download: the button POSTs the current selection (one filename per form
+# field) to the folder being viewed with a `download` marker. With nothing
+# selected the body is empty and the server zips the whole folder; a selection
+# of several entries, or of folders, is zipped too. A single selected *file*
+# takes the same POST, but the server streams that one file back plain with an
+# attachment disposition -- the response header (not a client-side <a download>
+# link) is what makes the browser save the file instead of opening it: the
+# download attribute is ignored cross-origin, and a synthetic click can lack the
+# user activation a download needs. Streaming (no JS buffering) keeps even a
+# multi-gigabyte selection from eating memory.
 JS_DOWNLOAD = """
 (function(){
 var btn=document.getElementById('btn-download');if(!btn)return;
 btn.addEventListener('click',function(){
   var sels=[].slice.call(document.querySelectorAll('[data-name]'))
     .filter(function(c){return c.querySelector('.sel').checked;});
-  // One file -> plain download (the DAV layer serves the file's bytes; the
-  // download attribute makes the browser save it instead of rendering it).
-  // Folders and multi-selections still stream a zip.
-  if(sels.length===1&&sels[0].getAttribute('data-isdir')==='0'){
-    var el=sels[0];
-    var a=document.createElement('a');
-    a.href=el.getAttribute('data-href').split('?')[0];
-    a.download=el.getAttribute('data-name');
-    document.body.appendChild(a);a.click();
-    setTimeout(function(){a.remove();},0);
-    return;
-  }
   var names=sels.map(function(c){return c.getAttribute('data-name');});
   var form=document.createElement('form');
   form.method='POST';
@@ -2760,6 +2750,43 @@ def _zip_filename(segments):
     return (safe or "download") + ".zip"
 
 
+def _content_disposition_attachment(filename):
+    """A Content-Disposition that forces a download, carrying *filename*.
+
+    The plain ``filename`` is an ASCII fallback for very old clients; the RFC
+    5987 ``filename*`` carries the real name percent-encoded as UTF-8, so a
+    non-ASCII name (e.g. Chinese) survives the header intact.
+    """
+    fallback = "".join(
+        c if (c.isascii() and (c.isalnum() or c in "-.")) else "_"
+        for c in filename
+    ).strip("._") or "download"
+    quoted = quote(filename, safe="")
+    return (
+        'attachment; filename="' + fallback + '"; '
+        + "filename*=UTF-8''" + quoted
+    )
+
+
+def _stream_file(path):
+    """Yield the bytes of *path* in chunks -- a streaming single-file download.
+
+    The read loop mirrors ``_stream_zip`` but without the archive framing, so a
+    single-file download never buffers the whole file in memory. A file that
+    vanishes before reading yields nothing rather than raising.
+    """
+    try:
+        fh = open(path, "rb")
+    except OSError:
+        return
+    with fh:
+        while True:
+            chunk = fh.read(_ZIP_CHUNK)
+            if not chunk:
+                break
+            yield chunk
+
+
 def _stream_zip(file_entries):
     """Yield the bytes of a ZIP archive built from *file_entries*, streaming.
 
@@ -2974,6 +3001,32 @@ class Listing:
             files = _collect_zip_entries(
                 self._world_writable, folders, segments, fs_root, selection
             )
+        # A single selected *file* downloads as a plain file, not a zip: stream
+        # its bytes back with an attachment disposition. The response header --
+        # not a client-side <a download> attribute -- is what makes the browser
+        # save the file instead of opening it. A single selected folder still
+        # zips: its entries carry a "folder/" prefix, so the bare-name check
+        # below does not match.
+        if (
+            selection is not None
+            and len(selection) == 1
+            and len(files) == 1
+            and files[0]["name"] == selection[0]
+        ):
+            ent = files[0]
+            start_response(
+                "200 OK",
+                [
+                    ("Content-Type", "application/octet-stream"),
+                    (
+                        "Content-Disposition",
+                        _content_disposition_attachment(ent["name"]),
+                    ),
+                    ("Cache-Control", "no-store"),
+                    ("X-Content-Type-Options", "nosniff"),
+                ],
+            )
+            return _stream_file(ent["path"])
         zip_name = _zip_filename(segments)
         headers = [
             ("Content-Type", "application/zip"),
