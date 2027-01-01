@@ -44,6 +44,13 @@ What this page does differently:
   hidden (dot) entries behind a ``?hidden=1`` toggle, click-to-sort columns
   and per-file-type icons (all server-rendered, zero JS). No version, realm
   or generator string is emitted anywhere.
+- **Client-side navigation.** Browsing is a History-API SPA: folder,
+  breadcrumb, sort, view and hidden links fetch the target URL and swap the
+  body in place, pushing the URL onto the history stack, so back/forward work
+  exactly as they did with full page loads — and an upload in flight survives
+  browsing, because the document (and its XHRs) is never torn down. The live
+  transfer stack (``#crumbbar``) is carried across the swap; without JS every
+  entry remains a plain link and full page loads still work.
 
 The module imports nothing from wsgidav (only the stdlib and the sibling
 ``resolve_permission``), so it can be unit-tested standalone; WsgiDAV only
@@ -606,11 +613,15 @@ try{localStorage.setItem('theme',n);}catch(e){}});})();
 JS_CRUMB = """
 (function(){var bar=document.getElementById('crumbbar');
 var b=document.getElementById('crumb-toggle');if(!bar||!b)return;
-b.addEventListener('click',function(){
-var c=bar.classList.toggle('collapsed');
+// The bar — and its collapsed state — survives SPA navigations while the
+// toggle is re-rendered, so sync the fresh button to the current state.
+function apply(c){
 b.setAttribute('aria-expanded',c?'false':'true');
 var l=c?'show path bar':'hide path bar';
-b.title=l;b.setAttribute('aria-label',l);});})();
+b.title=l;b.setAttribute('aria-label',l);}
+apply(bar.classList.contains('collapsed'));
+b.addEventListener('click',function(){
+apply(bar.classList.toggle('collapsed'));});})();
 """
 
 # Progressive enhancement: upgrade every server-rendered timestamp to the
@@ -719,7 +730,9 @@ listing.addEventListener('click',function(ev){
     return;
   }
   if(ev.target.closest('a,button,label,.selcell'))return;
-  window.location=row.getAttribute('data-href');
+  ev.preventDefault();
+  if(window.__navGo)window.__navGo(row.getAttribute('data-href'));
+  else window.location=row.getAttribute('data-href');
 });
 // Edit mode: reveal the selection controls (CSS keys off body.editing) and let
 // a click pick entries rather than open them. Toggling off clears the
@@ -744,8 +757,15 @@ delbtn.addEventListener('click',function(){
 function closeModal(){modal.hidden=true;}
 delcancel.addEventListener('click',closeModal);
 modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
+// Escape and the bfcache cleanup are installed once for the whole SPA
+// lifetime (the document is never reloaded now, so a re-run per navigation
+// would only accumulate listeners) and resolve their elements live, so they
+// keep working after a navigation swaps the DOM.
+if(!window.__escDel){window.__escDel=1;
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'&&!modal.hidden)closeModal();});
+  if(e.key!=='Escape')return;
+  var m=document.getElementById('modal-delete');
+  if(m&&!m.hidden)m.hidden=true;});}
 delok.addEventListener('click',function(){
   var targets=sels().map(function(c){return c.getAttribute('data-href').split('?')[0];});
   delok.disabled=true;delcancel.disabled=true;setStatus('Deleting\u2026');
@@ -760,12 +780,20 @@ delok.addEventListener('click',function(){
     refreshListing();
   });});
 refresh();
+window.__selRefresh=refresh;
 // Browsers restore checkbox state on reload/back-navigate; the selection must
-// not survive an action, so force it empty whenever the page is shown.
+// not survive an action, so force it empty whenever the page is shown. One
+// listener for the SPA's lifetime, resolving the entries and the latest
+// refresh hook live (the page is never reloaded; only the DOM is swapped).
+if(!window.__psSel){window.__psSel=1;
 window.addEventListener('pageshow',function(){
-  items.forEach(function(c){c.querySelector('.sel').checked=false;});
-  refresh();
-});
+  var ls=document.getElementById('grid');
+  var box=ls||document.querySelector('tbody');
+  if(!box)return;
+  [].slice.call(box.querySelectorAll('.sel')).forEach(function(c){
+    c.checked=false;});
+  if(window.__selRefresh)window.__selRefresh();
+});}
 })();
 """
 
@@ -1020,6 +1048,112 @@ function start(title,total){
   return h;
 }
 window.Notify={start:start};
+})();
+"""
+
+
+# The SPA router: browsing never loads a page. Every listing URL already
+# carries its full state (path + ?ui/sort/dir/hidden), so the history stack
+# *is* the state: a click fetches the target URL, the response body replaces
+# the current one, and the URL is pushed — back/forward behave exactly as
+# they did with full page loads. The one thing the swap must not destroy is
+# the live transfer stack (#crumbbar / #notiflist): in-flight uploads are
+# XHRs owned by the page's JavaScript, so keeping the document alive is
+# precisely what lets a batch survive browsing. The fresh body's scripts are
+# re-executed over the new DOM (they are IIFEs that re-query everything),
+# except the data-once ones: this router and the notification manager, which
+# hold live state across the swap. Without JS every entry remains a plain
+# link and full page loads still work.
+JS_NAV = """
+(function(){
+if(window.__nav)return;window.__nav=1;
+var seq=0;
+// Scroll positions per URL. history.state is a copy on every read, so it
+// cannot carry the position; this map (inside the data-once router, which
+// lives as long as the document) can. The leaving position is captured at
+// click time, before the DOM swap can clamp the scroll.
+var scrollMap={};
+history.scrollRestoration='manual';
+history.replaceState({href:location.href},'',location.href);
+function go(href,push){
+  var my=++seq;
+  var fromHref=location.href,fromY=scrollY;
+  fetch(href,{cache:'no-store'}).then(function(r){
+    if(!r.ok){location=href;return null;}
+    return r.text();
+  }).then(function(html){
+    if(my!==seq)return; // a newer navigation won the race
+    if(html===null||html===undefined)return; // the error path navigated
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    if(!doc.getElementById('crumbbar')){location=href;return;}
+    var nb=doc.body;
+    // Carry the live transfer stack across the swap: the old #crumbbar
+    // (notifications, collapse state) goes in, with the fresh body's
+    // .crumbrow (path row + toggle) spliced into it.
+    var oldBar=document.getElementById('crumbbar');
+    document.body.innerHTML=nb.innerHTML;
+    if(oldBar){
+      var newBar=document.getElementById('crumbbar');
+      var freshRow=nb.querySelector('.crumbrow');
+      var oldRow=oldBar.querySelector('.crumbrow');
+      if(freshRow&&oldRow)oldBar.replaceChild(freshRow,oldRow);
+      if(newBar&&newBar.parentNode)newBar.parentNode.replaceChild(oldBar,newBar);
+    }
+    document.body.className=nb.className;
+    ['data-upload-url','data-root-url'].forEach(function(k){
+      if(nb.hasAttribute(k))document.body.setAttribute(k,nb.getAttribute(k));
+      else document.body.removeAttribute(k);
+    });
+    document.title=doc.title;
+    // Re-execute the page scripts over the fresh DOM, skipping the stateful
+    // data-once ones (this router, the notification manager).
+    var ss=nb.getElementsByTagName('script');
+    for(var i=0;i<ss.length;i++){
+      if(ss[i].hasAttribute('data-once'))continue;
+      var s=document.createElement('script');
+      s.textContent=ss[i].textContent;
+      document.body.appendChild(s);
+    }
+    if(push){
+      scrollMap[fromHref]=fromY;
+      history.pushState({href:href},'',href);
+      scrollTo(0,0);
+    }else{
+      scrollTo(0,scrollMap[href]||0);
+    }
+  },function(){location=href;});
+}
+window.__navGo=function(href){go(href,true);};
+// Plain left clicks on same-origin links navigate in place; modifier clicks
+// (new tab/window), fragments, targeted links and off-origin links stay
+// native.
+document.addEventListener('click',function(ev){
+  if(ev.defaultPrevented)return;
+  if(ev.button!==0||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.altKey)return;
+  var t=ev.target;
+  if(!t||!t.closest)return;
+  var a=t.closest('a[href]');
+  if(!a)return;
+  if(a.target&&a.target!=='_self')return;
+  var href=a.getAttribute('href');
+  if(!href||href.charAt(0)==='#')return;
+  var u;
+  try{u=new URL(a.href,location.href);}catch(e){return;}
+  if(u.origin!==location.origin)return;
+  ev.preventDefault();
+  if(u.href===location.href){scrollTo(0,0);return;}
+  go(u.href,true,0);
+});
+// Back/forward: render the URL the stack landed on, without pushing. The
+// browser has already moved location to the landed entry when popstate
+// fires, so location.href *is* the landed URL.
+window.addEventListener('popstate',function(){
+  go(location.href,false);
+});
+// Record the current entry's scroll position so back/forward can restore it.
+window.addEventListener('scroll',function(){
+  scrollMap[location.href]=scrollY;
+},{passive:true});
 })();
 """
 
@@ -1374,6 +1508,12 @@ function executeBatch(plan,bulk){
   });
 }
 function handleEntries(entries){
+  // Re-read the destination per batch: the drag listeners outlive this
+  // execution across SPA navigations, and the folder being viewed may have
+  // changed since this execution (or the page) started.
+  base=document.body.getAttribute('data-upload-url');
+  if(!base)return;
+  if(base.charAt(base.length-1)!=='/')base+='/';
   entries=(entries||[]).filter(function(e){return e&&e.f;});
   if(!entries.length||uploading)return;
   uploading=true;
@@ -1457,15 +1597,24 @@ function handleDrop(dt){
   });
 }
 var depth=0;
+// The drag listeners live on the window and survive SPA navigations (one set
+// for the document's lifetime), so they resolve the dropzone live — and
+// handleEntries re-reads the upload base per batch — which keeps a drop after
+// a folder change landing in the folder being viewed, not the one this
+// execution started on.
+if(!window.__dropWire){window.__dropWire=1;
 window.addEventListener('dragenter',function(e){if(!isFileDrag(e))return;
-  e.preventDefault();depth++;dropzone.hidden=false;});
+  e.preventDefault();depth++;var d=document.getElementById('dropzone');
+  if(d)d.hidden=false;});
 window.addEventListener('dragover',function(e){if(!isFileDrag(e))return;
   e.preventDefault();});
 window.addEventListener('dragleave',function(e){if(!isFileDrag(e))return;
-  depth--;if(depth<=0){depth=0;dropzone.hidden=true;}});
+  depth--;if(depth<=0){depth=0;var d=document.getElementById('dropzone');
+  if(d)d.hidden=true;}});
 window.addEventListener('drop',function(e){if(!isFileDrag(e))return;
-  e.preventDefault();depth=0;dropzone.hidden=true;
-  handleDrop(e.dataTransfer);});
+  e.preventDefault();depth=0;var d=document.getElementById('dropzone');
+  if(d)d.hidden=true;
+  handleDrop(e.dataTransfer);});}
 btn.addEventListener('click',function(){picker.click();});
 picker.addEventListener('change',function(){
   if(picker.files&&picker.files.length)
@@ -1664,8 +1813,11 @@ movebtn.addEventListener('click',function(){openModal('move');});
 copybtn.addEventListener('click',function(){openModal('copy');});
 mcancel.addEventListener('click',closeModal);
 modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
+if(!window.__escMove){window.__escMove=1; // once per SPA lifetime, live-resolved
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'&&!modal.hidden)closeModal();});
+  if(e.key!=='Escape')return;
+  var m=document.getElementById('modal-move');
+  if(m&&!m.hidden)m.hidden=true;});}
 mok.addEventListener('click',beginScan);
 function beginScan(){
   if(busy)return;
@@ -1960,8 +2112,11 @@ function close(){modal.hidden=true;}
 btn.addEventListener('click',open);
 cancel.addEventListener('click',close);
 modal.addEventListener('click',function(e){if(e.target===modal)close();});
+if(!window.__escMk){window.__escMk=1; // once per SPA lifetime, live-resolved
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'&&!modal.hidden)close();});
+  if(e.key!=='Escape')return;
+  var m=document.getElementById('modal-mkdir');
+  if(m&&!m.hidden)m.hidden=true;});}
 nameEl.addEventListener('keydown',function(e){
   if(e.key==='Enter'){e.preventDefault();create();}});
 ok.addEventListener('click',create);
@@ -2893,7 +3048,7 @@ class Listing:
                 "</div>\n</div>\n</div>\n"
             )
             upload_js = (
-                f"<script>{JS_NOTIFY}</script>\n"
+                f"<script data-once>{JS_NOTIFY}</script>\n"
                 f"<script>{JS_RESOLVE}</script>\n"
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
@@ -3141,6 +3296,7 @@ class Listing:
             '<button type="button" id="del-ok" class="danger">delete</button>\n'
             "</div>\n</div>\n</div>\n"
             f"{upload_js}"
+            f"<script data-once>{JS_NAV}</script>\n"
             f"<script>{JS_LISTING}</script>\n"
             f"<script>{JS_DOWNLOAD}</script>\n"
             f"<script>{JS_TOGGLE}</script>\n"
