@@ -524,32 +524,42 @@ GRID_CSS = """
 #selall{width:1.05rem; height:1.05rem; cursor:pointer; flex:none;
   accent-color:var(--accent)}
 .editbtns{display:flex; gap:.5rem; margin-left:auto}
+/* Every control in the pinned edit row shares one explicit height so the row
+   stays uniform and the two glyph buttons (download, ×) can be exact squares.
+   Driving the row from a fixed height — not each button's own content — also
+   stops the × button's larger 1rem glyph from dictating a taller row: on a
+   phone its old padded height once stretched every neighbour to match. */
+.crumbbar .toolbar-edit .editbtns button{height:2.05rem;
+  display:inline-flex; align-items:center; justify-content:center}
 /* The exit control at the rightmost of the edit row: a blue × that leaves
    edit mode (clearing the selection) without scrolling back up to Edit. The ID
    selector outranks the shared .toolbar button rule, so the accent border/text
-   win; hover fills it. */
+   win; hover fills it. Its width equals the shared row height, so the button
+   is a true square, with the × centred by the inline-flex box. */
 #btn-exit-edit{font:inherit; cursor:pointer; border:1px solid var(--accent);
   border-radius:.375rem; background:var(--bg); color:var(--accent);
-  padding:.3rem .7rem; font-size:1rem; font-weight:700; line-height:1.2}
+  padding:0; font-size:1rem; font-weight:700; width:2.05rem;
+  display:inline-flex; align-items:center; justify-content:center}
 #btn-exit-edit:hover{background:var(--accent); color:var(--bg)}
-/* The edit-row download control: a compact bordered button like its text
-   neighbours (the ID selector outranks .toolbar button:not(.iconbtn)), holding
-   just the download glyph. refresh() keeps it disabled until something is
-   selected, matching rename/move/delete/copy. */
-#btn-dl-sel{padding:.3rem .5rem; display:inline-flex; align-items:center;
-  line-height:1.2}
+/* The edit-row download control: a square bordered button like its × neighbour
+   (the ID selector outranks .toolbar button:not(.iconbtn)), holding just the
+   download glyph centred in the square — its width equals the shared row
+   height. refresh() keeps it disabled until something is selected, matching
+   rename/move/delete/copy. */
+#btn-dl-sel{padding:0; width:2.05rem; display:inline-flex; align-items:center;
+  justify-content:center; line-height:1}
 /* The pinned edit row carries six controls (rename/move/delete/copy, download and the
    × exit) beside the select-all box and the running count. On a phone they
-   stay on one line only with tightened padding and gaps; otherwise the ×
-   pushes .editbtns onto a second line, the bar grows taller than the clearance
-   reserved for it, and the last rows hide behind it. The button/gap selectors
-   carry enough specificity to outrank the base .toolbar rules regardless of
-   source order; the × override matches its base above and wins on order. */
+   stay on one line only with tightened padding and gaps; otherwise .editbtns
+   wraps to a second line, the bar grows taller than the clearance reserved for
+   it, and the last rows hide behind it. The button/gap selectors carry enough
+   specificity to outrank the base .toolbar rules regardless of source order.
+   The glyph buttons need no padding tweak: their shared fixed height and width
+   already pin them to a square at every viewport. */
 @media (max-width:40rem){
   .crumbbar .toolbar-edit{gap:.4rem}
   .crumbbar .toolbar-edit .editbtns{gap:.4rem}
   .crumbbar .toolbar-edit .editbtns button{padding:.3rem .5rem}
-  #btn-exit-edit{padding:.3rem .5rem}
 }
 .status{color:var(--accent)}
 .toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
