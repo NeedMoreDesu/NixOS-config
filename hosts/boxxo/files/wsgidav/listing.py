@@ -311,7 +311,7 @@ body{
    restore control remains, drawn with a thick accent outline. */
 .crumbbar.collapsed{background:transparent; border-top-color:transparent;
   padding-top:.25rem; padding-bottom:.25rem}
-.crumbbar.collapsed .crumbs,.crumbbar.collapsed .bar-actions{display:none}
+.crumbbar.collapsed .crumbs{display:none}
 .crumbbar.collapsed #crumb-toggle{outline:2px solid var(--accent); outline-offset:2px}
 #crumb-toggle .ic{display:none}
 .crumbbar:not(.collapsed) #crumb-toggle .ic-down{display:block}
@@ -437,18 +437,19 @@ GRID_CSS = """
 .selcount{color:var(--muted)}
 .status{color:var(--accent)}
 .dirnote{flex-basis:100%; color:#f85149; font-size:.78rem; margin-top:.1rem}
-.toolbar button,.modalbtns button{font:inherit; cursor:pointer;
+.toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg); padding:.3rem .8rem}
-.toolbar button:hover,.modalbtns button:hover{border-color:var(--accent)}
+.toolbar button:not(.iconbtn):hover,.modalbtns button:hover{
+  border-color:var(--accent)}
 .toolbar button:disabled{opacity:.45; cursor:default}
 .toolbar button:disabled:hover{border-color:var(--border)}
 button.danger{color:#f85149}
 .toolbar button.danger:hover,.modalbtns button.danger:hover{border-color:#f85149}
-/* The grid view has no table headers, so the sort bar — which the table view
-   hides on wide screens and shows only on mobile — is pinned into the toolbar
-   here. Scoping under .toolbar lifts the base display:none without touching
-   the table view. */
+/* The sort bar is the shared sort control, pinned into the toolbar and shown
+   in every view — table included. Scoping under .toolbar lifts the base
+   .sortbar display:none. The table's <th> links remain as a second,
+   per-column affordance. */
 .toolbar .sortbar{display:flex; flex-wrap:wrap; align-items:center;
   gap:.3rem .9rem}
 .toolbar .sortbar .lbl{text-transform:uppercase; letter-spacing:.05em;
@@ -457,27 +458,16 @@ button.danger{color:#f85149}
   white-space:nowrap}
 .toolbar .sortbar a:hover{color:var(--accent)}
 .toolbar .sortbar a.active{color:var(--fg); font-weight:600}
-/* The table view sorts via its <th> links on wide screens, so its toolbar sort
-   bar is hidden there and appears only on mobile — where the <thead> (and with
-   it the th sort links) is hidden. The grid has no headers, so its toolbar sort
-   bar is always visible (the rule above). body.view-table out-specifies the
-   .toolbar .sortbar rule; the mobile block re-shows it inside the breakpoint. */
-body.view-table .toolbar .sortbar{display:none}
-@media (max-width:40rem){
-  body.view-table .toolbar .sortbar{display:flex; flex-wrap:wrap;
-    align-items:center; gap:.3rem .9rem}
-}
-/* Edit mode: the selection controls (select-all, count, move, copy, delete)
-   and the per-entry checkboxes stay hidden until Edit is on, so the default
-   toolbar is a browse toolbar. The Edit button lives on the second toolbar
-   row and glows while edit mode is active. .toolbar-top is the first row: no
-   border between the two rows, only one above the listing. */
+/* Three stacked toolbar rows: sort + view/theme toggles + identity, then the
+   action buttons + Edit, then the edit actions (select-all, count, move,
+   copy, delete). The edit-actions row and the per-entry checkboxes stay
+   hidden until Edit is on, so the default view is a browse toolbar; the Edit
+   button glows while edit mode is active. Border: only the last visible row
+   carries the line above the listing, so the actions row drops its border
+   once the edit row appears beneath it. */
 .toolbar-top{border-bottom:none}
-body:not(.editing) .selall-label,
-body:not(.editing) #selcount,
-body:not(.editing) #btn-move,
-body:not(.editing) #btn-copy,
-body:not(.editing) #btn-delete,
+body:not(.editing) .toolbar-edit{display:none}
+body.editing .toolbar-actions{border-bottom:none}
 body:not(.editing) .selcell,
 body:not(.editing) .selhit{display:none}
 #btn-edit.active{border-color:var(--accent); color:var(--accent);
@@ -2933,15 +2923,26 @@ class Listing:
             '<div class="toolbar toolbar-top">\n'
             '<span class="status" id="status"></span>\n'
             f"{sortbar}\n"
-            '<span class="spacer"></span>\n'
+            '<span class="bar-actions">\n'
+            f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
+            f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
+            f'<a id="hidden-toggle" class="iconbtn" href="{base}{toggle_url}"'
+            f' title="{toggle_label}" aria-label="{toggle_label}">{hidden_icon}</a>\n'
+            '<button id="theme-toggle" class="iconbtn" type="button"'
+            ' title="toggle colour theme"'
+            f' aria-label="toggle colour theme">{ICON_SUN}{ICON_MOON}</button>\n'
+            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
+            "</span>\n"
+            "</div>\n"
+            '<div class="toolbar toolbar-actions">\n'
             '<button type="button" id="btn-download"'
             ' title="download the selection, or the whole folder if nothing'
             ' is selected">download</button>\n'
             f"{upload_html}"
             f"{mkdir_html}"
-            "</div>\n"
-            '<div class="toolbar">\n'
             '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
+            "</div>\n"
+            '<div class="toolbar toolbar-edit">\n'
             '<label class="selall-label"><input type="checkbox" id="selall"> all</label>\n'
             '<span class="selcount" id="selcount"></span>\n'
             f"{movecopy_html}"
@@ -2954,16 +2955,6 @@ class Listing:
             "</footer>\n"
             '<div class="crumbbar" id="crumbbar">\n'
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
-            '<span class="bar-actions">\n'
-            f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
-            f' title="{other_label}" aria-label="{other_label}">{view_icon}</a>\n'
-            f'<a id="hidden-toggle" class="iconbtn" href="{base}{toggle_url}"'
-            f' title="{toggle_label}" aria-label="{toggle_label}">{hidden_icon}</a>\n'
-            '<button id="theme-toggle" class="iconbtn" type="button"'
-            ' title="toggle colour theme"'
-            f' aria-label="toggle colour theme">{ICON_SUN}{ICON_MOON}</button>\n'
-            f'<span class="who">as <b>{escape(who_label)}</b></span>\n'
-            "</span>\n"
             '<button id="crumb-toggle" class="iconbtn" type="button"'
             ' title="hide path bar" aria-label="hide path bar"'
             ' aria-expanded="true">'
