@@ -420,6 +420,31 @@ Follow-up feedback on the live listing UI and uploads, worked one item at a time
       workarounds that work today: Chrome, or picking files individually with
       the plain picker. Honest signalling, not a fix — the root cause is the
       browser; worth a short bug to Mozilla.
+- [x] **Toolbar / bottom-bar redesign, and transfer notifications** —
+      `0f7048d` (three-row toolbar), `a6199ae` (notification manager),
+      `d61b5fe` (tray retirement): the toolbar is now three rows — **sort** and
+      the page toggles (view / show-hidden / theme) plus the identity on top;
+      the action buttons (download, upload, new folder) and **Edit** in the
+      middle; and the selection row (select-all, count, move, copy, delete)
+      that appears only in edit mode. The bottom bar gives up its toggles and
+      identity and becomes a stack of **transfer notifications** above the path
+      and the hide toggle. The floating bottom-right transfer tray is retired
+      end to end — markup, CSS and close handler all gone. Each upload/move/copy
+      batch produces one notification: while it runs it shows the current file
+      and percentage over a thin progress bar; finished, it carries the batch
+      summary ("Uploaded 3 files", "0 moved, 1 failed") and becomes closable;
+      a cancelled batch reads "cancelled". The batch, conflict-resolution and
+      folder/struct upload code paths are unchanged — `JS_UPLOAD`/`JS_MOVECOPY`
+      keep their per-file `makeRow`/`sumRow` call sites, and a small shim maps
+      them onto `window.Notify` (one notification per batch, final state
+      inferred from the summary text and the per-file ok/fail tallies).
+- [x] **Hide/close button ~2× bigger, with a tri-state ring** — `94deb65`,
+      wired up by `a6199ae`: the bottom bar's hide toggle is about twice the
+      size of the other icon buttons (easier to hit on a phone) and carries an
+      always-on ring that reflects the transfer state — muted at idle, amber
+      (`#d29922`) while a batch runs, red (`#f85149`) if the last batch had
+      failures. The ring reads `data-notify` on the bar, which the notification
+      manager sets on every state change and clears when idle.
 
 ## Testing / procedure
 

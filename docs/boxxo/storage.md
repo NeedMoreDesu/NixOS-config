@@ -258,13 +258,16 @@ protocol were kept.
   (below), falling back to `–` only until the reconciler first reaches them, and
   a size sort orders them by that same number. They still sort first, are
   colour-highlighted and carry a trailing `/` — the old `Type` column is gone. An
-  up-arrow link and a clickable breadcrumb give context — the breadcrumb, together
-  with the view / hidden / theme toggles and the identity, lives in a **bottom
-  bar pinned to the viewport** (the most reachable spot on a phone; it holds the
-  same spot at the bottom of the screen at any scroll position or page length);
-  its hide/show control collapses the whole bar out of the way, leaving just
-  that control ringed in a thick outline — and the whole row is a click target
-  (not just the name).
+  up-arrow link and a clickable breadcrumb give context — they, stacked above a
+  column of **transfer notifications**, live in a **bottom bar pinned to the
+  viewport** (the most reachable spot on a phone; it holds the same spot at the
+  bottom of the screen at any scroll position or page length). Its hide/show
+  control — about twice the size of the other icon buttons — collapses the whole
+  bar out of the way, leaving just that control ringed in a thick outline that
+  tracks the transfer state: muted at idle, amber while a batch runs, red if the
+  last batch had failures. The view / hidden / theme toggles and the identity
+  sit in the toolbar above the listing instead — and the whole entry row is a
+  click target (not just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
   server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
   first in either direction, and the sort survives the `?hidden=1` toggle. Zero
@@ -299,13 +302,13 @@ protocol were kept.
   `folder-metadata` timer remains as a full-walk backstop that repairs anything
   the event path missed and populates the whole share on first boot.
 - **Quiet by default**: dot-files are hidden, revealed by the eye icon in the
-  bottom bar (a `?hidden=1` link, server-rendered, zero JS); entries you have no
+  toolbar (a `?hidden=1` link, server-rendered, zero JS); entries you have no
   right to stay hidden even then.
 - A subtle **identity chip** (`as mika` / `as guest`) replaces the old
-  "Authenticated user …" sentence. It rides in the same pinned bottom bar as the
-  breadcrumb, next to the three page toggles as compact icons — **view**
-  (grid/list), **show/hide hidden** (eye) and **theme** (sun/moon) — so
-  everything the thumb reaches sits on one row at the bottom of the screen.
+  "Authenticated user …" sentence. It rides in the toolbar's top row beside the
+  three page toggles as compact icons — **view** (grid/list), **show/hide
+  hidden** (eye) and **theme** (sun/moon) — and the sort control, so the
+  page-level controls sit on one row above the listing.
 - **No version, realm, generator or trailer** in the page, and the `Server`
   response header reads `boxxo` instead of `WsgiDAV/4.4.1 Cheroot/… Python/…`.
 
@@ -315,18 +318,19 @@ page. That keeps it near-zero-JS (house preference) and appropriate for a
 tailnet-only tool with a handful of users.
 
 **Two views, one toolbar.** The listing is a **table** by default; the view
-toggle (a bottom-bar icon) — or `?ui=grid`, the old `?ui=rich` still accepted —
+toggle (a toolbar icon) — or `?ui=grid`, the old `?ui=rich` still accepted —
 switches it to a **card grid**. Both views render the same permission-filtered
 entries and share the same toolbar and operations; the view only changes how an
 entry is drawn (a table row with a type icon and size/date columns, or a card
 with a thumbnail). Everything below is progressive enhancement: with JS off —
 or in a read-only folder — entries are still plain links, so either view stays
-browsable. The toolbar is split into two rows: a browse row (sort, download,
-upload, new folder) and a selection row that holds no controls
-until you press **Edit** — which reveals the per-entry checkboxes,
-select-all, the selection count, move, copy and delete, and glows blue while
-active. In edit mode a click selects an entry instead of opening it; turning
-Edit off clears the selection. The operations below all act on that selection:
+browsable. The toolbar is split into three rows: a top row (sort, and the view /
+hidden / theme toggles with the identity), an action row (download, upload, new
+folder) and **Edit**, and a selection row that holds no controls until you
+press **Edit** — which reveals the per-entry checkboxes, select-all, the
+selection count, move, copy and delete, and glows blue while active. In edit
+mode a click selects an entry instead of opening it; turning Edit off clears
+the selection. The operations below all act on that selection:
 
 - **Delete and new folder.** Delete sits behind a confirm dialog (WebDAV has no
   undo, so a deleted item is gone for real). **New folder** asks for a name in
@@ -356,15 +360,15 @@ Edit off clears the selection. The operations below all act on that selection:
   **decomposed into its files** and each resolved individually; after a
   decomposed MOVE the source folders it emptied are removed best-effort
   (deepest first), so the result still looks like one atomic move. Otherwise
-  each item is one ordinary `MOVE`/`COPY` chained sequentially with per-item
-  progress in the shared upload tray. All of these are gated on the same
-  `resolve_permission` "rw" check as upload, so the UI never offers an
+  each item is one ordinary `MOVE`/`COPY` chained sequentially, with progress
+  reported in the bottom-bar transfer notifications. All of these are gated on
+  the same `resolve_permission` "rw" check as upload, so the UI never offers an
   operation the gate would 403, and the gate permission-checks and audits each
   request exactly as for any other WebDAV client.
-- **Drag-and-drop upload with a per-file progress tray.** Each file is a plain
-  WebDAV `PUT` to the folder being viewed, so the 403 boundary and the audit
-  log cover it with no new server-side surface. Before anything is sent, one
-  `PROPFIND Depth: 1` of the destination turns every existing name into a
+- **Drag-and-drop upload with bottom-bar transfer notifications.** Each file is
+  a plain WebDAV `PUT` to the folder being viewed, so the 403 boundary and the
+  audit log cover it with no new server-side surface. Before anything is sent,
+  one `PROPFIND Depth: 1` of the destination turns every existing name into a
   conflict row in the same **resolve-conflicts** dialog move and copy use —
   backup-existing moves the existing file aside (`MOVE`, `Overwrite: F`) and
   then PUTs the incoming bytes, while overwrite / skip / rename mirror the
@@ -409,16 +413,23 @@ Edit off clears the selection. The operations below all act on that selection:
   sort through the same server-side, URL-driven control: a **sort bar** (name
   / size / date) in the toolbar, plus the table's clickable column headers on
   wide screens.
+- **Transfer notifications.** Every upload, move or copy batch produces one
+  notification stacked in the bottom bar above the path. While it runs it shows
+  the current file and percentage over a thin progress bar; when it finishes it
+  carries the batch summary — "Uploaded 3 files", "0 moved, 1 failed" — and
+  becomes closable with its × button. A cancelled batch reads "cancelled". These
+  notifications are the single home for transfer status; the old floating
+  bottom-right tray that duplicated them is gone.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
-  replaces the listing in place, so the transfer tray — and the "Uploaded N
-  files" / "Moved N items" summary it just produced — stays on screen instead
-  of being wiped the instant the action finishes. After a batch upload or
-  move/copy succeeds the re-fetch waits a second first: the per-item metadata
-  triggers are fire-and-forget, so the settle lets the single background
-  worker drain the queue the batch just filled, and the re-render lands with
-  fresh sizes and thumbnails instead of placeholders (the re-fetch itself
-  re-queues as a safety net).
+  replaces the listing in place, so the transfer notifications — and the
+  "Uploaded N files" / "Moved N items" summary they just produced — stay on
+  screen instead of being wiped the instant the action finishes. After a batch
+  upload or move/copy succeeds the re-fetch waits a second first: the per-item
+  metadata triggers are fire-and-forget, so the settle lets the single
+  background worker drain the queue the batch just filled, and the re-render
+  lands with fresh sizes and thumbnails instead of placeholders (the re-fetch
+  itself re-queues as a safety net).
 
 Browsing, the `?hidden=1` toggle and the current sort are all carried in the
 URL, so any view is linkable and refresh-stable.
