@@ -347,7 +347,7 @@ body{
 .crumbbar.collapsed{background:transparent; border-top-color:transparent}
 .crumbbar.collapsed .crumbs{display:none}
 .crumbbar.collapsed #crumb-toggle{background:var(--surface);
-  outline:2px solid var(--muted); outline-offset:2px}
+  outline:2px solid var(--muted); outline-offset:0}
 .crumbbar.collapsed[data-notify="live"] #crumb-toggle{outline-color:#d29922}
 .crumbbar.collapsed[data-notify="error"] #crumb-toggle{outline-color:#f85149}
 #crumb-toggle .ic{display:none}
