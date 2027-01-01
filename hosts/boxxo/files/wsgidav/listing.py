@@ -293,18 +293,21 @@ body{
 .crumbs a:hover{text-decoration:underline}
 .crumbs .sep{color:var(--muted); margin:0 .4rem}
 .crumbs .cur{color:var(--fg); font-weight:600}
-/* The breadcrumb, the view / hidden / theme toggles and the identity all ride
-   in one bar pinned to the bottom of the viewport — the most reachable spot on
-   a phone, with the bar's own hide/show control at its far right. Collapsing
-   clears the whole bar — background, border and contents — leaving just that
-   control, ringed in the accent colour so it cannot be missed. Fixed rather
-   than sticky so it holds the exact same spot at the bottom of the screen at
-   any scroll position or page length; the listing reserves clearance for it
-   through .wrap's bottom padding. Centred on the same 60rem column as the
-   content so the bar's edges line up with the list's. */
+/* The path bar pinned to the bottom of the viewport — the most reachable spot
+   on a phone. It stacks transfer notifications above the breadcrumb and the
+   bar's own hide/show control at the far right. Collapsing clears the whole
+   bar — background, border and contents — leaving just that control, whose
+   ring doubles as the notification status light. Fixed rather than sticky so
+   it holds the exact same spot at the bottom of the screen at any scroll
+   position or page length; the listing reserves clearance for it through
+   .wrap's bottom padding. Centred on the same 60rem column as the content so
+   the bar's edges line up with the list's. */
 .crumbbar{position:fixed; bottom:0; left:0; right:0; z-index:10; display:flex;
-  align-items:center; gap:.5rem; max-width:60rem; margin:0 auto;
+  flex-direction:column; gap:.4rem; max-width:60rem; margin:0 auto;
   background:var(--bg); border-top:1px solid var(--border); padding:.5rem 1rem}
+.notiflist{display:flex; flex-direction:column; gap:.3rem}
+.notiflist:empty{display:none}
+.crumbrow{display:flex; align-items:center; gap:.5rem}
 .crumbbar .crumbs{flex:1; min-width:0}
 .bar-actions{display:flex; align-items:center; gap:.35rem}
 .crumbbar #crumb-toggle{margin-left:auto; font-size:2em}
@@ -322,6 +325,28 @@ body{
 #crumb-toggle .ic{display:none}
 .crumbbar:not(.collapsed) #crumb-toggle .ic-open{display:block}
 .crumbbar.collapsed #crumb-toggle .ic-closed{display:block}
+.crumbbar.collapsed .notiflist{display:none}
+/* One compact notice per transfer, stacked above the path. The message line
+   carries the status — the current file and its percentage while running, the
+   result once finished — and the thin bar below tracks the current file's
+   upload. A notice is only closable after it has finished. */
+.notif{display:flex; flex-direction:column; gap:.25rem;
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:.4rem; padding:.35rem .55rem}
+.notiftop{display:flex; align-items:center; gap:.5rem}
+.notifmsg{flex:1; min-width:0; font-size:.8rem; color:var(--fg);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.notif.ok .notifmsg{color:#3fb950}
+.notif.bad .notifmsg{color:#f85149}
+.notifclose{flex-shrink:0; font:inherit; line-height:1; cursor:pointer;
+  border:none; background:none; color:var(--muted); font-size:1.05rem;
+  padding:0 .15rem}
+.notifclose:hover{color:var(--fg)}
+.notifbar{height:.25rem; border-radius:.15rem; background:var(--border);
+  overflow:hidden}
+.notifbarfill{height:100%; width:0; background:var(--accent);
+  transition:width .15s}
+.notif.ok .notifbar,.notif.bad .notifbar,.notif.done .notifbar{display:none}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
 .iconbtn{display:inline-flex; align-items:center; justify-content:center;
@@ -874,6 +899,78 @@ function open(conflicts,opts){
   rmodal.hidden=false;
 }
 window.resolveDialog={open:open,close:close,makeConflict:makeConflict};
+})();
+"""
+
+
+# Transfer notifications: one compact notice per action/batch, stacked in the
+# bottom bar above the path. The hide/show toggle's ring doubles as the status
+# light (grey idle, amber while anything is live, red on error), driven by the
+# data-notify attribute this manager sets on the bar. A notice is closable only
+# once it has finished; while it runs it shows the current file's progress.
+JS_NOTIFY = """
+(function(){
+var listEl=document.getElementById('notiflist');
+var barEl=document.getElementById('crumbbar');
+var items=[];
+function refresh(){
+  if(!barEl)return;
+  var live=0,err=0,i;
+  for(i=0;i<items.length;i++){
+    if(items[i].state==='run')live++;
+    else if(items[i].state==='err')err++;
+  }
+  if(live)barEl.setAttribute('data-notify','live');
+  else if(err)barEl.setAttribute('data-notify','error');
+  else barEl.removeAttribute('data-notify');
+}
+function start(title){
+  if(!listEl)return{fill:null,msg:null,succeed:function(){},fail:function(){},
+    cancel:function(){},dismiss:function(){}};
+  var el=document.createElement('div');el.className='notif';
+  var top=document.createElement('div');top.className='notiftop';
+  var msg=document.createElement('span');msg.className='notifmsg';
+  msg.textContent=title;msg.title=title;
+  var x=document.createElement('button');x.className='notifclose';
+  x.type='button';x.setAttribute('aria-label','dismiss');
+  x.innerHTML='&times;';x.hidden=true;
+  top.appendChild(msg);top.appendChild(x);
+  var bar=document.createElement('div');bar.className='notifbar';
+  var fill=document.createElement('div');fill.className='notifbarfill';
+  bar.appendChild(fill);
+  el.appendChild(top);el.appendChild(bar);
+  listEl.appendChild(el);
+  var it={el:el,state:'run'};
+  items.push(it);
+  refresh();
+  function set(text){msg.textContent=text;msg.title=text;}
+  function finish(text,state){
+    if(it.state!=='run')return;
+    it.state=state;
+    set(text);
+    el.className='notif '+(state==='ok'?'ok':(state==='err'?'bad':'done'));
+    fill.style.width='100%';
+    x.hidden=false;
+    refresh();
+  }
+  var h={
+    fill:fill,
+    msg:msg,
+    succeed:function(text){finish(text,'ok');},
+    fail:function(text){finish(text,'err');},
+    cancel:function(text){finish(text,'done');},
+    dismiss:function(){
+      if(it.state==='run')return;
+      var i=items.indexOf(it);
+      if(i>=0)items.splice(i,1);
+      if(el.parentNode)el.parentNode.removeChild(el);
+      refresh();
+    }
+  };
+  x.addEventListener('click',function(){h.dismiss();});
+  return h;
+}
+window.Notify={start:start};
 })();
 """
 
@@ -2734,6 +2831,7 @@ class Listing:
                 "</div>\n</div>\n</div>\n"
             )
             upload_js = (
+                f"<script>{JS_NOTIFY}</script>\n"
                 f"<script>{JS_RESOLVE}</script>\n"
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
@@ -2960,11 +3058,14 @@ class Listing:
             f'<span class="count">{count_txt}</span>\n'
             "</footer>\n"
             '<div class="crumbbar" id="crumbbar">\n'
+            '<div class="notiflist" id="notiflist"></div>\n'
+            '<div class="crumbrow">\n'
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
             '<button id="crumb-toggle" class="iconbtn" type="button"'
             ' title="hide path bar" aria-label="hide path bar"'
             ' aria-expanded="true">'
             f"{ICON_CHEVRON_RIGHT}{ICON_CHEVRON_LEFT}</button>\n"
+            "</div>\n"
             "</div>\n"
             "</div>\n"
             f"{upload_ui}"
