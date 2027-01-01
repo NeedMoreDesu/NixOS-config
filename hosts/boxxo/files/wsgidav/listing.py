@@ -422,7 +422,7 @@ th a:hover{color:var(--accent)}
 /* Mobile-only sort bar (styled in the media query below): hidden on desktop,
    where the sortable <th> headers already provide this. */
 .sortbar{display:none}
-td{padding:.5rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
+td{padding:.25rem .75rem; border-bottom:1px solid var(--border); vertical-align:middle}
 tbody tr:hover td{background:var(--hover)}
 tbody tr.selected td{background:var(--selbg)}
 tbody tr.rowlink{cursor:pointer}
@@ -482,7 +482,7 @@ footer .count{margin-right:auto}
   td.size,td.date{display:none}
   .meta{display:block;color:var(--muted);font-size:.8rem;margin-top:.2rem;
     font-variant-numeric:tabular-nums}
-  td,th{padding:.6rem .5rem}
+  td,th{padding:.25rem .5rem}
   .sortbar{display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .9rem;
     padding:.65rem 0; border-bottom:1px solid var(--border);
     color:var(--muted); font-size:.8rem}
