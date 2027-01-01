@@ -317,10 +317,12 @@ body{
 .notiflist{display:flex; flex-direction:column; gap:.3rem; max-height:38vh;
   overflow-y:auto}
 .notiflist:empty{display:none}
-/* A hairline between the stacked notices and the path row — but only
-   when there are notices; :empty hides the list and this rule alike. */
-.notiflist:not(:empty)+.crumbrow{border-top:1px solid var(--border);
-  padding-top:.4rem}
+/* A hairline under the stacked notices — but only when there are notices;
+   :empty hides the list and this rule alike. It sits on the list itself so it
+   survives the edit row being spliced in between the notices and the path
+   row. */
+.notiflist:not(:empty){border-bottom:1px solid var(--border);
+  padding-bottom:.4rem}
 .crumbrow{display:flex; align-items:center; gap:.5rem}
 .crumbbar .crumbs{flex:1; min-width:0}
 .bar-actions{display:flex; align-items:center; gap:.35rem; margin-left:auto}
@@ -343,6 +345,9 @@ body{
 .crumbbar:not(.collapsed) #crumb-toggle .ic-open{display:block}
 .crumbbar.collapsed #crumb-toggle .ic-closed{display:block}
 .crumbbar.collapsed .notiflist{display:none}
+/* Collapsed means minimal: the edit row steps aside with the rest of the
+   bar's contents (it returns when the bar is expanded again). */
+.crumbbar.collapsed .toolbar-edit{display:none}
 /* One compact notice per transfer, stacked above the path. The message line
    carries the status — the current file and its percentage while running, the
    result once finished — and the thin bar below tracks the current file's
@@ -532,16 +537,25 @@ button.danger{color:#f85149}
   white-space:nowrap}
 .toolbar .sortbar a:hover{color:var(--accent)}
 .toolbar .sortbar a.active{color:var(--fg); font-weight:600}
-/* Three stacked toolbar rows: sort + view/theme toggles + identity, then the
-   action buttons + Edit, then the edit actions (select-all, count, move,
-   copy, delete). The edit-actions row and the per-entry checkboxes stay
-   hidden until Edit is on, so the default view is a browse toolbar; the Edit
-   button glows while edit mode is active. Border: only the last visible row
-   carries the line above the listing, so the actions row drops its border
-   once the edit row appears beneath it. */
+/* Two stacked toolbar rows: sort + view/theme toggles + identity, then the
+   action buttons + Edit. The edit actions (select-all, count, rename, move,
+   delete, copy) are not here — they ride in the pinned #crumbbar (styled
+   under .crumbbar .toolbar-edit) so they stay reachable while the listing is
+   scrolled. The edit row and the per-entry checkboxes stay hidden until Edit
+   is on, so the default view is a browse toolbar; the Edit button glows while
+   edit mode is active. */
 .toolbar-top{border-bottom:none}
 body:not(.editing) .toolbar-edit{display:none}
-body.editing .toolbar-actions{border-bottom:none}
+/* The edit row lives in the fixed bottom bar, above the path row and below
+   the transfer notices: pinned, so the selection actions are one tap away at
+   any scroll position. Compact padding to suit the bar; the .toolbar border
+   below it separates it from the path row. */
+.crumbbar .toolbar-edit{padding:.4rem 0}
+/* Editing makes the bar taller (edit row + path row); reserve the extra
+   clearance so the last entries are not hidden behind it. Measured: the
+   editing bar is ~110px on desktop and at phone width (the four buttons stay
+   on one line down to ~360px), so 8rem leaves a comfortable cushion. */
+body.editing .wrap{padding-bottom:8rem}
 body:not(.editing) .selcell,
 body:not(.editing) .selhit{display:none}
 #btn-edit.active{border-color:var(--accent); color:var(--accent);
@@ -1172,7 +1186,7 @@ function go(href,push){
     var nb=doc.body;
     // Carry the live transfer stack across the swap: the old #crumbbar
     // (notifications, collapse state) goes in, with the fresh body's
-    // .crumbrow (path row + toggle) spliced into it.
+    // .crumbrow and .toolbar-edit spliced into it.
     var oldBar=document.getElementById('crumbbar');
     document.body.innerHTML=nb.innerHTML;
     if(oldBar){
@@ -1180,6 +1194,12 @@ function go(href,push){
       var freshRow=nb.querySelector('.crumbrow');
       var oldRow=oldBar.querySelector('.crumbrow');
       if(freshRow&&oldRow)oldBar.replaceChild(freshRow,oldRow);
+      // The edit row rides inside the bar now. Splice in the fresh copy so
+      // the scripts re-run below bind it exactly once -- the preserved one
+      // still carries its listeners from before the swap.
+      var freshEdit=nb.querySelector('.toolbar-edit');
+      var oldEdit=oldBar.querySelector('.toolbar-edit');
+      if(freshEdit&&oldEdit)oldBar.replaceChild(freshEdit,oldEdit);
       if(newBar&&newBar.parentNode)newBar.parentNode.replaceChild(oldBar,newBar);
     }
     document.body.className=nb.className;
@@ -3503,6 +3523,12 @@ class Listing:
             f"{mkdir_html}"
             '<button type="button" id="btn-edit" aria-pressed="false">Edit</button>\n'
             "</div>\n"
+            + entries_html
+            + "<footer>\n"
+            f'<span class="count">{count_txt}</span>\n'
+            "</footer>\n"
+            '<div class="crumbbar" id="crumbbar">\n'
+            '<div class="notiflist" id="notiflist"></div>\n'
             '<div class="toolbar toolbar-edit">\n'
             '<input type="checkbox" id="selall" aria-label="select all">\n'
             '<span class="selcount" id="selcount"></span>\n'
@@ -3514,12 +3540,6 @@ class Listing:
             f"{copy_html}"
             "</span>\n"
             "</div>\n"
-            + entries_html
-            + "<footer>\n"
-            f'<span class="count">{count_txt}</span>\n'
-            "</footer>\n"
-            '<div class="crumbbar" id="crumbbar">\n'
-            '<div class="notiflist" id="notiflist"></div>\n'
             '<div class="crumbrow">\n'
             f'<nav class="crumbs" aria-label="breadcrumb">{crumb_html}</nav>\n'
             '<button id="crumb-toggle" class="iconbtn" type="button"'
