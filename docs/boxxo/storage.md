@@ -334,23 +334,26 @@ new folder) and **Edit**. The selection controls are deliberately *not* in the
 toolbar: they ride in the pinned bottom bar — above the path row, below the
 transfer notices — so they stay one tap away at any scroll position. They hold
 nothing until you press **Edit**, which reveals the per-entry checkboxes and a
-bottom-bar row of select-all, the selection count and the **rename** / move /
-delete / copy buttons, and glows blue while active; on a touch screen a
-**long-press** on an entry does the same and leaves that entry selected. In
-edit mode a click selects an entry instead of opening it; turning Edit off
-clears the selection, and a selection action drops out of edit mode only once
-its whole batch has succeeded — a cancelled or partly-failed batch keeps it on
-so the rest can be corrected and retried. The operations below all act on that
-selection:
+bottom-bar row of select-all, the selection count, the **rename** / move /
+delete / copy buttons and a blue **×** that leaves edit mode, and glows blue
+while active; a **long-press** on an entry — a finger hold on a touch screen, a
+mouse hold on a desktop — does the same as Edit and leaves that entry selected.
+In edit mode a click selects an entry instead of opening it; turning Edit off
+(or the ×) clears the selection, and a selection action drops out of edit mode
+only once its whole batch has succeeded — a cancelled or partly-failed batch
+keeps it on so the rest can be corrected and retried. The operations below all
+act on that selection:
 
 - **Delete and new folder.** Delete sits behind a confirm dialog (WebDAV has no
   undo, so a deleted item is gone for real). **New folder** asks for a name in
   a modal and issues an `MKCOL` into the folder being viewed; a name that is
   already taken is reported as such, and so is a missing parent.
 - **Bulk rename.** With one or more items selected, **Rename** opens a dialog
-  listing every selection as an editable old-name → new-name row, plus a
-  **prefix** and a **suffix** field that stamp onto all rows at once (each
-  stamping undoable). Nothing is sent until **Proceed**: every row whose name
+  listing every selection as an editable old-name → new-name row, above four
+  control rows: a **prefix** and a **suffix** field that stamp onto every row,
+  a **replace** pair (a *from* and a *to* substring) that rewrites each row's
+  name in place, and an **undo** that steps the last change back — every
+  stamping undoable. Nothing is sent until **Proceed**: every row whose name
   actually changed is renamed with a WebDAV `MOVE` within the same folder
   (`Overwrite: F`, so an existing target is reported — "N of M could not be
   renamed (a name may already exist)" — instead of clobbered), and the dialog
@@ -409,9 +412,14 @@ selection:
   folder — both work, so a warning, shown only to a Firefox-on-Android user
   agent, points at Chrome or the plain picker instead of letting the tab die.
 - **Bulk download as a ZIP** — the selection, or the whole folder when nothing
-  is selected; a single selected *file* is the exception and downloads on its
-  own — a `download` link pointed at the file's own URL, which the DAV layer
-  serves — rather than being zipped. wsgidav has no archive support, and the
+  is selected. A single selected *file* is the exception and is streamed on its
+  own rather than zipped, labelled `Content-Disposition: attachment` (with an
+  RFC 5987 `filename*` for non-ASCII names) so the browser **saves** it instead
+  of opening it — a `download` attribute is ignored cross-origin and a synthetic
+  click carries no user activation, so the attachment header is the only
+  authoritative save signal. Both cases POST the selection to the same
+  `?download=1` endpoint; the server picks plain-file or ZIP. wsgidav has no
+  archive support, and the
   service's `/tmp` is a RAM-backed tmpfs, so a temp archive would buffer the
   whole selection in
   memory (`public/` alone is 6.9 GiB); the ZIP is instead assembled **on the
