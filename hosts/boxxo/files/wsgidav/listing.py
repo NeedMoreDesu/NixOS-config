@@ -437,7 +437,17 @@ td.size,th.size{text-align:right; white-space:nowrap; color:var(--muted);
 td.date,th.date{text-align:right; white-space:nowrap; color:var(--muted)}
 td.name{word-break:break-word}
 .meta{display:none}
-a.file,a.dir,a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
+/* List-view experiment: a 40x40 type icon pinned to the left of the name,
+   with the date · size metadata preview stacked beside it. The name link is a
+   flex row, so on phones — where .meta becomes visible and the text runs to
+   two lines — the icon centres against the whole two-line block and reads as
+   sitting to the left of both lines. */
+.ticon{flex:0 0 auto; display:inline-flex; align-items:center;
+  justify-content:center}
+.ticon .ic{width:2.5rem; height:2.5rem}
+.ttext{display:flex; flex-direction:column; min-width:0}
+a.file,a.dir{text-decoration:none; display:flex; align-items:center; gap:.6rem}
+a.up{text-decoration:none; display:inline-flex; align-items:center; gap:.45rem}
 a.file{color:var(--fg)}
 a.file:hover{color:var(--accent); text-decoration:underline}
 a.dir{color:var(--dir); font-weight:600}
@@ -3636,8 +3646,9 @@ class Listing:
                     f'<td class="selcell"><input type="checkbox" class="sel"'
                     f' aria-label="select {escape(name)}"></td>'
                     f'<td class="name"><a class="{link_cls}" href="{url}"{title}>'
-                    f'{icon}<span class="nm">{disp}</span></a>'
-                    f'<span class="meta">{meta}</span></td>'
+                    f'<span class="ticon">{icon}</span>'
+                    f'<span class="ttext"><span class="nm">{disp}</span>'
+                    f'<span class="meta">{meta}</span></span></a></td>'
                     f'<td class="size">{size_txt}</td>'
                     f'<td class="date">{time_html}</td>'
                     f"</tr>"
