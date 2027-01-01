@@ -2145,14 +2145,29 @@ function create(){
 # form field) to the folder being viewed with a `download` marker, and lets the
 # browser stream the archive straight to disk — no JS buffering, so even a
 # multi-gigabyte selection downloads without eating memory. With nothing
-# selected the body is empty and the server zips the whole folder.
+# selected the body is empty and the server zips the whole folder. A single
+# selected *file* is the exception: it downloads as a plain file, via a
+# download link pointed at the file's own URL (the DAV layer serves it) — no
+# zip.
 JS_DOWNLOAD = """
 (function(){
 var btn=document.getElementById('btn-download');if(!btn)return;
 btn.addEventListener('click',function(){
-  var items=[].slice.call(document.querySelectorAll('[data-name]'));
-  var names=items.filter(function(c){return c.querySelector('.sel').checked;})
-                .map(function(c){return c.getAttribute('data-name');});
+  var sels=[].slice.call(document.querySelectorAll('[data-name]'))
+    .filter(function(c){return c.querySelector('.sel').checked;});
+  // One file -> plain download (the DAV layer serves the file's bytes; the
+  // download attribute makes the browser save it instead of rendering it).
+  // Folders and multi-selections still stream a zip.
+  if(sels.length===1&&sels[0].getAttribute('data-isdir')==='0'){
+    var el=sels[0];
+    var a=document.createElement('a');
+    a.href=el.getAttribute('data-href').split('?')[0];
+    a.download=el.getAttribute('data-name');
+    document.body.appendChild(a);a.click();
+    setTimeout(function(){a.remove();},0);
+    return;
+  }
+  var names=sels.map(function(c){return c.getAttribute('data-name');});
   var form=document.createElement('form');
   form.method='POST';
   form.action=window.location.pathname+'?download=1';
