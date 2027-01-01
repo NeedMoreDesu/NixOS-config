@@ -433,7 +433,7 @@ footer .count{margin-right:auto}
 # Grid view (?ui=grid): a grid of cards instead of a table. Appended after the
 # base CSS, so it reuses the same custom properties; only the presentation
 # differs — the data, permission filtering and sorting are identical. Most of
-# this block is shared chrome (toolbar, modals, dropzone, tray) that both views
+# this block is shared chrome (toolbar, modals, dropzone) that both views
 # emit; the card/grid rules only apply where those elements exist.
 GRID_CSS = """
 .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));
@@ -558,35 +558,6 @@ body:not(.editing) .selhit{display:none}
 .dropbox{background:var(--bg); border:2px dashed var(--accent);
   border-radius:.6rem; padding:1.5rem 2rem; text-align:center; line-height:1.6}
 .dropbox b{color:var(--accent); word-break:break-all}
-.tray{position:fixed; right:1rem; bottom:1rem; z-index:25;
-  background:var(--surface); border:1px solid var(--border);
-  border-radius:.5rem; padding:.7rem .8rem; width:20rem;
-  max-width:calc(100vw - 2rem); box-shadow:0 4px 16px rgba(0,0,0,.3)}
-.tray[hidden]{display:none}
-.trayhead{display:flex; align-items:center; justify-content:space-between;
-  gap:.5rem; margin-bottom:.5rem; font-size:.85rem; color:var(--muted)}
-.trayhead button{font:inherit; cursor:pointer; border:1px solid var(--border);
-  border-radius:.3rem; background:var(--bg); color:var(--fg);
-  padding:.05rem .5rem; line-height:1.4}
-.trayhead button:hover{border-color:var(--accent)}
-.traylist{display:flex; flex-direction:column; gap:.5rem; max-height:16rem;
-  overflow-y:auto}
-.traysum{font-weight:600; color:var(--fg); border-top:1px solid var(--border);
-  padding-top:.4rem; margin-top:.1rem}
-.uprow{display:flex; flex-direction:column; gap:.25rem}
-.uptop{display:flex; justify-content:space-between; align-items:baseline;
-  gap:.5rem}
-.upname{font-size:.8rem; min-width:0; white-space:nowrap; overflow:hidden;
-  text-overflow:ellipsis}
-.upstatus{font-size:.72rem; color:var(--muted); flex-shrink:0;
-  font-variant-numeric:tabular-nums}
-.upbar{height:.35rem; border-radius:.2rem; background:var(--border);
-  overflow:hidden}
-.upbarfill{height:100%; width:0; background:var(--accent); transition:width .1s}
-.uprow.ok .upbarfill{background:#3fb950}
-.uprow.ok .upstatus{color:#3fb950}
-.uprow.bad .upbarfill{background:#f85149}
-.uprow.bad .upstatus{color:#f85149}
 """
 
 # Theme: apply the saved choice before first paint (no flash), then the toggle
@@ -985,14 +956,11 @@ JS_UPLOAD = """
 (function(){
 var base=document.body.getAttribute('data-upload-url');
 var dropzone=document.getElementById('dropzone');
-var tray=document.getElementById('tray');
-var traylist=document.getElementById('traylist');
-var trayclose=document.getElementById('trayclose');
 var btn=document.getElementById('btn-upload');
 var picker=document.getElementById('file-input');
 var dbtn=document.getElementById('btn-uploaddir');
 var dinput=document.getElementById('dir-input');
-if(!base||!dropzone||!tray||!btn||!picker||!dbtn||!dinput)return;
+if(!base||!dropzone||!btn||!picker||!dbtn||!dinput)return;
 var dirnote=document.getElementById('dirnote');
 if(dirnote&&/Android/.test(navigator.userAgent)
     &&/Firefox/i.test(navigator.userAgent))dirnote.hidden=false;
@@ -1038,23 +1006,30 @@ function propfindAll(url){
       return map;
     });
 }
+var batchHandle=null,batchOk=0,batchBad=0;
 function makeRow(name){
-  var el=document.createElement('div');el.className='uprow';
-  var top=document.createElement('div');top.className='uptop';
-  var nm=document.createElement('span');nm.className='upname';
-  nm.textContent=name;nm.title=name;
-  var st=document.createElement('span');st.className='upstatus';
-  top.appendChild(nm);top.appendChild(st);
-  var bar=document.createElement('div');bar.className='upbar';
-  var fill=document.createElement('div');fill.className='upbarfill';
-  bar.appendChild(fill);
-  el.appendChild(top);el.appendChild(bar);
-  traylist.appendChild(el);
-  return{fill:fill,st:st,el:el};
+  if(!batchHandle){
+    batchHandle=window.Notify.start(name);batchOk=0;batchBad=0;
+  }
+  var bh=batchHandle;
+  var st={set textContent(v){
+    var s=name+' — '+v;bh.msg.textContent=s;bh.msg.title=s;}};
+  var el={set className(v){
+    if(v==='uprow ok')batchOk++;else if(v==='uprow bad')batchBad++;}};
+  return{fill:bh.fill,st:st,el:el};
 }
 function sumRow(text){
-  var el=document.createElement('div');el.className='traysum';
-  el.textContent=text;traylist.appendChild(el);
+  if(!batchHandle)batchHandle=window.Notify.start('');
+  var bh=batchHandle;batchHandle=null;
+  var state;
+  if(/cancel/i.test(text))state='done';
+  else if(/could not/i.test(text))state='err';
+  else if(batchBad>0&&batchOk===0)state='err';
+  else state='ok';
+  if(state==='ok')bh.succeed(text);
+  else if(state==='err')bh.fail(text);
+  else bh.cancel(text);
+  batchOk=0;batchBad=0;
 }
 function failMsg(s){
   if(s===403)return'not allowed';
@@ -1324,7 +1299,7 @@ function executeBatch(plan,bulk){
 function handleEntries(entries){
   entries=(entries||[]).filter(function(e){return e&&e.f;});
   if(!entries.length||uploading)return;
-  uploading=true;tray.hidden=false;
+  uploading=true;
   scanBatch(entries).then(function(plan){
     if(plan.conflicts.length){
       window.resolveDialog.open(plan.conflicts,{
@@ -1425,8 +1400,6 @@ dinput.addEventListener('change',function(){
     handleEntries([].slice.call(dinput.files).map(function(f){
       return{f:f,rel:f.webkitRelativePath||f.name};}));
   dinput.value='';});
-trayclose.addEventListener('click',function(){
-  traylist.textContent='';tray.hidden=true;});
 })();
 """
 
@@ -1441,7 +1414,7 @@ trayclose.addEventListener('click',function(){
 # other WebDAV client, and audits it. Overwrite is F, so an existing target is
 # reported, not clobbered. Rendered only where the folder is read-write (the
 # gate requires the source to be rw even for COPY), with per-item progress in
-# the same tray the upload uses. Without JS none of this is reachable.
+# the same bottom-bar notifications as upload. Without JS this is unreachable.
 JS_MOVECOPY = """
 (function(){
 var base=document.body.getAttribute('data-upload-url');
@@ -1454,9 +1427,7 @@ var mok=document.getElementById('move-ok');
 var mcancel=document.getElementById('move-cancel');
 var pathEl=document.getElementById('picker-path');
 var listEl=document.getElementById('picker-list');
-var tray=document.getElementById('tray');
-var traylist=document.getElementById('traylist');
-if(!base||!movebtn||!copybtn||!modal||!mok||!tray||!pathEl||!listEl)return;
+if(!base||!movebtn||!copybtn||!modal||!mok||!pathEl||!listEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
 if(rootUrl.charAt(rootUrl.length-1)!=='/')rootUrl+='/';
 var busy=false;
@@ -1521,20 +1492,30 @@ function loadDir(){
       listEl.appendChild(note('could not load folders'));
     });
 }
+var batchHandle=null,batchOk=0,batchBad=0;
 function makeRow(name){
-  var el=document.createElement('div');el.className='uprow';
-  var top=document.createElement('div');top.className='uptop';
-  var nm=document.createElement('span');nm.className='upname';
-  nm.textContent=name;nm.title=name;
-  var st=document.createElement('span');st.className='upstatus';
-  top.appendChild(nm);top.appendChild(st);
-  el.appendChild(top);
-  traylist.appendChild(el);
+  if(!batchHandle){
+    batchHandle=window.Notify.start(name);batchOk=0;batchBad=0;
+  }
+  var bh=batchHandle;
+  var st={set textContent(v){
+    var s=name+' — '+v;bh.msg.textContent=s;bh.msg.title=s;}};
+  var el={set className(v){
+    if(v==='uprow ok')batchOk++;else if(v==='uprow bad')batchBad++;}};
   return{st:st,el:el};
 }
 function sumRow(text){
-  var el=document.createElement('div');el.className='traysum';
-  el.textContent=text;traylist.appendChild(el);
+  if(!batchHandle)batchHandle=window.Notify.start('');
+  var bh=batchHandle;batchHandle=null;
+  var state;
+  if(/cancel/i.test(text))state='done';
+  else if(/could not/i.test(text))state='err';
+  else if(batchBad>0&&batchOk===0)state='err';
+  else state='ok';
+  if(state==='ok')bh.succeed(text);
+  else if(state==='err')bh.fail(text);
+  else bh.cancel(text);
+  batchOk=0;batchBad=0;
 }
 function failMsg(s){
   if(s===403)return'not allowed';
@@ -1610,7 +1591,6 @@ function beginScan(){
   setBusy(true);
   scan(sel).then(function(plan){
     closeModal();
-    tray.hidden=false;
     if(plan.conflicts.length){
       window.resolveDialog.open(plan.conflicts,{
         onApply:function(bulk){plan.bulk=bulk;executePlan(plan);},
@@ -1675,7 +1655,6 @@ function addStructGroup(plan,it,dest){
 }
 function executePlan(plan){
   setBusy(true);
-  tray.hidden=false;
   var ok=0,fail=0;
   var chain=Promise.resolve();
   plan.jobs.forEach(function(j){
@@ -2786,11 +2765,6 @@ class Listing:
                 '<div class="dropzone" id="dropzone" hidden>'
                 '<div class="dropbox">Drop files or folders to upload to<br>'
                 f"<b>{path_label}</b></div></div>\n"
-                '<div class="tray" id="tray" hidden>'
-                '<div class="trayhead"><span id="traytitle">transfers</span>'
-                '<button type="button" id="trayclose" '
-                'aria-label="close">&times;</button></div>'
-                '<div class="traylist" id="traylist"></div></div>\n'
                 '<div class="modal" id="modal-move" hidden>\n'
                 '<div class="modalbox" role="dialog" aria-modal="true"'
                 ' aria-labelledby="move-title">\n'
