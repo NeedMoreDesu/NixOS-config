@@ -154,17 +154,18 @@ ICON_MOON = (
     '11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
 )
 
-# The path bar's hide/show control. The bar starts expanded, so the icon it
-# offers is the collapse one; the CSS swaps in the reverse when collapsed.
-ICON_CHEVRON_DOWN = (
-    '<svg class="ic ic-down" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+# The path bar's hide/show control: a right chevron while the bar is open and
+# a left chevron once it is collapsed. The CSS swaps between the pair off
+# .crumbbar's .collapsed state, the same way the theme toggle swaps sun/moon.
+ICON_CHEVRON_RIGHT = (
+    '<svg class="ic ic-open" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
-    'stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
 )
-ICON_CHEVRON_UP = (
-    '<svg class="ic ic-up" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+ICON_CHEVRON_LEFT = (
+    '<svg class="ic ic-closed" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
-    'stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>'
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="15 6 9 12 15 18"/></svg>'
 )
 
 # File-type icons, chosen server-side from the filename extension (a MIME
@@ -286,7 +287,7 @@ body{
   margin:0; background:var(--bg); color:var(--fg);
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
-.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 3.5rem}
+.wrap{max-width:60rem; margin:0 auto; padding:0 1rem 4rem}
 .crumbs{font-size:1rem; word-break:break-word}
 .crumbs a{color:var(--accent); text-decoration:none}
 .crumbs a:hover{text-decoration:underline}
@@ -306,16 +307,21 @@ body{
   background:var(--bg); border-top:1px solid var(--border); padding:.5rem 1rem}
 .crumbbar .crumbs{flex:1; min-width:0}
 .bar-actions{display:flex; align-items:center; gap:.35rem}
-.crumbbar #crumb-toggle{margin-left:auto}
+.crumbbar #crumb-toggle{margin-left:auto; font-size:2em}
 /* Collapsed: the bar steps aside entirely — no strip, no border — and only the
-   restore control remains, drawn with a thick accent outline. */
+   restore control remains. The toggle is drawn about twice the size of its
+   neighbours and doubles as the notification status light: a grey ring while
+   idle, amber while a transfer is live, red once something has failed. The
+   manager sets data-notify on the bar to drive the ring colour. */
 .crumbbar.collapsed{background:transparent; border-top-color:transparent;
   padding-top:.25rem; padding-bottom:.25rem}
 .crumbbar.collapsed .crumbs{display:none}
-.crumbbar.collapsed #crumb-toggle{outline:2px solid var(--accent); outline-offset:2px}
+#crumb-toggle{outline:2px solid var(--muted); outline-offset:2px}
+.crumbbar[data-notify="live"] #crumb-toggle{outline-color:#d29922}
+.crumbbar[data-notify="error"] #crumb-toggle{outline-color:#f85149}
 #crumb-toggle .ic{display:none}
-.crumbbar:not(.collapsed) #crumb-toggle .ic-down{display:block}
-.crumbbar.collapsed #crumb-toggle .ic-up{display:block}
+.crumbbar:not(.collapsed) #crumb-toggle .ic-open{display:block}
+.crumbbar.collapsed #crumb-toggle .ic-closed{display:block}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
 .iconbtn{display:inline-flex; align-items:center; justify-content:center;
@@ -379,7 +385,7 @@ footer a:hover,footer button:hover{text-decoration:underline}
 footer .count{margin-right:auto}
 @media (max-width:40rem){
   body{font-size:16px}
-  .wrap{padding:0 .5rem 3.5rem}
+  .wrap{padding:0 .5rem 4rem}
   .crumbbar{padding-left:.5rem; padding-right:.5rem}
   /* Size/Modified don't fit on a phone, so their metadata moves into each
      row's .meta line. The whole <thead> goes with them — its sort links would
@@ -2958,7 +2964,7 @@ class Listing:
             '<button id="crumb-toggle" class="iconbtn" type="button"'
             ' title="hide path bar" aria-label="hide path bar"'
             ' aria-expanded="true">'
-            f"{ICON_CHEVRON_DOWN}{ICON_CHEVRON_UP}</button>\n"
+            f"{ICON_CHEVRON_RIGHT}{ICON_CHEVRON_LEFT}</button>\n"
             "</div>\n"
             "</div>\n"
             f"{upload_ui}"
