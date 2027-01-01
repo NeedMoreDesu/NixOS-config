@@ -332,12 +332,17 @@ browsable. The toolbar is split into two rows: a top row (sort, and the view /
 hidden / theme toggles with the identity) and an action row (download, upload,
 new folder) and **Edit**. The selection controls are deliberately *not* in the
 toolbar: they ride in the pinned bottom bar — above the path row, below the
-transfer notices — so they stay one tap away at any scroll position. They hold
+transfer notices — so they stay one tap away at any scroll position; on a very
+narrow phone the edit row wraps (the count drops to its own line) and the
+reserved clearance below the list grows to match, so the last entry stays
+visible. They hold
 nothing until you press **Edit**, which reveals the per-entry checkboxes and a
 bottom-bar row of select-all, the selection count, the **rename** / move /
 delete / copy buttons and a blue **×** that leaves edit mode, and glows blue
-while active; a **long-press** on an entry — a finger hold on a touch screen, a
-mouse hold on a desktop — does the same as Edit and leaves that entry selected.
+while active; a **long-press** on an entry — a finger hold on a touch screen,
+a mouse hold on a desktop — does the same as Edit and leaves that entry
+selected; the click that follows on release is swallowed, so a hold never
+opens the entry.
 In edit mode a click selects an entry instead of opening it; turning Edit off
 (or the ×) clears the selection, and a selection action drops out of edit mode
 only once its whole batch has succeeded — a cancelled or partly-failed batch
@@ -350,8 +355,10 @@ act on that selection:
   already taken is reported as such, and so is a missing parent.
 - **Bulk rename.** With one or more items selected, **Rename** opens a dialog
   listing every selection as an editable old-name → new-name row, above four
-  control rows: a **prefix** and a **suffix** field that stamp onto every row,
-  a **replace** pair (a *from* and a *to* substring) that rewrites each row's
+  control rows: a **prefix** and a **suffix** field that stamp onto every row
+  (a suffix lands before the file extension, so `note.txt` + `-x` becomes
+  `note-x.txt`; folders and extension-less names just append it), a
+  **replace** pair (a *from* and a *to* substring) that rewrites each row's
   name in place, and an **undo** that steps the last change back — every
   stamping undoable. Nothing is sent until **Proceed**: every row whose name
   actually changed is renamed with a WebDAV `MOVE` within the same folder
@@ -411,14 +418,19 @@ act on that selection:
   even though a single large file via the plain picker — and Chrome with the
   folder — both work, so a warning, shown only to a Firefox-on-Android user
   agent, points at Chrome or the plain picker instead of letting the tab die.
-- **Bulk download as a ZIP** — the selection, or the whole folder when nothing
-  is selected. A single selected *file* is the exception and is streamed on its
-  own rather than zipped, labelled `Content-Disposition: attachment` (with an
+- **Download — a folder button and a selection icon.** The toolbar's
+  **download folder** button always zips the whole folder and deliberately
+  ignores the selection, so browsing or selecting never changes what it
+  downloads. A download icon on the pinned edit row (right of copy, left of
+  the ×) downloads just the selection, and is disabled while the selection is
+  empty. A single selected *file* is the exception and is streamed on its own
+  rather than zipped, labelled `Content-Disposition: attachment` (with an
   RFC 5987 `filename*` for non-ASCII names) so the browser **saves** it instead
   of opening it — a `download` attribute is ignored cross-origin and a synthetic
   click carries no user activation, so the attachment header is the only
-  authoritative save signal. Both cases POST the selection to the same
-  `?download=1` endpoint; the server picks plain-file or ZIP. wsgidav has no
+  authoritative save signal. Both entry points POST to the same
+  `?download=1` endpoint — the folder button sends an empty body — and the
+  server picks plain-file or ZIP. wsgidav has no
   archive support, and the
   service's `/tmp` is a RAM-backed tmpfs, so a temp archive would buffer the
   whole selection in
