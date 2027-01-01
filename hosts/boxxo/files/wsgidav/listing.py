@@ -495,6 +495,10 @@ GRID_CSS = """
   height:2.5rem; cursor:pointer}
 .card .sel{position:absolute; top:.5rem; left:.5rem;
   width:1.05rem; height:1.05rem; cursor:pointer; accent-color:var(--accent)}
+/* Entries behave like app tiles: a long press selects them (edit mode)
+   instead of raising the browser's text-selection handles or link callout. */
+.card,tbody tr[data-href]{-webkit-touch-callout:none;-webkit-user-select:none;
+  user-select:none}
 .toolbar{display:flex; align-items:center; gap:.75rem; flex-wrap:wrap;
   padding:.65rem 0; border-bottom:1px solid var(--border); font-size:.85rem}
 .toolbar .spacer{margin-left:auto}
@@ -734,6 +738,7 @@ selall.addEventListener('change',function(){
 // opening; browsing the grid opens through the card links, while browsing the
 // table opens the whole row (clicks on its links act natively).
 listing.addEventListener('click',function(ev){
+  if(lpFired){lpFired=false;return;} // swallow the click that follows a hold
   if(ev.target.closest('input'))return; // the checkbox toggles itself
   var editing=document.body.classList.contains('editing');
   if(isGrid){
@@ -783,6 +788,44 @@ function setEditing(on){
 window.__setEditing=setEditing;
 if(editbtn)editbtn.addEventListener('click',function(){
   setEditing(!document.body.classList.contains('editing'));
+});
+// Long press (touch): holding an entry for ~half a second enters edit mode
+// and selects it -- the quick way to start selecting on a phone, where there
+// is no hover and Edit is another tap away. The hold swallows the click that
+// follows it (so it neither navigates nor toggles the selection back off) and
+// suppresses the context menu a touch hold would raise -- a desktop
+// right-click keeps its menu (see lpTouch below). The text-selection half of
+// this is the user-select CSS on the entries.
+var lpTimer=null,lpFired=false,lpTouch=false;
+function lpClear(){if(lpTimer){clearTimeout(lpTimer);lpTimer=null;}}
+listing.addEventListener('touchstart',function(ev){
+  lpTouch=true;lpFired=false; // a new touch always starts clean
+  if(ev.touches.length!==1){lpClear();return;}
+  var t=ev.target;
+  if(!t.closest||t.closest('input,button')){lpClear();return;}
+  var card=t.closest('[data-name]');
+  if(!card||!listing.contains(card)){lpClear();return;}
+  lpTimer=setTimeout(function(){
+    lpTimer=null;lpFired=true;
+    if(!document.body.classList.contains('editing'))setEditing(true);
+    var cb=card.querySelector('.sel');
+    if(cb&&!cb.checked){cb.checked=true;
+      cb.dispatchEvent(new Event('change',{bubbles:true}));}
+  },500);
+},{passive:true});
+listing.addEventListener('touchmove',function(){lpClear();},{passive:true});
+listing.addEventListener('touchend',function(ev){
+  if(lpFired)ev.preventDefault(); // suppress the click a fired hold raises
+  lpClear();
+},{passive:false});
+listing.addEventListener('touchcancel',lpClear,{passive:true});
+// A mouse press means the next contextmenu is a desktop right-click, which
+// keeps the browser's menu; a touch hold's menu is suppressed so the hold
+// belongs to selection.
+listing.addEventListener('mousedown',function(){lpTouch=false;});
+listing.addEventListener('contextmenu',function(ev){
+  if(lpTouch&&ev.target.closest&&ev.target.closest('[data-name]'))
+    ev.preventDefault();
 });
 function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
