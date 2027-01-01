@@ -575,7 +575,6 @@ GRID_CSS = """
   .crumbbar .toolbar-edit .editbtns{gap:.4rem}
   .crumbbar .toolbar-edit .editbtns button{padding:.3rem .5rem}
 }
-.status{color:var(--accent)}
 .toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg); padding:.3rem .8rem}
@@ -692,8 +691,6 @@ body:not(.editing) .selhit{display:none}
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .renamearrow{flex:none; color:var(--muted)}
 .modalbox input.renamenew{flex:1; min-width:0; width:auto; margin:0}
-.renamestatus{color:var(--accent); font-size:.85rem; min-height:1.2em;
-  margin:.3rem 0 0}
 .dropzone{position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; pointer-events:none}
 .dropzone[hidden]{display:none}
@@ -773,7 +770,6 @@ var modal=document.getElementById('modal-delete');
 var deltitle=document.getElementById('del-title');
 var delok=document.getElementById('del-ok');
 var delcancel=document.getElementById('del-cancel');
-var status=document.getElementById('status');
 var editbtn=document.getElementById('btn-edit');
 function sels(){return items.filter(function(c){return c.querySelector('.sel').checked;});}
 function refresh(){
@@ -949,13 +945,12 @@ listing.addEventListener('contextmenu',function(ev){
   if(lpTouch&&ev.target.closest&&ev.target.closest('[data-name]'))
     ev.preventDefault();
 });
-function setStatus(t){status.textContent=t||'';}
 delbtn.addEventListener('click',function(){
   var n=sels().length;if(!n)return;
   deltitle.textContent='Delete '+n+' item'+(n===1?'':'s')+'?';
   // Reset any state left by a previous run (the delete/disable happens in the
   // ok handler below) so the buttons are always live when the dialog opens.
-  delok.disabled=false;delcancel.disabled=false;setStatus('');
+  delok.disabled=false;delcancel.disabled=false;
   modal.hidden=false;delok.focus();});
 function closeModal(){modal.hidden=true;}
 delcancel.addEventListener('click',closeModal);
@@ -971,15 +966,17 @@ document.addEventListener('keydown',function(e){
   if(m&&!m.hidden)m.hidden=true;});}
 delok.addEventListener('click',function(){
   var targets=sels().map(function(c){return c.getAttribute('data-href').split('?')[0];});
-  delok.disabled=true;delcancel.disabled=true;setStatus('Deleting\u2026');
+  delok.disabled=true;delcancel.disabled=true;
+  var note=window.Notify.start('Deleting\u2026');
   Promise.all(targets.map(function(u){
     return fetch(u,{method:'DELETE'}).then(function(r){return r.ok;},
       function(){return false;});
   })).then(function(res){
     var ok=res.filter(Boolean).length,fail=res.length-ok;
-    if(fail){setStatus(fail+' of '+res.length+' could not be deleted');
+    if(fail){note.fail(fail+' of '+res.length+' could not be deleted');
       delok.disabled=false;delcancel.disabled=false;
-      setTimeout(function(){setStatus('');},4000);return;}
+      refreshListing();closeModal();return;}
+    note.succeed('Deleted '+ok+' item'+(ok===1?'':'s'));
     setEditing(false); // the batch fully succeeded — leave edit mode
     refreshListing();
     closeModal(); // the deletes are done — close the confirm dialog
@@ -2316,11 +2313,8 @@ var modal=document.getElementById('modal-mkdir');
 var nameEl=document.getElementById('mkdir-name');
 var ok=document.getElementById('mkdir-ok');
 var cancel=document.getElementById('mkdir-cancel');
-var status=document.getElementById('status');
 if(!base||!btn||!modal||!ok||!cancel||!nameEl)return;
 if(base.charAt(base.length-1)!=='/')base+='/';
-function setStatus(t){if(!status)return;status.textContent=t||'';
-  if(t)setTimeout(function(){status.textContent='';},4000);}
 function open(){nameEl.value='';modal.hidden=false;nameEl.focus();}
 function close(){modal.hidden=true;}
 btn.addEventListener('click',open);
@@ -2342,10 +2336,11 @@ function create(){
     ok.disabled=false;cancel.disabled=false;
     if(r.ok){close();window.refreshListing();return;}
     close();
-    setStatus(r.status===405?'a folder with that name already exists':
-      (r.status===409?'that parent folder does not exist':'HTTP '+r.status));
+    var m=r.status===405?'a folder with that name already exists':
+      (r.status===409?'that parent folder does not exist':'HTTP '+r.status);
+    window.Notify.start(m).fail(m);
   },function(){ok.disabled=false;cancel.disabled=false;close();
-    setStatus('network error');});
+    window.Notify.start('network error').fail('network error');});
 }
 })();
 """
@@ -2375,7 +2370,6 @@ var addPre=document.getElementById('rename-addprefix');
 var addSuf=document.getElementById('rename-addsuffix');
 var replaceBtn=document.getElementById('rename-replace');
 var undoBtn=document.getElementById('rename-undo');
-var statusEl=document.getElementById('rename-status');
 var busy=false;
 var undoStack=[];
 function sels(){return [].slice.call(document.querySelectorAll('[data-name]'))
@@ -2386,7 +2380,6 @@ function open(){
   var picked=sels();
   if(!picked.length)return;
   undoStack=[];
-  if(statusEl)statusEl.textContent='';
   prefixIn.value='';suffixIn.value='';fromIn.value='';toIn.value='';
   listEl.textContent='';
   picked.forEach(function(c){
@@ -2449,7 +2442,7 @@ function proceed(){
     return v&&v!==i.getAttribute('data-orig');});
   if(!jobs.length){close();return;}
   busy=true;okBtn.disabled=true;cancelBtn.disabled=true;
-  if(statusEl)statusEl.textContent='Renaming\u2026';
+  var note=window.Notify.start('Renaming\u2026');
   Promise.all(jobs.map(function(i){
     var src=i.getAttribute('data-href');
     var isdir=i.getAttribute('data-isdir')==='1';
@@ -2463,10 +2456,13 @@ function proceed(){
     busy=false;okBtn.disabled=false;cancelBtn.disabled=false;
     var fail=res.filter(function(x){return !x;}).length;
     if(fail){
-      if(statusEl)statusEl.textContent=fail+' of '+res.length+
-        ' could not be renamed (a name may already exist)';
+      note.fail(fail+' of '+res.length+
+        ' could not be renamed (a name may already exist)');
+      if(window.refreshListing)window.refreshListing();
+      close();
       return;
     }
+    note.succeed('Renamed '+jobs.length+' item'+(jobs.length===1?'':'s'));
     close();
     if(window.__setEditing)window.__setEditing(false);
     if(window.refreshListing)window.refreshListing();
@@ -3514,14 +3510,12 @@ class Listing:
                 "</div>\n"
                 "</div>\n"
                 '<div class="renamelist" id="rename-list"></div>\n'
-                '<p class="renamestatus" id="rename-status"></p>\n'
                 '<div class="modalbtns">\n'
                 '<button type="button" id="rename-cancel">cancel</button>\n'
                 '<button type="button" id="rename-ok">rename</button>\n'
                 "</div>\n</div>\n</div>\n"
             )
             upload_js = (
-                f"<script data-once>{JS_NOTIFY}</script>\n"
                 f"<script>{JS_RESOLVE}</script>\n"
                 f"<script>{JS_UPLOAD}</script>\n"
                 f"<script>{JS_MOVECOPY}</script>\n"
@@ -3730,7 +3724,6 @@ class Listing:
             f"</head>\n<body class=\"{body_class}\"{body_attrs}>\n"
             '<div class="wrap">\n'
             '<div class="toolbar toolbar-top">\n'
-            '<span class="status" id="status"></span>\n'
             f"{sortbar}\n"
             '<span class="bar-actions">\n'
             f'<a id="view-toggle" class="iconbtn" href="{other_url}"'
@@ -3792,6 +3785,7 @@ class Listing:
             '<button type="button" id="del-ok" class="danger">delete</button>\n'
             "</div>\n</div>\n</div>\n"
             f"{upload_js}"
+            f"<script data-once>{JS_NOTIFY}</script>\n"
             f"<script data-once>{JS_NAV}</script>\n"
             f"<script>{JS_LISTING}</script>\n"
             f"<script>{JS_DOWNLOAD}</script>\n"
