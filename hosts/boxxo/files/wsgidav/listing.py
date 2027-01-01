@@ -515,6 +515,27 @@ GRID_CSS = """
 #selall{width:1.05rem; height:1.05rem; cursor:pointer; flex:none;
   accent-color:var(--accent)}
 .editbtns{display:flex; gap:.5rem; margin-left:auto}
+/* The exit control at the rightmost of the edit row: a blue × that leaves
+   edit mode (clearing the selection) without scrolling back up to Edit. The ID
+   selector outranks the shared .toolbar button rule, so the accent border/text
+   win; hover fills it. */
+#btn-exit-edit{font:inherit; cursor:pointer; border:1px solid var(--accent);
+  border-radius:.375rem; background:var(--bg); color:var(--accent);
+  padding:.3rem .7rem; font-size:1rem; font-weight:700; line-height:1.2}
+#btn-exit-edit:hover{background:var(--accent); color:var(--bg)}
+/* The pinned edit row carries five controls (rename/move/delete/copy plus the
+   × exit) beside the select-all box and the running count. On a phone they
+   stay on one line only with tightened padding and gaps; otherwise the ×
+   pushes .editbtns onto a second line, the bar grows taller than the clearance
+   reserved for it, and the last rows hide behind it. The button/gap selectors
+   carry enough specificity to outrank the base .toolbar rules regardless of
+   source order; the × override matches its base above and wins on order. */
+@media (max-width:40rem){
+  .crumbbar .toolbar-edit{gap:.4rem}
+  .crumbbar .toolbar-edit .editbtns{gap:.4rem}
+  .crumbbar .toolbar-edit .editbtns button{padding:.3rem .5rem}
+  #btn-exit-edit{padding:.3rem .5rem}
+}
 .status{color:var(--accent)}
 .toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
@@ -553,8 +574,9 @@ body:not(.editing) .toolbar-edit{display:none}
 .crumbbar .toolbar-edit{padding:.4rem 0}
 /* Editing makes the bar taller (edit row + path row); reserve the extra
    clearance so the last entries are not hidden behind it. Measured: the
-   editing bar is ~110px on desktop and at phone width (the four buttons stay
-   on one line down to ~360px), so 8rem leaves a comfortable cushion. */
+   editing bar is ~110px on desktop and at phone width (the five controls --
+   rename/move/delete/copy plus the × exit -- stay on one line down to ~360px
+   thanks to the tightened phone padding above), so 8rem leaves a cushion. */
 body.editing .wrap{padding-bottom:8rem}
 body:not(.editing) .selcell,
 body:not(.editing) .selhit{display:none}
@@ -802,6 +824,13 @@ function setEditing(on){
 window.__setEditing=setEditing;
 if(editbtn)editbtn.addEventListener('click',function(){
   setEditing(!document.body.classList.contains('editing'));
+});
+// The × at the rightmost of the pinned edit row is the explicit way out of
+// edit mode (setEditing(false) also clears the selection) -- no need to scroll
+// back up to the Edit button.
+var exitEditBtn=document.getElementById('btn-exit-edit');
+if(exitEditBtn)exitEditBtn.addEventListener('click',function(){
+  setEditing(false);
 });
 // Long press (touch): holding an entry for ~half a second enters edit mode
 // and selects it -- the quick way to start selecting on a phone, where there
@@ -3649,6 +3678,8 @@ class Listing:
             '<button type="button" id="btn-delete" class="danger"'
             ' disabled>delete</button>\n'
             f"{copy_html}"
+            '<button type="button" id="btn-exit-edit" title="exit edit mode"'
+            ' aria-label="exit edit mode">&times;</button>\n'
             "</span>\n"
             "</div>\n"
             '<div class="crumbrow">\n'
