@@ -357,6 +357,24 @@ body{
 .notifbarfill{height:100%; width:0; background:var(--accent);
   transition:width .15s}
 .notif.ok .notifbar,.notif.bad .notifbar,.notif.done .notifbar{display:none}
+/* Batch counter in the header ("2/24"); hidden once the notice finishes —
+   the summary line then says it better. */
+.notifcount{flex-shrink:0; font-size:.75rem; color:var(--muted);
+  font-variant-numeric:tabular-nums}
+.notif.ok .notifcount,.notif.bad .notifcount,.notif.done .notifcount{display:none}
+/* Per-file rows. Capped so a long batch cannot swallow the bar; the active
+   row is scrolled into view as it progresses. position:relative anchors the
+   offsetTop maths in showRow(). */
+.notifrows{display:flex; flex-direction:column; gap:.1rem; position:relative;
+  max-height:9rem; overflow-y:auto}
+.nrow{display:flex; align-items:center; gap:.5rem; font-size:.75rem;
+  color:var(--muted)}
+.nrowname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap}
+.nrowstatus{flex-shrink:0; font-variant-numeric:tabular-nums}
+.nrow.run .nrowstatus{color:var(--accent)}
+.nrow.ok .nrowstatus{color:#3fb950}
+.nrow.bad .nrowstatus{color:#f85149}
 .who{color:var(--muted); font-size:.85rem; white-space:nowrap}
 .who b{color:var(--fg); font-weight:600}
 .iconbtn{display:inline-flex; align-items:center; justify-content:center;
@@ -884,11 +902,14 @@ window.resolveDialog={open:open,close:close,makeConflict:makeConflict};
 """
 
 
-# Transfer notifications: one compact notice per action/batch, stacked in the
-# bottom bar above the path. The hide/show toggle's ring doubles as the status
-# light (grey idle, amber while anything is live, red on error), driven by the
-# data-notify attribute this manager sets on the bar. A notice is closable only
-# once it has finished; while it runs it shows the current file's progress.
+# Transfer notifications: one notice per action/batch, stacked in the bottom
+# bar above the path. While a batch runs every file (or item) gets its own row
+# in the notice — live percentage while it transfers, then done / failed /
+# skipped once it settles — so already-processed files stay visible instead of
+# being overwritten, and the header counts the batch off ("2/24"). The hide/
+# show toggle's ring doubles as the status light (grey idle, amber while
+# anything is live, red on error), driven by the data-notify attribute this
+# manager sets on the bar. A notice is closable only once it has finished.
 JS_NOTIFY = """
 (function(){
 var listEl=document.getElementById('notiflist');
@@ -905,27 +926,72 @@ function refresh(){
   else if(err)barEl.setAttribute('data-notify','error');
   else barEl.removeAttribute('data-notify');
 }
-function start(title){
+// Keep the row being worked on inside the (capped) row area's viewport.
+function showRow(rows,r){
+  if(!rows||!rows.clientHeight)return;
+  var top=r.el.offsetTop,bot=top+r.el.offsetHeight;
+  var viewTop=rows.scrollTop,viewBot=viewTop+rows.clientHeight;
+  if(top<viewTop)rows.scrollTop=top;
+  else if(bot>viewBot)rows.scrollTop=bot-rows.clientHeight;
+}
+function start(title,total){
   if(!listEl)return{fill:null,msg:null,succeed:function(){},fail:function(){},
-    cancel:function(){},dismiss:function(){}};
+    cancel:function(){},dismiss:function(){},
+    row:function(){return{status:function(){},ok:function(){},
+      bad:function(){},skip:function(){}};}};
+  total=total||0;
   var el=document.createElement('div');el.className='notif';
   var top=document.createElement('div');top.className='notiftop';
   var msg=document.createElement('span');msg.className='notifmsg';
   msg.textContent=title;msg.title=title;
+  var count=document.createElement('span');count.className='notifcount';
+  count.hidden=true;
   var x=document.createElement('button');x.className='notifclose';
   x.type='button';x.setAttribute('aria-label','dismiss');
   x.innerHTML='&times;';x.hidden=true;
-  top.appendChild(msg);top.appendChild(x);
+  top.appendChild(msg);top.appendChild(count);top.appendChild(x);
+  var rows=document.createElement('div');rows.className='notifrows';
   var bar=document.createElement('div');bar.className='notifbar';
   var fill=document.createElement('div');fill.className='notifbarfill';
   bar.appendChild(fill);
-  el.appendChild(top);el.appendChild(bar);
+  el.appendChild(top);el.appendChild(rows);el.appendChild(bar);
   listEl.appendChild(el);
   listEl.scrollTop=listEl.scrollHeight;
-  var it={el:el,state:'run'};
+  var it={el:el,state:'run',rows:rows,count:count,total:total,done:0};
   items.push(it);
+  if(total>0){count.textContent='0/'+total;count.hidden=false;}
   refresh();
   function set(text){msg.textContent=text;msg.title=text;}
+  function bump(){
+    it.done++;
+    if(it.total>0)it.count.textContent=it.done+'/'+it.total;
+  }
+  // One row per file/item. status() shows live progress; ok/bad/skip mark a
+  // terminal state (coloured, counted against the total) exactly once.
+  function row(name){
+    var r=document.createElement('div');r.className='nrow';
+    var nm=document.createElement('span');nm.className='nrowname';
+    nm.textContent=name;nm.title=name;
+    var st=document.createElement('span');st.className='nrowstatus';
+    r.appendChild(nm);r.appendChild(st);
+    rows.appendChild(r);
+    var active=true;
+    function settle(cls){
+      if(!active)return;
+      active=false;r.className='nrow '+cls;bump();
+    }
+    return{
+      el:r,
+      status:function(text){
+        st.textContent=text;
+        if(active)r.className='nrow run';
+        showRow(rows,r);
+      },
+      ok:function(){settle('ok');},
+      bad:function(){settle('bad');},
+      skip:function(){st.textContent='skipped';settle('done');}
+    };
+  }
   function finish(text,state){
     if(it.state!=='run')return;
     it.state=state;
@@ -938,6 +1004,7 @@ function start(title){
   var h={
     fill:fill,
     msg:msg,
+    row:row,
     succeed:function(text){finish(text,'ok');},
     fail:function(text){finish(text,'err');},
     cancel:function(text){finish(text,'done');},
@@ -1017,20 +1084,22 @@ function propfindAll(url){
       return map;
     });
 }
-var batchHandle=null,batchOk=0,batchBad=0;
+var batchHandle=null,batchOk=0,batchBad=0,batchTotal=0;
 function makeRow(name){
   if(!batchHandle){
-    batchHandle=window.Notify.start(name);batchOk=0;batchBad=0;
+    batchHandle=window.Notify.start('Uploading',batchTotal);batchOk=0;batchBad=0;
   }
   var bh=batchHandle;
+  var rh=bh.row(name);
   var st={set textContent(v){
-    var s=name+' — '+v;bh.msg.textContent=s;bh.msg.title=s;}};
+    if(v==='skipped')rh.skip();else rh.status(v);}};
   var el={set className(v){
-    if(v==='uprow ok')batchOk++;else if(v==='uprow bad')batchBad++;}};
+    if(v==='uprow ok'){batchOk++;rh.ok();}
+    else if(v==='uprow bad'){batchBad++;rh.bad();}}};
   return{fill:bh.fill,st:st,el:el};
 }
 function sumRow(text){
-  if(!batchHandle)batchHandle=window.Notify.start('');
+  if(!batchHandle)batchHandle=window.Notify.start('Uploading',batchTotal);
   var bh=batchHandle;batchHandle=null;
   var state;
   if(/cancel/i.test(text))state='done';
@@ -1040,7 +1109,7 @@ function sumRow(text){
   if(state==='ok')bh.succeed(text);
   else if(state==='err')bh.fail(text);
   else bh.cancel(text);
-  batchOk=0;batchBad=0;
+  batchOk=0;batchBad=0;batchTotal=0;
 }
 function failMsg(s){
   if(s===403)return'not allowed';
@@ -1311,6 +1380,7 @@ function handleEntries(entries){
   entries=(entries||[]).filter(function(e){return e&&e.f;});
   if(!entries.length||uploading)return;
   uploading=true;
+  batchTotal=entries.length;
   scanBatch(entries).then(function(plan){
     if(plan.conflicts.length){
       window.resolveDialog.open(plan.conflicts,{
@@ -1322,7 +1392,7 @@ function handleEntries(entries){
   },function(){
     // The scan failed (network or gate): do not guess — a blind PUT would
     // silently clobber, which is exactly what the dialog exists to prevent.
-    uploading=false;
+    uploading=false;batchTotal=0;
     sumRow('could not scan the destination — upload not started');
   });
 }
@@ -1503,20 +1573,25 @@ function loadDir(){
       listEl.appendChild(note('could not load folders'));
     });
 }
-var batchHandle=null,batchOk=0,batchBad=0;
+var batchHandle=null,batchOk=0,batchBad=0,batchTotal=0;
 function makeRow(name){
   if(!batchHandle){
-    batchHandle=window.Notify.start(name);batchOk=0;batchBad=0;
+    batchHandle=window.Notify.start(
+      (mode==='move'?'Moving':'Copying'),batchTotal);
+    batchOk=0;batchBad=0;
   }
   var bh=batchHandle;
+  var rh=bh.row(name);
   var st={set textContent(v){
-    var s=name+' — '+v;bh.msg.textContent=s;bh.msg.title=s;}};
+    if(v==='skipped')rh.skip();else rh.status(v);}};
   var el={set className(v){
-    if(v==='uprow ok')batchOk++;else if(v==='uprow bad')batchBad++;}};
+    if(v==='uprow ok'){batchOk++;rh.ok();}
+    else if(v==='uprow bad'){batchBad++;rh.bad();}}};
   return{st:st,el:el};
 }
 function sumRow(text){
-  if(!batchHandle)batchHandle=window.Notify.start('');
+  if(!batchHandle)batchHandle=window.Notify.start(
+    (mode==='move'?'Moving':'Copying'),batchTotal);
   var bh=batchHandle;batchHandle=null;
   var state;
   if(/cancel/i.test(text))state='done';
@@ -1526,7 +1601,7 @@ function sumRow(text){
   if(state==='ok')bh.succeed(text);
   else if(state==='err')bh.fail(text);
   else bh.cancel(text);
-  batchOk=0;batchBad=0;
+  batchOk=0;batchBad=0;batchTotal=0;
 }
 function failMsg(s){
   if(s===403)return'not allowed';
@@ -1667,6 +1742,14 @@ function addStructGroup(plan,it,dest){
 function executePlan(plan){
   setBusy(true);
   var ok=0,fail=0;
+  // Best-effort batch total: one per top-level job, plus the files inside any
+  // folder group already scanned. A folder-struct group's files are only
+  // discovered during execution, so it counts as one until then.
+  var total=plan.jobs.length;
+  plan.groups.forEach(function(g){
+    if(g.kind==='folder'&&g.files)total+=g.files.length;else total+=1;
+  });
+  batchTotal=total;
   var chain=Promise.resolve();
   plan.jobs.forEach(function(j){
     var r=makeRow(j.name);
