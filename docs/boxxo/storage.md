@@ -439,6 +439,21 @@ the selection. The operations below all act on that selection:
   background worker drain the queue the batch just filled, and the re-render
   lands with fresh sizes and thumbnails instead of placeholders (the re-fetch
   itself re-queues as a safety net).
+- **Browsing never reloads the page.** Folder links, the up arrow, the
+  breadcrumb, the sort headers, the view/hidden/theme toggles and the entry
+  rows all navigate through a small hand-rolled history-API router: it fetches
+  the new listing — the same permission-filtered HTML a full load would render
+  — swaps it into the page and moves the address bar with `pushState`. Back and
+  forward work as expected (each entry's scroll position is restored),
+  ctrl/cmd/middle-click still opens a new tab, and a non-200 response (the
+  gate's 403, say) falls back to a real page load so the boundary renders
+  natively. The reason it exists: **browsing during an upload no longer kills
+  it.** An in-flight `PUT` lives in the page's JS runtime, not the DOM, so
+  swapping the listing leaves the batch — and its bottom-bar notifications —
+  running. The router, the notification stack and the crumb bar's collapse state
+  survive the swap; the rest of the page's scripts re-run against the fresh DOM.
+  None of it is server-side: the gate, the audit log and the metadata triggers
+  are untouched and no new endpoint is added.
 
 Browsing, the `?hidden=1` toggle and the current sort are all carried in the
 URL, so any view is linkable and refresh-stable.
