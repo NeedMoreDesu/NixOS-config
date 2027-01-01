@@ -463,7 +463,7 @@ act on that selection:
   sort through the same server-side, URL-driven control: a **sort bar** (name
   / size / date) in the toolbar, plus the table's clickable column headers on
   wide screens.
-- **Transfer notifications.** Every upload, move or copy batch produces one
+- **Notifications.** Every upload, move or copy batch produces one
   notification stacked in the bottom bar above the path. While it runs, each
   file (or item) in the batch gets its own row — the name on the left, its live
   status on the right: a percentage while it transfers, then done, failed (with
@@ -473,9 +473,13 @@ act on that selection:
   notice finishes. The rows live in a capped, scrolling area, so a long batch
   cannot swallow the bar. When the batch finishes the notice carries the summary
   — "Uploaded 3 files", "0 moved, 1 failed" — and becomes closable with its ×
-  button; a cancelled batch reads "cancelled". These notifications are the
-  single home for transfer status; the old floating bottom-right tray that
-  duplicated them is gone.
+  button; a cancelled batch reads "cancelled". Delete, mkdir and rename report
+  here as well, each as a single notice: a delete or rename batch collapses to
+  "Deleted 3 items" or "2 of 5 could not be renamed", and a failed folder
+  creation says why ("a folder with that name already exists"). The dialog
+  closes once the action settles, so the result is always on screen. This stack
+  is the single home for action status — the old top-bar status text, the
+  in-dialog rename status line and the floating bottom-right tray are all gone.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer notifications — and the
