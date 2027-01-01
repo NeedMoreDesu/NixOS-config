@@ -492,6 +492,11 @@ footer .count{margin-right:auto}
      be stranded — and .sortbar below becomes the only sort control. */
   thead{display:none}
   td.size,td.date{display:none}
+  /* With the thead hidden, the table's top margin lands between the toolbar's
+     border-bottom and the up-arrow row instead of above a header — leaving the
+     gap above the arrow ~1.4x the gap below it. Zero it so the row's own
+     padding is what centres the glyph between the two dividers. */
+  table{margin-top:0}
   .meta{display:block;color:var(--muted);font-size:.8rem;margin-top:.2rem;
     font-variant-numeric:tabular-nums}
   td,th{padding:.25rem .5rem}
