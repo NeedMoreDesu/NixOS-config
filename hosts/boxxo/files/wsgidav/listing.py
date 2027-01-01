@@ -495,7 +495,6 @@ GRID_CSS = """
   color:var(--muted)}
 .selcount{color:var(--muted)}
 .status{color:var(--accent)}
-.dirnote{flex-basis:100%; color:#f85149; font-size:.78rem; margin-top:.1rem}
 .toolbar button:not(.iconbtn),.modalbtns button{font:inherit; cursor:pointer;
   border:1px solid var(--border); border-radius:.375rem; background:var(--bg);
   color:var(--fg); padding:.3rem .8rem}
@@ -1040,9 +1039,6 @@ var picker=document.getElementById('file-input');
 var dbtn=document.getElementById('btn-uploaddir');
 var dinput=document.getElementById('dir-input');
 if(!base||!dropzone||!btn||!picker||!dbtn||!dinput)return;
-var dirnote=document.getElementById('dirnote');
-if(dirnote&&/Android/.test(navigator.userAgent)
-    &&/Firefox/i.test(navigator.userAgent))dirnote.hidden=false;
 if(base.charAt(base.length-1)!=='/')base+='/';
 var uploading=false;
 var PROPFIND_BODY='<?xml version="1.0" encoding="utf-8"?>'
@@ -1478,6 +1474,16 @@ picker.addEventListener('change',function(){
   picker.value='';});
 dbtn.addEventListener('click',function(){dinput.click();});
 dinput.addEventListener('change',function(){
+  // TODO: remove after test - FINAL isolation: obtain the directory
+  // handle (the FileList) from the picker and do nothing with it.  No
+  // .length, no iteration, no webkitRelativePath, no handleEntries.
+  // If this still crashes, the trigger is Gecko building/handing over
+  // the folder FileList itself, before any of our code runs on it.
+  return;
+  var handle=dinput.files;
+  var s=document.getElementById('status');
+  if(s)s.textContent='directory handle obtained';
+  return;
   if(dinput.files&&dinput.files.length)
     handleEntries([].slice.call(dinput.files).map(function(f){
       return{f:f,rel:f.webkitRelativePath||f.name};}));
@@ -2846,10 +2852,7 @@ class Listing:
                 '<button type="button" id="btn-upload">upload</button>\n'
                 '<input type="file" id="file-input" multiple hidden>\n'
                 '<button type="button" id="btn-uploaddir">upload folder</button>\n'
-                '<input type="file" id="dir-input" webkitdirectory hidden>\n'
-                '<span class="dirnote" id="dirnote" hidden>Firefox for Android'
-                ' can crash on folder uploads — use Chrome, or pick files'
-                ' individually with upload</span>\n'
+                '<input type="file" id="dir-input" webkitdirectory>\n'
             )
             movecopy_html = (
                 '<button type="button" id="btn-move" disabled>move</button>\n'
