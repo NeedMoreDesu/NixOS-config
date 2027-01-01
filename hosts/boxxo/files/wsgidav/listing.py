@@ -2370,7 +2370,17 @@ function applyAffix(isPrefix){
   var rows=inputs();
   if(!rows.length)return;
   undoStack.push(rows.map(function(i){return i.value;}));
-  rows.forEach(function(i){i.value=isPrefix?txt+i.value:i.value+txt;});
+  rows.forEach(function(i){
+    if(isPrefix){i.value=txt+i.value;return;}
+    // A suffix lands before the file extension (note.txt -> note-x.txt), not
+    // after it. Folders, extension-less names, leading-dot names (.gitignore)
+    // and a trailing dot have no extension to split on, so it appends.
+    var name=i.value;
+    var isdir=i.getAttribute('data-isdir')==='1';
+    var dot=name.lastIndexOf('.');
+    if(isdir||dot<=0||dot===name.length-1){i.value=name+txt;}
+    else{i.value=name.slice(0,dot)+txt+name.slice(dot);}
+  });
 }
 function applyReplace(){
   var from=fromIn.value,to=toIn.value;
