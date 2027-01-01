@@ -379,7 +379,11 @@ Edit off clears the selection. The operations below all act on that selection:
   a folder colliding with a file gets a structural row (backup by `MOVE`,
   then `MKCOL`). Dot-files inside a dropped folder are uploaded too — unlike
   move/copy, which skip dot-paths, the local folder is fully visible to the
-  browser, so nothing is silently dropped.
+  browser, so nothing is silently dropped. One browser caveat: Firefox for
+  Android crashes when it streams a `webkitdirectory`-picked file over XHR,
+  even though a single large file via the plain picker — and Chrome with the
+  folder — both work, so a warning, shown only to a Firefox-on-Android user
+  agent, points at Chrome or the plain picker instead of letting the tab die.
 - **Bulk download as a ZIP** — the selection, or the whole folder when nothing
   is selected. wsgidav has no archive support, and the service's `/tmp` is a
   RAM-backed tmpfs, so a temp archive would buffer the whole selection in

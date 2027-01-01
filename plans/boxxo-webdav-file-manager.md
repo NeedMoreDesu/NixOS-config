@@ -404,6 +404,22 @@ Follow-up feedback on the live listing UI and uploads, worked one item at a time
       stands on its own, carrying `aria-label="up"` for screen readers because
       the icon itself is `aria-hidden`. The move/copy picker's own ".." row is
       separate navigation and is untouched.
+- [x] **Folder-upload crash on Firefox-for-Android — signalled, not fixed** —
+      `3a8de62`: owner testing isolated the mobile crash precisely. A single
+      large episode uploaded through the plain (`multiple`) file picker streams
+      fine on Fennec 162; the same files crash the browser when picked through
+      the `webkitdirectory` folder picker, at the first PUT (after the conflict
+      dialog, on "overwrite"). Chrome is fine. The app treats both pickers
+      identically (`{f: File, rel}` → `putRow` → `xhr.send(file)`); the only
+      difference is the `File`'s source, so the crash is in Gecko-for-Android's
+      handling of `webkitdirectory` Files under XHR — below anything `listing.py`
+      can change. Rather than leave Fennec users to crash and lose their place,
+      a warning now sits by the folder-upload button, rendered hidden and
+      unhidden by JS only on a Firefox-on-Android user agent (Android + Firefox;
+      Chrome-on-Android carries Chrome and not Firefox). It points at the two
+      workarounds that work today: Chrome, or picking files individually with
+      the plain picker. Honest signalling, not a fix — the root cause is the
+      browser; worth a short bug to Mozilla.
 
 ## Testing / procedure
 
