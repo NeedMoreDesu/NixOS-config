@@ -263,11 +263,14 @@ protocol were kept.
   viewport** (the most reachable spot on a phone; it holds the same spot at the
   bottom of the screen at any scroll position or page length). Its hide/show
   control — about twice the size of the other icon buttons — collapses the whole
-  bar out of the way, leaving just that control ringed in a thick outline that
-  tracks the transfer state: muted at idle, amber while a batch runs, red if the
-  last batch had failures. The view / hidden / theme toggles and the identity
-  sit in the toolbar above the listing instead — and the whole entry row is a
-  click target (not just the name).
+  bar out of the way; the control keeps its place (the same spot the ">"
+  occupied) and is drawn as a small surface chip, so it never reads as a bare
+  floating glyph. Only while collapsed does it carry a ring tracking the
+  transfer state — muted at idle, amber while a batch runs, red if the last
+  batch had failures; expanded, the notices are right there to read, so no
+  ring. The view / hidden / theme toggles and the identity sit in the toolbar
+  above the listing instead — and the whole entry row is a click target (not
+  just the name).
 - **Sortable columns**: the Name / Size / Modified headers are links that sort
   server-side (`?sort=name|size|date&dir=asc|desc`); directories keep sorting
   first in either direction, and the sort survives the `?hidden=1` toggle. Zero
@@ -414,12 +417,18 @@ the selection. The operations below all act on that selection:
   / size / date) in the toolbar, plus the table's clickable column headers on
   wide screens.
 - **Transfer notifications.** Every upload, move or copy batch produces one
-  notification stacked in the bottom bar above the path. While it runs it shows
-  the current file and percentage over a thin progress bar; when it finishes it
-  carries the batch summary — "Uploaded 3 files", "0 moved, 1 failed" — and
-  becomes closable with its × button. A cancelled batch reads "cancelled". These
-  notifications are the single home for transfer status; the old floating
-  bottom-right tray that duplicated them is gone.
+  notification stacked in the bottom bar above the path. While it runs, each
+  file (or item) in the batch gets its own row — the name on the left, its live
+  status on the right: a percentage while it transfers, then done, failed (with
+  the reason) or skipped once it settles — so already-processed files stay
+  visible instead of being overwritten. A counter in the header counts the batch
+  off ("2/24"); it is hidden when the total is unknown and disappears once the
+  notice finishes. The rows live in a capped, scrolling area, so a long batch
+  cannot swallow the bar. When the batch finishes the notice carries the summary
+  — "Uploaded 3 files", "0 moved, 1 failed" — and becomes closable with its ×
+  button; a cancelled batch reads "cancelled". These notifications are the
+  single home for transfer status; the old floating bottom-right tray that
+  duplicated them is gone.
 - **In-place refresh after an action.** An upload, move, copy, delete or new
   folder no longer reloads the whole page. The view re-fetches its own URL and
   replaces the listing in place, so the transfer notifications — and the

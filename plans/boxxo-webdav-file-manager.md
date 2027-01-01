@@ -445,6 +445,35 @@ Follow-up feedback on the live listing UI and uploads, worked one item at a time
       (`#d29922`) while a batch runs, red (`#f85149`) if the last batch had
       failures. The ring reads `data-notify` on the bar, which the notification
       manager sets on every state change and clears when idle.
+- [x] **Bottom-bar / toolbar polish (owner follow-up)** — `d43916e`: the
+      identity and the view/hidden/theme toggles are right-aligned (the
+      `.bar-actions` group gets `margin-left:auto`); the notification stack is
+      capped at `38vh` and scrolls, so many stacked notices cannot push the
+      path off screen; a hairline separator appears above the path row only
+      when there are notices to separate it from; and the hide/show toggle's
+      status ring is drawn **only while the bar is collapsed** — expanded, the
+      notices are right there to read, so the ring would be noise.
+- [x] **Collapsed path-bar toggle: back in place, with a chip** — `56f60d7`:
+      the collapsed restore button had drifted ~4 px off the spot the expanded
+      ">" occupied (a `padding-top/bottom:.25rem` override), and with
+      `.iconbtn{background:none}` it read as a bare floating chevron. The
+      padding override is deleted so the collapsed bar reuses the expanded
+      bar's padding — the glyph lands pixel-identically on the old ">" — and
+      the collapsed toggle gets `background:var(--surface)`, a theme-aware
+      surface chip. The status ring is kept, now drawn around the chip.
+- [x] **Per-file rows + batch counter in transfer notifications** — `703eb24`:
+      a large batch used to overwrite its status line file by file, losing the
+      history of what had already run and offering no sense of progress. Each
+      file/item now gets a row inside the batch's notice — name on the left,
+      live status on the right (percentage while transferring, then done /
+      failed / skipped) — and a "done/total" counter sits in the header (hidden
+      when the total is unknown, gone once the notice settles). Rows live in a
+      capped (9 rem), scrolling area that keeps the active row in view. The
+      upload and move/copy shims keep their exact `makeRow`/`sumRow` interface,
+      so no transfer call-site changed; the batch total is threaded in up front
+      (`entries.length` for uploads; jobs + scanned folder-group files for
+      move/copy). A folder-struct group's file list is only discovered
+      mid-execution, so it counts as one until then — best-effort, cosmetic.
 
 ## Testing / procedure
 
