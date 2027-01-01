@@ -833,10 +833,42 @@ listing.addEventListener('touchend',function(ev){
   lpClear();
 },{passive:false});
 listing.addEventListener('touchcancel',lpClear,{passive:true});
-// A mouse press means the next contextmenu is a desktop right-click, which
-// keeps the browser's menu; a touch hold's menu is suppressed so the hold
-// belongs to selection.
-listing.addEventListener('mousedown',function(){lpTouch=false;});
+// Long press (mouse): the desktop equivalent of the touch hold above -- press
+// and hold an entry for ~half a second to enter edit mode and select it, so
+// selection doesn't require reaching for the Edit button first. Only the left
+// button starts a hold; a drag of more than a few pixels cancels it and a quick
+// press-release is just a click (the mouseup clears the pending timer). The
+// fired hold sets lpFired so the click that follows is swallowed by the
+// delegated click listener. A mouse press also means the next contextmenu is a
+// desktop right-click, which keeps the browser's menu (lpTouch stays false).
+var lpMouseTimer=null,lpMouseX=0,lpMouseY=0,lpHold=false;
+function lpMouseClear(){if(lpMouseTimer){clearTimeout(lpMouseTimer);lpMouseTimer=null;}lpHold=false;}
+listing.addEventListener('mousedown',function(ev){
+  lpTouch=false;
+  if(ev.button!==0){lpMouseClear();return;}
+  var t=ev.target;
+  if(!t.closest||t.closest('input,button')){lpMouseClear();return;}
+  var card=t.closest('[data-name]');
+  if(!card||!listing.contains(card)){lpMouseClear();return;}
+  lpHold=true;lpFired=false;lpMouseX=ev.clientX;lpMouseY=ev.clientY;
+  lpMouseTimer=setTimeout(function(){
+    lpMouseTimer=null;
+    if(!lpHold)return;
+    lpFired=true;lpHold=false;
+    if(!document.body.classList.contains('editing'))setEditing(true);
+    var cb=card.querySelector('.sel');
+    if(cb&&!cb.checked){cb.checked=true;
+      cb.dispatchEvent(new Event('change',{bubbles:true}));}
+  },500);
+});
+// A drag away from the press point cancels a hold that hasn't fired yet; the
+// mouseup clears any pending timer so a quick click stays a click.
+listing.addEventListener('mousemove',function(ev){
+  if(!lpHold)return;
+  if(Math.abs(ev.clientX-lpMouseX)>10||Math.abs(ev.clientY-lpMouseY)>10)
+    lpMouseClear();
+},{passive:true});
+listing.addEventListener('mouseup',lpMouseClear,{passive:true});
 listing.addEventListener('contextmenu',function(ev){
   if(lpTouch&&ev.target.closest&&ev.target.closest('[data-name]'))
     ev.preventDefault();
